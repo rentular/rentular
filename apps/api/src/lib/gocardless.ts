@@ -63,9 +63,14 @@ export type GoCardlessClient = {
     cancel: (id: string) => Promise<Record<string, any>>;
   };
   payments: {
+    // The SDK's own signature (4.8.2, services/paymentService.js:8): the
+    // idempotency key is its own positional argument and becomes the
+    // Idempotency-Key header; customHeaders is a third argument. Declaring it
+    // as a headers object is how the key stopped reaching GoCardless.
     create: (
       params: Record<string, unknown>,
-      headers?: Record<string, string>
+      idempotencyKey?: string,
+      customHeaders?: Record<string, string>
     ) => Promise<{ id?: string; status?: string; charge_date?: string }>;
     retry: (id: string) => Promise<Record<string, any>>;
     cancel: (id: string) => Promise<Record<string, any>>;
@@ -664,9 +669,9 @@ export async function createPayment(
       // app_fee: a partner app may take a fee in cents on payments created
       // with a landlord's token. Rentular charges none, so it is not sent.
     },
-    params.idempotencyKey
-      ? { "Idempotency-Key": params.idempotencyKey }
-      : undefined
+    // The key must arrive here, as a string, or the SDK invents a random one
+    // per call (api/api.js:118) and a resubmitted debit is taken twice.
+    params.idempotencyKey || undefined
   );
 
   return {
