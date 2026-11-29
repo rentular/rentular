@@ -7,6 +7,7 @@ import {
   ensureExpectedPayments,
   isDepositNote,
   keepDepositMarker,
+  occupiesRentMonth,
   REMAINDER_NOTE,
 } from "../expectedPayments";
 
@@ -340,6 +341,27 @@ const novRemainder: AnyRow = {
   notes: REMAINDER_NOTE,
   isIgnored: false,
 };
+
+describe("occupiesRentMonth", () => {
+  it("is false for a deposit row, with or without appended lines", () => {
+    expect(occupiesRentMonth(DEPOSIT_NOTE)).toBe(false);
+    expect(occupiesRentMonth(APPENDED_DEPOSIT_NOTE)).toBe(false);
+  });
+
+  it("is true for a rent row, however its notes were edited", () => {
+    expect(occupiesRentMonth(RENT_NOTE)).toBe(true);
+    expect(occupiesRentMonth(`${RENT_NOTE}\nAuto-assigned by IBAN match`)).toBe(true);
+    expect(occupiesRentMonth("rent september, paid in cash")).toBe(true);
+    expect(occupiesRentMonth(null)).toBe(true);
+    expect(occupiesRentMonth(undefined)).toBe(true);
+  });
+
+  it("is true for a remainder row and for a webhook review row", () => {
+    expect(occupiesRentMonth(REMAINDER_NOTE)).toBe(true);
+    expect(occupiesRentMonth(`${REMAINDER_NOTE}\nAuto-assigned by IBAN match`)).toBe(true);
+    expect(occupiesRentMonth(WEBHOOK_REVIEW_NOTE)).toBe(true);
+  });
+});
 
 describe("remainder rows and the month dedupe (D-34, open question 10)", () => {
   it("generates the next month's rent row next to a remainder row", async () => {
