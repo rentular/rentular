@@ -354,7 +354,18 @@ Plans:
 5. Sign-in still completes with App Link verification deliberately absent (the claim path is load-bearing, the App Link only dismisses the Custom Tab). Separately, and as polish rather than a gate: `https://www.rentular.com/.well-known/assetlinks.json` is served as `application/json` with all three signing fingerprints, and Android reports the App Link verified.
 6. Facebook and Twitter work through the same handoff with no provider-specific code, and stay hidden when their credentials are unset.
 **Depends on:** Phase 10 (production deploy on the canonical origin)
-**Plans:** 0 plans
+**Plans:** 12 plans
 
 Plans:
-- [ ] TBD (run /bm:plan-phase 13 to break down)
+- [ ] 13-01-PLAN.md: shared handoff logic (hashing, claim, consume, rate limiter) with tests, plus the Drizzle result and Next cookie checks
+- [ ] 13-02-PLAN.md: app_handoff_codes table, hand-written DDL and the parity test
+- [ ] 13-03-PLAN.md: Handoff.kt, the plain Kotlin helpers, with JVM tests
+- [ ] 13-04-PLAN.md: assetlinks.json (no fingerprints yet), its shape test and the serving probes
+- [ ] 13-05-PLAN.md: web server leg (start, confirm, claim, exchange routes, store, app-handoff provider)
+- [ ] 13-06-PLAN.md: login page gating, three /app pages, middleware entry, strings in four languages
+- [ ] 13-07-PLAN.md: Android wiring (Custom Tab, claim poll, postUrl exchange, App Link trampoline, user agent fix)
+- [ ] 13-08-PLAN.md: Playwright suites for the web half, gating and the password regression
+- [ ] 13-09-PLAN.md: operator applies the DDL and deploys, then production smoke (checkpoint)
+- [ ] 13-10-PLAN.md: version bump to 4, optional fingerprints, APK rebuilt on the Mac and published (checkpoints)
+- [ ] 13-11-PLAN.md: device verification with App Link verification forced off (checkpoints, gate for MOB-02)
+- [ ] 13-12-PLAN.md: App Link polish, fingerprints live, Android reports verified (checkpoints, MOB-05, not a gate)
