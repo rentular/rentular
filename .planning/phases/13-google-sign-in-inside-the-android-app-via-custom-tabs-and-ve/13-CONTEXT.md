@@ -60,6 +60,21 @@ Out of scope: native Google Sign-In through Credential Manager (see D-15, record
 
 - **D-18:** Claude cannot verify MOB-02 or MOB-05 end to end. App Link verification and the Custom Tab round trip need a real device or emulator and an installed APK. Both are human checkpoints. `adb shell pm get-app-links <pkg>` is the check for verification status.
 - **D-19:** Shipping the fix needs an APK rebuild on jnuyens' Mac with the same debug key and a bumped `versionCode`, per project memory. The phase cannot produce the installable artifact itself, so that is a checkpoint, and the plan must not claim the feature is live before it.
+
+### Handoff mechanism, resolved 2026-11-29 after research
+
+These decisions were taken by the owner after `13-RESEARCH.md` landed. Where they conflict with D-05 or D-08 above, these win.
+
+- **D-20:** The **claim path is load-bearing** and the App Link is only an accelerator. The app opens the Custom Tab, then polls `POST /api/app-handoff/claim` with its verifier. When the OAuth leg finishes, the server holds a pending session bound to the challenge; the poll returns the code; the app exchanges it. The consequence that decided it: **the code never appears in a URL at all**, so App Link interception, `Referer` leakage, WebView history and the Caddy access log all stop being attack surface rather than being mitigated.
+- **D-21:** The verified App Link stays in scope, but purely to dismiss the Custom Tab promptly and make the flow feel instant. **Sign-in must work correctly when App Link verification never succeeds.** That takes three things we do not control off the critical path: the keystore fingerprints (behind a Mac and a root-only password file), whether Caddy shadows `/.well-known`, and Android's asynchronous per-OEM verification on a fresh install. The plan must prove the feature with the App Link deliberately broken.
+- **D-22:** Therefore **MOB-05 is reclassified from a release gate to follow-on polish.** It is still a success criterion, but failing it degrades the experience rather than the function, and it must not block the phase. Success criterion 1 must hold with App Link verification absent.
+- **D-23:** The verifier is a device-held secret and the only credential on the claim leg. It is never placed in a URL, travels only in POST bodies over TLS, lives in app-private storage, and is cleared when the flow completes or is abandoned. Claim window 10 minutes to match the challenge cookie, single use, rate limited. The research's recommended parameters stand otherwise: 32-byte verifier as 64-char hex, challenge `sha256hex(verifier)`, code hashed at rest in `char(64)` with a unique index and no pepper, 60s code TTL, burn before the expiry and challenge checks so any touch kills the row, `timingSafeEqual` on the comparison.
+- **D-24:** D-05's exchange leg is unchanged and still PKCE-shaped. What changed is only how the code reaches the app. D-08's refusal of a custom scheme also stands unchanged for anything URL-borne, and is now moot for correctness rather than load-bearing.
+- **D-25:** The WebView hop is a `postUrl` with `code` and `verifier` in the body, not a URL with query parameters. This is what makes MOB-04's "appears in no log line" a structural property of the design instead of a discipline rule someone has to remember.
+- **D-26:** D-09 undercounted: `assetlinks.json` carries **three** SHA-256 fingerprints, not two. Debug, upload, and the Play app-signing key, which is the one that actually reaches devices. It must also declare only `www.rentular.com`: per Google's own troubleshooting guidance an apex-to-www redirect makes Android verify nothing.
+- **D-27:** The Google OAuth client stays a **Web** client. No Google Cloud Console change is needed, and nobody has to create an Android OAuth client or register a SHA-1 there.
+- **D-28:** `apps/web` has no test runner. Pure handoff logic therefore lives in `packages/shared` and is tested from `apps/api`'s vitest; `Handoff.kt` stays plain Kotlin on `java.security` so it runs as a JVM unit test like `ServerUrl`; the web half of the round trip is automatable in the existing Playwright `e2e` package with no device.
+
 </decisions>
 
 <canonical_refs>
