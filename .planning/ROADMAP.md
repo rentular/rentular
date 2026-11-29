@@ -316,7 +316,7 @@ Plans:
 - [ ] 11.1-18-PLAN.md: operator rollout on m1: backup, additive DDL, duplicate cleanup, unique index, deploy (checkpoints)
 - [ ] 11.1-19-PLAN.md: production UAT of the five criteria, switch automatic collection on, close requirements (checkpoints)
 - [ ] 11.1-20-PLAN.md: reminder worker: finally failed debits fall back to the normal reminders
-- [ ] 11.1-21-PLAN.md: a cancelled mandate keeps the rent open (webhook mandate and cancelled-payment handling, cascade helper)
+- [ ] 11.1-21-PLAN.md: a cancelled mandate keeps the rent open; an unclear debit cancellation stays cancelled with a landlord notice; dead cascade helper deleted
 
 ### Phase 999.1: Smovin import scraper hardening (Beta follow-on) (BACKLOG)
 
