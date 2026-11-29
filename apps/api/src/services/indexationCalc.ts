@@ -45,10 +45,6 @@ function parseLocalDate(value: string): Date {
   return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
 }
 
-// An indexed rent starts with a rent period, and rent periods run per calendar
-// month. The lease payment day (when the tenant pays) does not move that start.
-const RENT_PERIOD_START_DAY = 1;
-
 /** YYYY-MM-DD of a local-time date. toISOString() would shift local midnight back a day east of UTC. */
 export function localYmd(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -104,12 +100,24 @@ export function computeEffectiveDateOptions(input: {
 
   let floor = firstDueOnOrAfter(anniv, day);
   if (input.leaseType !== "commercial") {
+    // Residential cap, day-based: the floor is three calendar months before
+    // today, to the day. The official Brussels text says "the three months
+    // preceding the month of the request", a month-based reading that would
+    // reach up to a month further back. Kept day-based, which is the stricter
+    // of the two, pending an owner decision (research open question 4). The
+    // test named "residential cap is day-based, see open question 4" pins it.
     const capDue = firstDueOnOrAfter(
       new Date(today.getFullYear(), today.getMonth() - 3, today.getDate()),
       day
     );
     if (capDue > floor) floor = capDue;
   }
+  // Commercial: no explicit cap beyond the anniversary floor. Only a secondary
+  // source (Unizo) was found, stating that arrears of a commercial indexation
+  // prescribe after one year; no primary text could be confirmed. The
+  // anniversary floor plus the once-a-year applicability gate already bound
+  // this to about twelve months, so nothing is added here pending an owner
+  // decision (research open question 3).
 
   const options: string[] = [];
   let year = defaultDue.getFullYear();
@@ -141,6 +149,10 @@ export async function computeIndexationCore(input: {
   epcLabel: string | null;
   leaseType: string;
   lastIndexationDate?: string | null;
+  // Day of the month the tenant pays. The offered start dates are real rent due
+  // dates of this lease, so the residential 3-month cap is measured against the
+  // lease's own due days. Omitted or null means the 1st.
+  paymentDay?: number | null;
   // Reference date for "today". Defaults to the current time.
   today?: Date;
   // Brussels: correction factor stored on the lease at an earlier indexation.
@@ -202,6 +214,7 @@ export async function computeIndexationCore(input: {
   const startMonth = startDate.getMonth();
   const startDay = startDate.getDate();
   const today = input.today ?? new Date();
+  const paymentDay = normalizePaymentDay(input.paymentDay ?? 1);
 
   // Latest published index -- how much the rent has already risen, even before
   // this lease's anniversary comes round again.
@@ -240,7 +253,7 @@ export async function computeIndexationCore(input: {
     const anniv = new Date(anniversaryYear, startMonth, startDay);
     indexationDateStr = localYmd(anniv);
     const from = anniv > today ? anniv : addDays(today, 1);
-    effectiveDateStr = localYmd(firstDueOnOrAfter(from, RENT_PERIOD_START_DAY));
+    effectiveDateStr = localYmd(firstDueOnOrAfter(from, paymentDay));
   } else {
     // Before the first anniversary there is nothing to apply: the legal "current"
     // index equals the base (0 change) and we avoid looking up a future month.
@@ -327,7 +340,7 @@ export async function computeIndexationCore(input: {
   if (anniversaryHasPassed) {
     const opts = computeEffectiveDateOptions({
       indexationDate: indexationDateStr,
-      paymentDay: RENT_PERIOD_START_DAY,
+      paymentDay,
       leaseType: input.leaseType,
       today,
       applicable: canApply,
