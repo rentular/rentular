@@ -163,7 +163,17 @@
     "filterPaidMonth": "Bezahlt diesen Monat",
     "filterToReceive": "Noch ausstehend diesen Monat",
     "clearFilter": "Filter loeschen",
-    "filterAll": "Alle"
+    "filterAll": "Alle",
+    "collectSepa": "Per SEPA einziehen",
+    "collectSepaConfirmTitle": "Diese Miete per Lastschrift einziehen?",
+    "collectSepaConfirmBody": "{tenant} wird mit {amount} belastet. Voraussichtliches Abbuchungsdatum: {date}.",
+    "collectSepaChargeDateSoonest": "sobald GoCardless es zulässt",
+    "collectSepaConfirm": "Einziehen",
+    "collectSepaSuccess": "Lastschrift eingereicht. Abbuchungsdatum: {date}.",
+    "collectSepaError": "Die Lastschrift konnte nicht eingereicht werden.",
+    "collectSepaNoMandate": "Dieser Vertrag hat kein aktives SEPA-Mandat.",
+    "collectSepaAlreadyInProgress": "Für diese Miete läuft bereits eine Lastschrift.",
+    "collectSepaUncertain": "GoCardless hat nicht rechtzeitig bestätigt. Die Zahlung bleibt in Bearbeitung und wird automatisch erneut geprüft. Reichen Sie sie nicht noch einmal ein."
   },
   "tenants": {
     "title": "Mieter",
@@ -310,7 +320,9 @@
     "walloniaPebLabel2022": "PEB-Label von November 2022 bis Oktober 2023",
     "walloniaPebLabel2022Description": "Wallonische Regel: Das damalige Label legt die Indexierungsbasis für den Rest des Mietvertrags fest. Nur ausfüllen, wenn sich das Label seitdem geändert hat.",
     "walloniaPebSameAsProperty": "Wie das aktuelle Label der Immobilie",
-    "walloniaPebNone": "Kein PEB-Ausweis"
+    "walloniaPebNone": "Kein PEB-Ausweis",
+    "sepaLeadDays": "SEPA-Vorlaufzeit (Tage)",
+    "sepaLeadDaysHelp": "Die Lastschrift wird so viele Tage vor dem Fälligkeitstag der Miete eingereicht. GoCardless kann die Abbuchung auf den frühestmöglichen Termin verschieben. Bei weniger als 3 Tagen wird der Mieter möglicherweise erst nach dem Fälligkeitstag belastet."
   },
   "indexation": {
     "title": "Mietindexierung",
@@ -378,7 +390,15 @@
     "newRentFromLabel": "Neue Miete ab",
     "backdatedNote": "Bereits gezahlte Miete für vergangene Monate wird noch nicht automatisch angepasst.",
     "healthIndexOverdue": "Der Gesundheitsindex für {month} ist noch nicht in Rentular (zuletzt: {latest}). Indexierungen, die ihn brauchen, warten, bis Statbel ihn veröffentlicht.",
-    "healthIndexMissing": "Es sind noch keine Gesundheitsindexwerte verfügbar. Indexierungen warten, bis sie bei Statbel abgerufen sind."
+    "healthIndexMissing": "Es sind noch keine Gesundheitsindexwerte verfügbar. Indexierungen warten, bis sie bei Statbel abgerufen sind.",
+    "paidMonthsNote": "Bereits bezahlte Monate in diesem Zeitraum behalten ihren Betrag. Die Differenz für jeden dieser Monate wird als eigene offene Zahlung hinzugefügt.",
+    "applyResultTitle": "Indexierung angewendet",
+    "applyResultRaised": "{count} offene Zahlungen verwenden jetzt die neue Miete.",
+    "applyResultSkipped": "{count} Zahlungen behielten die alte Miete, weil ihr Mietbetrag nicht übereinstimmte. Prüfen Sie sie in der Zahlungsliste.",
+    "applyResultResubmitted": "{count} Lastschriften wurden storniert und mit der neuen Miete erneut eingereicht.",
+    "applyResultLeftAtOldRent": "{count} Lastschriften waren bereits bei der Bank und laufen noch zur alten Miete. Die Differenz wird für diesen Monat als eigene offene Zahlung hinzugefügt.",
+    "applyResultNotBilled": "{count} Monate in diesem Zeitraum liegen mehr als sechs Monate zurück und wurden bereits zur alten Miete bezahlt. Die Differenz für diese Monate wird nicht automatisch berechnet.",
+    "applyResultClose": "Schließen"
   },
   "communications": {
     "title": "Kommunikation",
@@ -623,7 +643,11 @@
       "notLandlord": "Nur der Eigentümer einer Immobilie kann ein GoCardless-Konto verbinden.",
       "instanceConfigured": "Diese Installation zieht mit einem eigenen GoCardless-Konto ein (GOCARDLESS_ACCESS_TOKEN auf dem Server).",
       "revokedAtGoCardless": "GoCardless akzeptiert den Zugriff von Rentular auf Ihr Konto nicht mehr. Verbinden Sie erneut, um die Miete weiter einzuziehen."
-    }
+    },
+    "resetTemplate": "Standardtext wiederherstellen",
+    "usingDefaultTemplate": "Standardtext",
+    "customTemplate": "Eigener Text",
+    "followUpLoadError": "Ihre Mahneinstellungen konnten nicht geladen werden."
   },
   "landing": {
     "navFeatures": "Funktionen",

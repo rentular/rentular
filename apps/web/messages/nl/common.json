@@ -163,7 +163,17 @@
     "filterPaidMonth": "Betaald deze maand",
     "filterToReceive": "Nog te ontvangen deze maand",
     "clearFilter": "Filter wissen",
-    "filterAll": "Alle"
+    "filterAll": "Alle",
+    "collectSepa": "Innen via SEPA",
+    "collectSepaConfirmTitle": "Deze huur innen via domiciliëring?",
+    "collectSepaConfirmBody": "{tenant} wordt gedebiteerd voor {amount}. Verwachte datum van afschrijving: {date}.",
+    "collectSepaChargeDateSoonest": "zo snel als GoCardless toelaat",
+    "collectSepaConfirm": "Innen",
+    "collectSepaSuccess": "Domiciliëring ingediend. Datum van afschrijving: {date}.",
+    "collectSepaError": "De domiciliëring kon niet worden ingediend.",
+    "collectSepaNoMandate": "Dit contract heeft geen actief SEPA-mandaat.",
+    "collectSepaAlreadyInProgress": "Voor deze huur loopt al een domiciliëring.",
+    "collectSepaUncertain": "GoCardless heeft niet op tijd bevestigd. De betaling blijft in behandeling en wordt automatisch opnieuw gecontroleerd. Dien ze niet opnieuw in."
   },
   "tenants": {
     "title": "Huurders",
@@ -310,7 +320,9 @@
     "walloniaPebLabel2022": "PEB-label van november 2022 tot oktober 2023",
     "walloniaPebLabel2022Description": "Waalse regel: het label van toen bepaalt de indexatiebasis voor de rest van de huur. Vul dit enkel in als het label sindsdien veranderd is.",
     "walloniaPebSameAsProperty": "Zelfde als het huidige label van het pand",
-    "walloniaPebNone": "Geen PEB-certificaat"
+    "walloniaPebNone": "Geen PEB-certificaat",
+    "sepaLeadDays": "SEPA-aanlooptijd (dagen)",
+    "sepaLeadDaysHelp": "De domiciliëring wordt dit aantal dagen voor de vervaldag ingediend. GoCardless kan de afschrijving verschuiven naar de vroegst mogelijke datum. Bij minder dan 3 dagen wordt de huurder mogelijk pas na de vervaldag gedebiteerd."
   },
   "indexation": {
     "title": "Huurindexatie",
@@ -378,7 +390,15 @@
     "newRentFromLabel": "Nieuwe huur vanaf",
     "backdatedNote": "Huur die al betaald is voor voorbije maanden wordt nog niet automatisch aangepast.",
     "healthIndexOverdue": "De gezondheidsindex van {month} staat nog niet in Rentular (laatste: {latest}). Indexaties die hem nodig hebben wachten tot Statbel hem publiceert.",
-    "healthIndexMissing": "Er zijn nog geen gezondheidsindexcijfers beschikbaar. Indexaties wachten tot ze bij Statbel opgehaald zijn."
+    "healthIndexMissing": "Er zijn nog geen gezondheidsindexcijfers beschikbaar. Indexaties wachten tot ze bij Statbel opgehaald zijn.",
+    "paidMonthsNote": "Maanden in deze periode die al betaald zijn, behouden hun bedrag. Het verschil voor elk van die maanden wordt als aparte openstaande betaling toegevoegd.",
+    "applyResultTitle": "Indexering toegepast",
+    "applyResultRaised": "{count} openstaande betalingen gebruiken nu de nieuwe huur.",
+    "applyResultSkipped": "{count} betalingen behielden de oude huur omdat hun huurbedrag niet overeenkwam. Controleer ze in de betalingslijst.",
+    "applyResultResubmitted": "{count} domiciliëringen werden geannuleerd en opnieuw ingediend met de nieuwe huur.",
+    "applyResultLeftAtOldRent": "{count} domiciliëringen waren al bij de bank en worden nog tegen de oude huur uitgevoerd. Het verschil wordt voor die maand als aparte openstaande betaling toegevoegd.",
+    "applyResultNotBilled": "{count} maanden in deze periode zijn ouder dan zes maanden en waren al betaald tegen de oude huur. Het verschil voor die maanden wordt niet automatisch aangerekend.",
+    "applyResultClose": "Sluiten"
   },
   "communications": {
     "title": "Communicatie",
@@ -623,7 +643,11 @@
       "notLandlord": "Alleen de eigenaar van een pand kan een GoCardless-account koppelen.",
       "instanceConfigured": "Deze installatie int met een eigen GoCardless-account (GOCARDLESS_ACCESS_TOKEN op de server).",
       "revokedAtGoCardless": "GoCardless aanvaardt de toegang van Rentular tot je account niet meer. Koppel opnieuw om de huur te blijven innen."
-    }
+    },
+    "resetTemplate": "Standaardtekst herstellen",
+    "usingDefaultTemplate": "Standaardtekst",
+    "customTemplate": "Eigen tekst",
+    "followUpLoadError": "Je herinneringsinstellingen konden niet worden geladen."
   },
   "landing": {
     "navFeatures": "Functies",
