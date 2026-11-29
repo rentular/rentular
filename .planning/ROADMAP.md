@@ -12,15 +12,16 @@ Rentular has a working foundation (auth, property/tenant/lease CRUD, bank accoun
 
 Decimal phases appear between their surrounding integers in numeric order.
 
-- [ ] **Phase 1: Security & Infrastructure Foundation** - CSRF protection, type safety, database indexes, TODO stub completion, and lease type support
-- [ ] **Phase 2: Payment Processing & Webhooks** - Webhook persistence, idempotency, payment CRUD, GoCardless collection, and payment reporting
-- [ ] **Phase 3: Rent Indexation** - Belgian health index integration, regional indexation calculations with EPC corrections, and indexation workflow
-- [ ] **Phase 4: Notifications & Payment Follow-Up** - Email and SMS delivery, automated payment reminder escalation, communication logging, and template localization
-- [ ] **Phase 5: Property Manager Roles** - Invitation flow, role-based access control, scoped dashboard views, and access management
-- [ ] **Phase 6: Smovin Import (Beta)** - Authenticated scraping of Smovin accounts, data mapping, and guided import flow
-- [ ] **Phase 7: UI Polish, Onboarding & Launch Readiness** - Responsive dashboard, visual consistency, guided setup wizard, and full i18n coverage
-- [ ] **Phase 8: GoCardless Settings UI & SEPA Mandate Management** - GoCardless configuration tab, mandate management page, payment method on leases, onboarding integration
+- [x] **Phase 1: Security & Infrastructure Foundation** - CSRF protection, type safety, database indexes, TODO stub completion, and lease type support
+- [x] **Phase 2: Payment Processing & Webhooks** - Webhook persistence, idempotency, payment CRUD, GoCardless collection, and payment reporting
+- [x] **Phase 3: Rent Indexation** - Belgian health index integration, regional indexation calculations with EPC corrections, and indexation workflow
+- [x] **Phase 4: Notifications & Payment Follow-Up** - Email and SMS delivery, automated payment reminder escalation, communication logging, and template localization
+- [x] **Phase 5: Property Manager Roles** - Invitation flow, role-based access control, scoped dashboard views, and access management
+- [x] **Phase 6: Smovin Import (Beta)** - Authenticated scraping of Smovin accounts, data mapping, and guided import flow
+- [x] **Phase 7: UI Polish, Onboarding & Launch Readiness** - Responsive dashboard, visual consistency, guided setup wizard, and full i18n coverage
+- [x] **Phase 8: GoCardless Settings UI & SEPA Mandate Management** - GoCardless configuration tab, mandate management page, payment method on leases, onboarding integration
 - [x] **Phase 9: PSD2 Bank Connection Flow (Ponto Connect, Customer-Paying)** - Ponto Connect provider, OAuth flow, bank_statements audit table, Bank Connections dashboard, locale-aware renewal emails, TOS + Privacy disclosures, retention cron (09-05 Tasks 1-4 done; awaiting human-verify checkpoint) (completed 2026-06-30)
+- [x] **Phase 10: Deploy to Hetzner (m1)** - Production deployment: PM2 behind a containerized Caddy fleet, host MariaDB and Redis, env and secrets, atomic-release deploy (completed, live)
 - [x] **Phase 11: MCP Server & External API Access** - Personal Access Tokens for machine auth (reusing per-property role checks), a standalone MCP server exposing scoped read + guarded write tools to Claude/agents, and the path to remote (Streamable HTTP + OAuth) access. See `specs/mcp-and-api-access.md`. (completed 2026-10-05)
 
 ## Phase Details

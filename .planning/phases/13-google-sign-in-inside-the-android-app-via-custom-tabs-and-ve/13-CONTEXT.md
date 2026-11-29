@@ -49,7 +49,7 @@ Out of scope: native Google Sign-In through Credential Manager (see D-15, record
 
 - **D-13:** Social buttons show inside the app only when `ServerUrl.isCanonical(origin)` is true. `ServerUrl.normalize` accepts any https origin, so self-hosted installs are a first-class case, and they cannot verify an App Link against a domain they do not own. They keep the existing email-and-password hint, and no App Link is attempted.
 - **D-14:** The web app is origin-agnostic and cannot tell on its own whether it is the canonical deployment. The default approach is for the app to add a second UA token (for example `RentularAppLinks/1`) only when `isCanonical(origin)` is true, and for the login page to require both tokens before showing the social block. A spoofed token only reveals a button; the handoff itself is cryptographically gated, so this is not a security boundary. The planner may choose a cleaner signal, but must not make the web app guess.
-- **D-15:** Facebook and Twitter ride the same provider-agnostic handoff with no provider-specific code. Their providers are only registered when their env credentials are set (`apps/web/lib/auth.ts:25` and `:35`), so an unconfigured provider keeps its button hidden by the existing mechanism.
+- **D-15:** Facebook and Twitter ride the same provider-agnostic handoff with no provider-specific code. Their providers are only registered server side when their env credentials are set (`apps/web/lib/auth.ts:25` and `:35`), but **the login page renders all three buttons unconditionally today**, so an unconfigured provider currently shows a button that cannot work. There is no existing hiding mechanism to inherit. The fix is one data-driven filter against `/api/auth/providers`, which also corrects that pre-existing web defect.
 
 ### Rejected and deferred
 
@@ -74,6 +74,22 @@ These decisions were taken by the owner after `13-RESEARCH.md` landed. Where the
 - **D-26:** D-09 undercounted: `assetlinks.json` carries **three** SHA-256 fingerprints, not two. Debug, upload, and the Play app-signing key, which is the one that actually reaches devices. It must also declare only `www.rentular.com`: per Google's own troubleshooting guidance an apex-to-www redirect makes Android verify nothing.
 - **D-27:** The Google OAuth client stays a **Web** client. No Google Cloud Console change is needed, and nobody has to create an Android OAuth client or register a SHA-1 there.
 - **D-28:** `apps/web` has no test runner. Pure handoff logic therefore lives in `packages/shared` and is tested from `apps/api`'s vitest; `Handoff.kt` stays plain Kotlin on `java.security` so it runs as a JVM unit test like `ServerUrl`; the web half of the round trip is automatable in the existing Playwright `e2e` package with no device.
+
+
+### Corrections and scoped exceptions, 2026-11-29
+
+- **D-29:** D-15 above originally claimed an unconfigured provider's button was already hidden. That was wrong, and the sentence is corrected in place. The buttons render unconditionally on the web, so clicking an unconfigured one fails. The provider filter this phase adds is therefore a small, deliberate behaviour change on the web as well as in the app.
+- **D-30:** The "never run `drizzle-kit push`" rule is scoped to developer machines and to anything that can reach the live `rentular` database. The `e2e` harness already builds its schema with `drizzle-kit push --force` against its own throwaway tmpfs MariaDB container (`e2e/run-local.sh:93`, `e2e/scripts/container-run.sh:24`), it predates this phase, and it works. Plan 13-08 runs that harness unchanged. Production receives only the hand-written SQL, applied by the operator. Do not rewrite the e2e schema bootstrap as part of this phase.
+
+
+### Lure attack and the hybrid delivery, resolved 2026-11-29 after planning
+
+The planner found an attack that was not known when D-20 was taken, so D-20 and D-21 are revised. Where these conflict with D-20, D-21 or D-22, these win.
+
+- **D-31:** The attack, which is real and intrinsic to claim-primary delivery: an attacker generates their own verifier, lures the victim to the start endpoint carrying the attacker's challenge, the victim's browser passes through Google silently because the victim is already signed in, the server mints a pending handoff bound to the attacker's challenge and the victim's account, and the attacker's poll collects the victim's session. One click by the victim, no malware and no device access. It does not exist when delivery goes to the device, because the attacker does not control the device.
+- **D-32:** **Delivery is hybrid.** The verified App Link is tried first and is the normal path: no confirm tap and no lure exposure, because the code reaches the device the attacker does not hold. The claim path survives as the **fallback** for the cases the App Link cannot cover (verification not yet complete on a fresh install, verification denied or failed, no Chrome or a non-Chrome Custom Tabs provider, process death), and **only the fallback leg requires the confirm tap**. The confirm page names the account and warns against links received from others, the tap is a same-origin POST guarded by the `SameSite=Lax` parked cookie, and the page is not frameable.
+- **D-33:** **MOB-05 remains polish, not a gate.** This is the property that made the hybrid acceptable rather than a retreat to the research's original recommendation: when App Link verification never succeeds, sign-in still completes through the fallback. The plan must still prove success criterion 1 with verification deliberately denied, now through the fallback path including its tap. The device checkpoint must exercise **both** paths: App Link verified, and App Link denied.
+- **D-34:** Consequence for the success criteria: criterion 1 reads "the tab closes and the app lands on the dashboard signed in" for the App Link path, and "after one confirm tap" for the fallback path. Both must hold. The extra tap is not acceptable on the normal path.
 
 </decisions>
 
