@@ -95,6 +95,7 @@ Plan: 1 of 9
 - Phase 11.1 inserted after Phase 11: Launch blockers from v1.0 re-audit: NTF-05 settings save, ONB-03 onboarding JWT refresh, PAY-04 SEPA collection (per-lease button + automatic on due date), indexation re-schedules expected payments, BANK-MATCHER matchedPaymentId (URGENT)
 - Phase 12 added: Billing and plan limits aligned with the public pricing (Onbeperkt EUR 19/month excl. VAT, 3-property free limit, SMS on Onbeperkt only, bank tracking 5 euro per account)
 - Phase 11.2 inserted after Phase 11: Aangetekende ingebrekestelling genereren bij huurachterstal (URGENT)
+- Phase 13 added: Google sign-in inside the Android app via Custom Tabs and verified App Links (OAuth leg in a Custom Tab, single-use challenge-bound handoff code back through an App Link so NextAuth sets the WebView session cookie; canonical origin only, self-hosted keeps email and password)
 
 ### Decisions
 

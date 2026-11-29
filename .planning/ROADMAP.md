@@ -341,3 +341,20 @@ Plans:
 - [ ] 12-10-PLAN.md : Upgrade hints: property limit notice, disabled SMS channel, bank paywall flow, import skipped count
 - [ ] 12-11-PLAN.md : Prod backup and DDL checkpoint, Stripe test-mode object creation checkpoint
 - [ ] 12-12-PLAN.md : Two-step deploy, end-to-end UAT in Stripe test mode, go-live or hold decision
+
+### Phase 13: Google sign-in inside the Android app via Custom Tabs and verified App Links
+
+**Goal:** A landlord on the canonical origin can sign in to the Android app with their Google account and end up signed in to the app itself. Today the login page hides all three social buttons whenever the user agent contains `RentularApp` (`apps/web/app/(auth)/login/page.tsx:40` and `:253`), because Google answers `403 disallowed_useragent` for embedded WebViews, `MainActivity.shouldOverrideUrlLoading` sends `accounts.google.com` out to Chrome, and nothing routes the callback back into the app. The fix runs the OAuth leg in a Chrome Custom Tab, then hands a single-use code back through a verified App Link so NextAuth sets the session cookie inside the WebView.
+**Requirements**: MOB-02 (Google sign-in works in the app), MOB-03 (same account across providers), MOB-04 (handoff code single-use, 60s, challenge-bound, never logged), MOB-05 (verified App Link for debug and Play keys), MOB-06 (self-hosted keeps email and password), MOB-07 (Facebook and Twitter ride the same mechanism)
+**Success criteria:**
+1. In the Android app on `rentular.com`, "Continue with Google" opens a Custom Tab; after choosing an account the tab closes and the app lands on the dashboard signed in.
+2. That session is the same user row as the web Google login, and as an email/password login on the same address; the landlord sees the same properties either way.
+3. A handoff code works exactly once, is refused after 60 seconds, and is refused when the verifier does not hash to the challenge. None of the three refusals signs anyone in, and the code appears in no log line.
+4. On a self-hosted origin the app shows the email and password hint with no social buttons, and no App Link is attempted.
+5. `https://www.rentular.com/.well-known/assetlinks.json` is served as `application/json` and Android reports the App Link verified for the debug build and for a Play-signed build.
+6. Facebook and Twitter work through the same handoff with no provider-specific code, and stay hidden when their credentials are unset.
+**Depends on:** Phase 10 (production deploy on the canonical origin)
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /bm:plan-phase 13 to break down)

@@ -55,6 +55,15 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **SEC-01**: All state-changing API endpoints have CSRF protection via Hono middleware
 - [x] **SEC-02**: Database imports use proper TypeScript types (no `any` typing)
 
+### Mobile Sign-In (Phase 13)
+
+- [ ] **MOB-02**: Tapping "Continue with Google" in the Android app on the canonical origin signs the app itself in, not just the phone's browser
+- [ ] **MOB-03**: The session reached that way is the same account as the web Google login and as an email/password login on the same address
+- [ ] **MOB-04**: The handoff code is single-use, expires within 60 seconds, is bound to an app-generated challenge, and never appears in a log
+- [ ] **MOB-05**: assetlinks.json is served over https from the canonical origin and Android reports the App Link verified for both the debug and the Play signing key
+- [ ] **MOB-06**: On a self-hosted origin the app shows no social buttons and keeps email and password, attempting no App Link
+- [ ] **MOB-07**: Facebook and Twitter ride the same handoff with no provider-specific code, and stay hidden when their credentials are unset
+
 ### Smovin Import (Beta)
 
 - [x] **IMP-01**: User can enter Smovin credentials in Rentular import settings
