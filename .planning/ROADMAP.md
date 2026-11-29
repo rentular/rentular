@@ -298,7 +298,7 @@ Plans:
 
 Plans:
 - [ ] 11.1-01-PLAN.md: read-only preflight on m1 (backup tool, external /collect callers, duplicate row count) (checkpoint)
-- [ ] 11.1-02-PLAN.md: Drizzle schema for five columns and the unique index, three hand-written DDL files, guard test
+- [ ] 11.1-02-PLAN.md: Drizzle schema for six columns and the unique index, three hand-written DDL files, guard test
 - [ ] 11.1-03-PLAN.md: all new UI strings in EN/NL/FR/DE (settings, payments, leases, indexation)
 - [ ] 11.1-04-PLAN.md: GoCardless error classifiers checked against the SDK, webhook auto-create allowlist and duplicate-key swallow
 - [ ] 11.1-05-PLAN.md: OGM matcher returns per-transaction results, sync links each bank statement row, dry-run-first backfill script
@@ -315,7 +315,7 @@ Plans:
 - [ ] 11.1-17-PLAN.md: indexation apply: cancel and resubmit of submitted debits, one transaction, schedule summary with the months that will not be billed
 - [ ] 11.1-18-PLAN.md: operator rollout on m1: backup, additive DDL, duplicate cleanup, unique index, deploy (checkpoints)
 - [ ] 11.1-19-PLAN.md: production UAT of the five criteria, switch automatic collection on, close requirements (checkpoints)
-- [ ] 11.1-20-PLAN.md: reminder worker: finally failed debits fall back to the normal reminders
+- [ ] 11.1-20-PLAN.md: reminder worker: every failed debit that will not be retried automatically is reminded
 - [ ] 11.1-21-PLAN.md: a cancelled mandate keeps the rent open; an unclear debit cancellation stays cancelled with a landlord notice; dead cascade helper deleted
 
 ### Phase 999.1: Smovin import scraper hardening (Beta follow-on) (BACKLOG)
