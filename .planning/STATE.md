@@ -3,10 +3,10 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
-stopped_at: "Phase 11.2 planned: 9 plans in 5 waves, plan-checker passed"
-last_updated: "2026-11-18T22:34:09.421Z"
+stopped_at: "Phase 11.1 planned: 20 plans in 6 waves, plan-checker passed on the second pass"
+last_updated: "2026-11-29T00:00:00.000Z"
 progress:
-  total_phases: 15
+  total_phases: 16
   completed_phases: 11
   total_plans: 72
   completed_plans: 51
@@ -20,13 +20,15 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-22)
 
 **Core value:** Landlords can automatically collect rent via SEPA direct debit and track all their properties in one affordable, multilingual platform.
-**Current focus:** Phase 11.2: aangetekende-ingebrekestelling-genereren-bij-huurachterstal-
+**Current focus:** Phase 11.1: launch blockers (autonomous run). Phase 11.2 is deferred, not failed: its last plan is entirely operator work on m1 and is waiting on the owner.
 
 ## Current Position
 
-Phase: 11.2 (aangetekende-ingebrekestelling-genereren-bij-huurachterstal-) — EXECUTING
-Next: /bm:execute-phase 11.2
-Plan: 1 of 9
+Phase: 11.1 (launch-blockers-settings-save-onboarding-jwt-sepa-collect-tr) — PLANNED
+Next: /bm:execute-phase 11.1
+Plans: 20 in 6 waves (numbered 01 to 21, no 08). Waves 1 to 4 autonomous; wave 5 is the operator rollout on m1 and wave 6 is the production UAT.
+
+**Deferred, awaiting the owner:** Phase 11.2, 8 of 9 plans done. Plan 09 is the operator applying `packages/db/sql/formal-notice.sql` on m1 after a backup, reporting three `SHOW COLUMNS` outputs, deploying, then printing the 3-month and 12-month letters on A4 to check the window position by eye. Skipped during the autonomous run by owner decision, not failed.
 
 ## Performance Metrics
 
