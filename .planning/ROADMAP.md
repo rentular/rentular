@@ -294,7 +294,7 @@ Plans:
 4. Applying an indexation updates future pending expected payments to the new rent (IDX-07).
 5. The OGM matching pass records matchedPaymentId per bank statement row and only marks rows that actually matched (BANK-MATCHER).
 **Depends on:** Phase 11
-**Plans:** 19 plans (numbered 01 to 20; 08 was withdrawn with D-19, see D-33)
+**Plans:** 20 plans (numbered 01 to 21; 08 was withdrawn with D-19, see D-33)
 
 Plans:
 - [ ] 11.1-01-PLAN.md: read-only preflight on m1 (backup tool, external /collect callers, duplicate row count) (checkpoint)
@@ -302,7 +302,7 @@ Plans:
 - [ ] 11.1-03-PLAN.md: all new UI strings in EN/NL/FR/DE (settings, payments, leases, indexation)
 - [ ] 11.1-04-PLAN.md: GoCardless error classifiers checked against the SDK, webhook auto-create allowlist and duplicate-key swallow
 - [ ] 11.1-05-PLAN.md: OGM matcher returns per-transaction results, sync links each bank statement row, dry-run-first backfill script
-- [ ] 11.1-06-PLAN.md: lease payment day in indexation date options, remainder rows proven against the month dedupe, deposits no longer occupy a rent month
+- [ ] 11.1-06-PLAN.md: lease payment day in indexation date options, remainder rows proven against the month dedupe, deposits no longer occupy a rent month, count of paid months beyond the remainder lookback
 - [ ] 11.1-07-PLAN.md: e2e cases for onboarding Skip and for an already finished landlord (ONB-03 verification only)
 - [ ] 11.1-09-PLAN.md: per-language template resolver on every reminder path, SMS and WhatsApp custom text, Dutch fallback
 - [ ] 11.1-10-PLAN.md: GET and PUT /settings/payment-follow-up on the per-language contract
@@ -312,10 +312,11 @@ Plans:
 - [ ] 11.1-14-PLAN.md: SEPA lead days on the contract, Collect via SEPA row action with confirm dialog, indexation paid-months note and apply summary
 - [ ] 11.1-15-PLAN.md: POST /payments/:id/collect and preview, old /collect removed, canCollectSepa on the list
 - [ ] 11.1-16-PLAN.md: daily SEPA collection worker (off unless SEPA_AUTO_COLLECT is set), landlord mandate notice
-- [ ] 11.1-17-PLAN.md: indexation apply: cancel and resubmit of submitted debits, one transaction, schedule summary
+- [ ] 11.1-17-PLAN.md: indexation apply: cancel and resubmit of submitted debits, one transaction, schedule summary with the months that will not be billed
 - [ ] 11.1-18-PLAN.md: operator rollout on m1: backup, additive DDL, duplicate cleanup, unique index, deploy (checkpoints)
 - [ ] 11.1-19-PLAN.md: production UAT of the five criteria, switch automatic collection on, close requirements (checkpoints)
 - [ ] 11.1-20-PLAN.md: reminder worker: finally failed debits fall back to the normal reminders
+- [ ] 11.1-21-PLAN.md: a cancelled mandate keeps the rent open (webhook mandate and cancelled-payment handling, cascade helper)
 
 ### Phase 999.1: Smovin import scraper hardening (Beta follow-on) (BACKLOG)
 
