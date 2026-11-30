@@ -17,6 +17,7 @@ import {
   Trash2,
   CheckCircle,
   XCircle,
+  MessageSquare,
 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -779,6 +780,13 @@ export default function SettingsPage() {
   const smsValue = (lang: Lang, level: Level) =>
     smsOverrides[lang]?.[level] ?? smsDefault(lang, level);
 
+  const levelLabel = (level: Level) =>
+    level === "friendly"
+      ? t("friendlyReminder")
+      : level === "formal"
+        ? t("formalReminder")
+        : t("finalNotice");
+
   const hasEmailOverride = (lang: Lang, level: Level) =>
     Object.keys(emailOverrides[lang]?.[level] ?? {}).length > 0;
   const hasSmsOverride = (lang: Lang, level: Level) =>
@@ -1074,7 +1082,7 @@ export default function SettingsPage() {
                 {/* Language tabs */}
                 <Tabs value={templateLang} onValueChange={(v) => setTemplateLang(v as Lang)}>
                   <TabsList className="w-fit">
-                    {(["nl", "fr", "en", "de"] as const).map((lang) => (
+                    {LANGS.map((lang) => (
                       <TabsTrigger key={lang} value={lang} className="gap-1.5">
                         <Globe className="h-3.5 w-3.5" />
                         {LANG_LABELS[lang]}
@@ -1088,27 +1096,40 @@ export default function SettingsPage() {
                 </p>
 
                 <div className="space-y-6">
-                  {(["friendly", "formal", "final"] as const).map((level) => (
+                  {LEVELS.map((level) => (
                     <Card key={level} className="border">
                       <CardHeader className="pb-3">
-                        <div className="flex items-center justify-between">
-                          <CardTitle className="text-sm">
-                            {level === "friendly"
-                              ? t("friendlyReminder")
-                              : level === "formal"
-                                ? t("formalReminder")
-                                : t("finalNotice")}
-                          </CardTitle>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() =>
-                              setPreviewLevel(previewLevel === level ? null : level)
-                            }
-                          >
-                            <Eye className="mr-1 h-3 w-3" />
-                            {t("preview")}
-                          </Button>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <CardTitle className="text-sm">{levelLabel(level)}</CardTitle>
+                            <Badge variant="secondary" className="font-normal">
+                              {hasEmailOverride(templateLang, level)
+                                ? t("customTemplate")
+                                : t("usingDefaultTemplate")}
+                            </Badge>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            {hasEmailOverride(templateLang, level) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => resetEmailTemplate(templateLang, level)}
+                              >
+                                <RotateCcw className="mr-1 h-3 w-3" />
+                                {t("resetTemplate")}
+                              </Button>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                setPreviewLevel(previewLevel === level ? null : level)
+                              }
+                            >
+                              <Eye className="mr-1 h-3 w-3" />
+                              {t("preview")}
+                            </Button>
+                          </div>
                         </div>
                       </CardHeader>
                       <CardContent className="space-y-3">
@@ -1136,6 +1157,54 @@ export default function SettingsPage() {
                     </Card>
                   ))}
                 </div>
+              </CardContent>
+            </Card>
+
+            {/* SMS and WhatsApp text, driven by the language picked above */}
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2">
+                    <MessageSquare className="h-5 w-5" />
+                    {t("smsTemplatesTitle")}
+                  </CardTitle>
+                  <Badge variant="outline" className="font-normal">
+                    <Globe className="mr-1 h-3 w-3" />
+                    {LANG_LABELS[templateLang]}
+                  </Badge>
+                </div>
+                <CardDescription>{t("smsTemplatesDescription")}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {LEVELS.map((level) => (
+                  <div key={level} className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Label className="text-sm">{levelLabel(level)}</Label>
+                        <Badge variant="secondary" className="font-normal">
+                          {hasSmsOverride(templateLang, level)
+                            ? t("customTemplate")
+                            : t("usingDefaultTemplate")}
+                        </Badge>
+                      </div>
+                      {hasSmsOverride(templateLang, level) && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => resetSmsTemplate(templateLang, level)}
+                        >
+                          <RotateCcw className="mr-1 h-3 w-3" />
+                          {t("resetTemplate")}
+                        </Button>
+                      )}
+                    </div>
+                    <Textarea
+                      value={smsValue(templateLang, level)}
+                      onChange={(e) => updateSmsTemplate(templateLang, level, e.target.value)}
+                      rows={3}
+                    />
+                  </div>
+                ))}
               </CardContent>
             </Card>
 
