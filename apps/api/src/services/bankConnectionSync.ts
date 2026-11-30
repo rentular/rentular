@@ -23,7 +23,7 @@
  * the access token; only the row id is logged here, not the token).
  */
 
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
 import {
   getDb,
   bankConnections,
@@ -34,6 +34,7 @@ import { refreshAccessToken, syncAccountTransactions } from "../lib/pontoConnect
 import { decrypt, encrypt } from "../lib/encryption";
 import { importBankStatements } from "./bankStatementImporter";
 import { processIncomingTransactions } from "./transactionMatcher";
+import type { ProcessOutcome } from "./transactionMatcher";
 import { autoAssignByIban } from "./ibanMatcher";
 import { autoAssignByAmount } from "./amountMatcher";
 import type { IncomingTransaction } from "../lib/bankAccountData";
@@ -213,6 +214,50 @@ async function fetchPontoTransactions(
   return { transactions, dateFrom };
 }
 
+/**
+ * Link every bank statement row the OGM matcher matched to its payment.
+ *
+ * One update per reported match, keyed on (connection_id,
+ * external_transaction_id), the table's unique index, so each one touches a
+ * single row. A row the matcher did not report is left alone and keeps
+ * match_status "unmatched" with matched_payment_id and matched_at NULL: it is
+ * then still picked up by the IBAN and amount passes. A row that matched
+ * nothing must never read as matched, because a landlord seeing that believes
+ * a tenant paid and stops chasing real arrears.
+ *
+ * A failed row is logged and skipped rather than failing the sync, with ids
+ * only: no counterparty name and no IBAN.
+ */
+export async function persistOgmMatches(
+  db: ReturnType<typeof getDb>,
+  connectionId: string,
+  results: ProcessOutcome["results"],
+): Promise<void> {
+  for (const r of results) {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (db as any)
+        .update(bankStatements)
+        .set({
+          matchedPaymentId: r.paymentId,
+          matchStatus: r.confidence === "exact" ? "matched" : "mismatched_amount",
+          matchedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(bankStatements.connectionId, connectionId),
+            eq(bankStatements.externalTransactionId, r.transactionId),
+          ),
+        );
+    } catch (err) {
+      console.error(
+        `[BankSync] Connection ${connectionId}: linking statement ${r.transactionId} to payment ${r.paymentId} failed`,
+        err,
+      );
+    }
+  }
+}
+
 async function runSync(
   connectionId: string,
   customerIpAddress?: string,
@@ -295,51 +340,8 @@ async function runSync(
     matchableTransactions,
   );
 
-  // Persist matcher outcome back onto bank_statements for the matched rows.
-  // The existing matcher does NOT know about bank_statements, so we update by
-  // (connectionId, externalTransactionId) here. For un-matched rows the
-  // default "unmatched" remains.
-  if (matchResult.matched > 0 || matchResult.mismatched > 0) {
-    // We need to know which transactions matched and to what payment — but
-    // processIncomingTransactions only returns counts. To keep the matcher
-    // signature stable (per Plan boundary), we mark matched rows here by
-    // re-running the matcher's structured-communication check inline: any
-    // newly-inserted transaction whose structured comm matches a payment that
-    // the matcher just flipped to "paid" gets matched.
-    //
-    // For v1 this is approximate at the per-row level — we update matchedAt
-    // on every inserted row that the matcher could have touched (i.e. those
-    // with a structured communication). The matchStatus enum reflects the
-    // best-effort outcome; precise per-row matched_payment_id linkage will
-    // require a matcher-signature change in a later plan.
-    const insertedWithComm = inserted.filter(
-      (r) => r.structuredCommunicationDigits && r.structuredCommunicationDigits.length >= 12,
-    );
-    if (insertedWithComm.length > 0) {
-      const externalIds = insertedWithComm.map((r) => r.externalTransactionId);
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        await (db as any)
-          .update(bankStatements)
-          .set({
-            matchStatus:
-              matchResult.matched > 0 ? "matched" : "mismatched_amount",
-            matchedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(bankStatements.connectionId, connectionId),
-              inArray(bankStatements.externalTransactionId, externalIds),
-            ),
-          );
-      } catch (err) {
-        console.warn(
-          `[BankSync] Connection ${connectionId}: best-effort matchStatus update failed`,
-          err,
-        );
-      }
-    }
-  }
+  // Persist the matcher outcome back onto bank_statements, one row per match.
+  await persistOgmMatches(db, connectionId, matchResult.results);
 
   // Second matching pass: auto-assign still-unmatched credits whose sender
   // IBAN is a known tenant account (structured-communication matcher above
