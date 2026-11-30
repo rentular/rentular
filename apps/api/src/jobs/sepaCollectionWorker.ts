@@ -5,11 +5,19 @@
  *
  * Two things about this file matter more than what it does.
  *
- * It is OFF unless SEPA_AUTO_COLLECT says otherwise. An unset variable means
- * no automatic debit, so deploying this and starting to take money from real
- * tenants stay two separate operator actions. The flag helper lives in
- * services/sepaCollection.ts, not here, because the reminder worker needs the
- * same answer and importing a worker module starts a BullMQ worker.
+ * It is OFF unless SEPA_AUTO_COLLECT says otherwise, so deploying this and
+ * starting to take money from real tenants stay two separate operator actions.
+ * Be precise about what OFF means: no NEW debit is ever initiated, but Pass A
+ * still runs, and Pass A resumes a submit whose outcome was never learned by
+ * calling GoCardless again with the original idempotency key. GoCardless
+ * dedupes on that key, so the resume cannot create a second debit; it finishes
+ * work a manual collect already started. An operator who reads OFF as "nothing
+ * reaches GoCardless at 07:00" is wrong, and that is worth knowing before a
+ * rollout rather than after. Pass D also runs with the flag off, because a
+ * failed debit on a dead mandate must still reach the landlord.
+ * The flag helper lives in services/sepaCollection.ts, not here, because the
+ * reminder worker needs the same answer and importing a worker module starts a
+ * BullMQ worker.
  *
  * It writes no payment state of its own. Every debit goes through
  * collectPaymentRow or retryFailedDebit, whose single conditional UPDATE is

@@ -12,7 +12,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **PAY-01**: Landlord can view list of all payments with status (paid, overdue, processing, failed, cancelled)
 - [x] **PAY-02**: Landlord can view payment details including GoCardless reference, charge date, and method
 - [x] **PAY-03**: Landlord can record a manual payment (cash, bank transfer) for a lease
-- [x] **PAY-04**: Landlord can trigger SEPA direct debit collection for a specific lease via GoCardless
+- [ ] **PAY-04**: Landlord can trigger SEPA direct debit collection for a specific lease via GoCardless (code complete in phase 11.1, awaiting production verification; the v1.0 tick was proven wrong by the v1.0 audit)
 - [x] **PAY-05**: Landlord can retry a failed GoCardless payment
 - [x] **PAY-06**: Landlord can cancel a pending GoCardless payment
 - [x] **PAY-07**: GoCardless webhook events persist payment status changes to database (confirmed, failed, charged back, cancelled)
@@ -28,7 +28,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **IDX-04**: Landlord can preview indexed rent calculation before applying
 - [x] **IDX-05**: Landlord can choose to apply a lower-than-indexed rent amount
 - [x] **IDX-06**: Landlord can customize the indexation notification message to tenant
-- [x] **IDX-07**: Applying indexation updates the lease rent and creates an indexation history record
+- [ ] **IDX-07**: Applying indexation updates the lease rent and creates an indexation history record (code complete in phase 11.1, awaiting production verification; the v1.0 tick was proven wrong by the v1.0 audit)
 - [x] **IDX-08**: System sends indexation notification email to tenant in their preferred language
 
 ### Notifications
@@ -37,7 +37,7 @@ Requirements for initial release. Each maps to roadmap phases.
 - [x] **NTF-02**: System sends formal payment reminder email after configurable grace period
 - [x] **NTF-03**: System sends final payment reminder email before escalation
 - [x] **NTF-04**: System sends SMS payment reminders at each reminder level
-- [x] **NTF-05**: Landlord can customize email/SMS templates per language (EN, NL, FR, DE) and per reminder level
+- [ ] **NTF-05**: Landlord can customize email/SMS templates per language (EN, NL, FR, DE) and per reminder level (code complete in phase 11.1, awaiting production verification; the v1.0 tick was proven wrong by the v1.0 audit)
 - [x] **NTF-06**: System logs all sent communications (email, SMS) with delivery status
 - [x] **NTF-07**: Email delivery works with domain-specific SMTP configuration
 
@@ -76,7 +76,7 @@ Requirements for initial release. Each maps to roadmap phases.
 
 - [x] **ONB-01**: New user sees a guided setup wizard after first login
 - [x] **ONB-02**: Wizard walks through: add property -> add tenant -> create lease -> set up payment collection
-- [x] **ONB-03**: Wizard tracks completion and can be resumed
+- [ ] **ONB-03**: Wizard tracks completion and can be resumed (fixed by commit 3fee190 before phase 11.1; e2e coverage added by plan 11.1-07, awaiting production verification; the v1.0 tick was proven wrong by the v1.0 audit)
 
 ### UI & Layout
 

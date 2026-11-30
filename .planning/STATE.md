@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
-stopped_at: "Phase 11.1 wave 3 merged: 16 of 20 plans, 1571 tests, build 3/3"
-last_updated: "2026-11-30T01:10:00.000Z"
+stopped_at: "Phase 11.1: 18 of 20 plans merged, 1610 tests, verification human_needed. Waves 5 and 6 are operator-only."
+last_updated: "2026-11-30T01:40:00.000Z"
 progress:
   total_phases: 16
   completed_phases: 11
@@ -24,7 +24,13 @@ See: .planning/PROJECT.md (updated 2026-03-22)
 
 ## Current Position
 
-Phase: 11.1 (launch-blockers-settings-save-onboarding-jwt-sepa-collect-tr) — EXECUTING, waves 1 to 3 of 6 merged
+Phase: 11.1 (launch-blockers-settings-save-onboarding-jwt-sepa-collect-tr) — AWAITING OPERATOR
+Next: the operator runs plan 18 (rollout on m1), then plan 19 (production UAT and enablement)
+
+All four autonomous waves are merged. 18 of 20 plans done; 11.1-18 and 11.1-19 are
+human-only by design, because the live database is changed by the operator after a
+backup and there is no staging. Verification is `human_needed`: 5 of 5 roadmap
+criteria are proven by code and tests, 0 of 5 are proven in production.
 Next: /bm:execute-phase 11.1
 Plans: 20 in 6 waves (numbered 01 to 21, no 08). Waves 1 to 4 autonomous; wave 5 is the operator rollout on m1 and wave 6 is the production UAT.
 

@@ -310,7 +310,7 @@ Plans:
 - [ ] 11.1-12-PLAN.md: sepaCollection service (compare-and-set claim, deterministic idempotency key, charge date clamp, retry)
 - [ ] 11.1-13-PLAN.md: mergeCollectDuplicates script, dry run by default
 - [ ] 11.1-14-PLAN.md: SEPA lead days on the contract, Collect via SEPA row action with confirm dialog, indexation paid-months note and apply summary
-- [ ] 11.1-15-PLAN.md: POST /payments/:id/collect and preview, old /collect removed, canCollectSepa on the list
+- [ ] 11.1-15-PLAN.md: POST /payments/:id/collect and preview, old /collect answers 410 Gone (not deleted: plan 01's preflight was unanswered so an external caller could not be ruled out), canCollectSepa on the list
 - [ ] 11.1-16-PLAN.md: daily SEPA collection worker (off unless SEPA_AUTO_COLLECT is set), landlord mandate notice
 - [ ] 11.1-17-PLAN.md: indexation apply: cancel and resubmit of submitted debits, one transaction, schedule summary with the months that will not be billed
 - [ ] 11.1-18-PLAN.md: operator rollout on m1: backup, additive DDL, duplicate cleanup, unique index, deploy (checkpoints)
