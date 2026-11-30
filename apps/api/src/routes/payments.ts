@@ -397,8 +397,16 @@ paymentsRouter.get(
 
     const marks = await markViewsOrEmpty({ paymentIds: result.map((r) => r.payments.id) });
     const markByPayment = new Map(marks.map((m) => [m.paymentId, m]));
+    // Whether a row can be collected is decided here rather than in the
+    // browser, so the mandate id never leaves the server. The query already
+    // joins leases, so this costs no extra read, and only the payment columns
+    // are spread into the row.
     return c.json({
-      data: result.map((r) => ({ ...r.payments, manualMark: markByPayment.get(r.payments.id) ?? null })),
+      data: result.map((r) => ({
+        ...r.payments,
+        manualMark: markByPayment.get(r.payments.id) ?? null,
+        canCollectSepa: canCollectSepa(r.payments, r.leases),
+      })),
       meta: { total: result.length, page, perPage },
     });
   }
