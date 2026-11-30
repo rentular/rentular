@@ -958,7 +958,7 @@ describe("POST /apply D-20: debits already submitted to GoCardless", () => {
   it("does not cancel a deposit or a remainder row", async () => {
     const app = await buildApp();
     queueSubmitted([
-      { ...submitted, id: "dep", notes: "security deposit" },
+      { ...submitted, id: "dep", notes: "auto-generated deposit" },
       { ...submitted, id: "rem", notes: "remaining amount after partial payment for 2026-11" },
     ]);
     const res = await post(app, "/indexation/apply/lease-1", applyBody);

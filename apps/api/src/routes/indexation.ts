@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { eq, and, desc, gte, lte, inArray, isNotNull } from "drizzle-orm";
+import { eq, and, desc, gte, lte, inArray, isNotNull, isNull } from "drizzle-orm";
 import {
   getDb,
   healthIndexValues,
@@ -44,12 +44,20 @@ import {
   type IndexationEmailParams,
 } from "../services/indexationEmail";
 import { getLeaseEmailRecipients } from "../lib/leaseRecipients";
-import { isDepositNote } from "../services/expectedPayments";
+import { isDepositNote, isRemainderNote } from "../services/expectedPayments";
 import { formatCountry, formatHouseNumber } from "../lib/belgianFormat";
 import { queueEmail } from "../jobs/emailQueueWorker";
 import { renderTemplate } from "../lib/email";
+import { cancelPayment, isCancellationFailed } from "../lib/gocardless";
+import { ownerOfProperty } from "../lib/gocardlessConnections";
+import { collectPaymentRow } from "../services/sepaCollection";
 
 export const indexationRouter = new Hono();
+
+/** Money rounded to the cent, the way every amount in this file is stored. */
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 // =====================================================================
 // Shared calculation helper to avoid duplication across calculate/preview/apply
@@ -65,6 +73,10 @@ interface CalculationResult {
     startDate: string;
     signingDate: string | null;
     paymentMethod: string | null;
+    // The day of the month this lease's rent is due. It decides which dates
+    // are offered as indexation start dates and which rows the apply raises.
+    paymentDay: number;
+    gocardlessMandateId: string | null;
     baseRent: string | null;
     monthlyRent: string;
     indexationBaseMonth: string | null;
@@ -247,6 +259,7 @@ async function calculateLeaseIndexation(
     brusselsEpcFactor: lease.brusselsEpcFactor != null ? Number(lease.brusselsEpcFactor) : null,
     leaseRegistered: lease.leaseRegistered,
     currentRent: Number(lease.monthlyRent),
+    paymentDay: lease.paymentDay,
     ...walloniaInputsFromLease(lease),
   });
   const {
@@ -286,6 +299,8 @@ async function calculateLeaseIndexation(
       startDate: lease.startDate,
       signingDate: lease.signingDate || null,
       paymentMethod: lease.paymentMethod || null,
+      paymentDay: lease.paymentDay,
+      gocardlessMandateId: lease.gocardlessMandateId ?? null,
       baseRent: lease.baseRent ?? null,
       monthlyRent: lease.monthlyRent,
       indexationBaseMonth: lease.indexationBaseMonth,
@@ -577,6 +592,14 @@ indexationRouter.get("/preview", async (c) => {
     const leaseRegistered = c.req.query("leaseRegistered") === "true";
     const storedFactorRaw = Number(c.req.query("brusselsEpcFactor"));
     const brusselsEpcFactor = Number.isFinite(storedFactorRaw) && storedFactorRaw > 0 ? storedFactorRaw : null;
+    // This endpoint previews a lease that is not saved yet, so the payment day
+    // comes from the form rather than from a row. Out of range or absent, the
+    // calculation falls back to the 1st, as it did before.
+    const paymentDayRaw = Number(c.req.query("paymentDay"));
+    const paymentDay =
+      Number.isInteger(paymentDayRaw) && paymentDayRaw >= 1 && paymentDayRaw <= 31
+        ? paymentDayRaw
+        : null;
     const wallonia = walloniaInputsFromLease({
       walloniaPebLabel2022: c.req.query("walloniaPebLabel2022") || null,
       walloniaAdaptedRent: c.req.query("walloniaAdaptedRent") || null,
@@ -602,6 +625,7 @@ indexationRouter.get("/preview", async (c) => {
       leaseRegistered,
       brusselsEpcFactor,
       currentRent: Number.isFinite(currentRent) && currentRent > 0 ? currentRent : null,
+      paymentDay,
       ...wallonia,
     });
 
@@ -775,6 +799,7 @@ indexationRouter.get("/raise-summary", async (c) => {
           brusselsEpcFactor: lease.brusselsEpcFactor != null ? Number(lease.brusselsEpcFactor) : null,
           leaseRegistered: lease.leaseRegistered,
           currentRent: Number(lease.monthlyRent),
+          paymentDay: lease.paymentDay,
           ...walloniaInputsFromLease(lease),
         });
         const currentRent = Number(lease.monthlyRent);
@@ -1122,6 +1147,220 @@ indexationRouter.post(
       const previousRent = String(
         calc.lease.currentMonthlyRent || calc.lease.monthlyRent
       );
+      const oldRent = Number(previousRent);
+      const rentDiff = round2(newRent - oldRent);
+
+      // What the apply did, for the landlord's result dialog.
+      let resubmitted = 0;
+      let leftAtOldRent = 0;
+      // Submitted debits that were left exactly as they were, and submitted
+      // debits that ended up pending at the new amount instead of in flight.
+      let submittedSkipped = 0;
+      let submittedReleased = 0;
+
+      // ---------------------------------------------------------------
+      // D-20: the debits of this range that are already with the bank.
+      //
+      // Every GoCardless call happens here, before the write below opens. A
+      // provider call inside a transaction holds the row locks for a network
+      // round trip against the daily collection job writing the same rows
+      // (research Pitfall 6 and R4-7), so the order is cancel and resubmit
+      // first, then write.
+      //
+      // If the write below fails after a debit was resubmitted at the new
+      // amount, the row already carries the new rent, so a repeated apply
+      // skips it in the raise loop and the lease update brings the lease in
+      // line. Nothing is debited twice.
+      // ---------------------------------------------------------------
+      if (rentDiff !== 0) {
+        const submittedRows = await db
+          .select({
+            id: payments.id,
+            amount: payments.amount,
+            rentAmount: payments.rentAmount,
+            notes: payments.notes,
+            dueDate: payments.dueDate,
+            gocardlessPaymentId: payments.gocardlessPaymentId,
+          })
+          .from(payments)
+          .where(
+            and(
+              eq(payments.leaseId, leaseId),
+              eq(payments.status, "processing"),
+              eq(payments.isIgnored, false),
+              isNotNull(payments.gocardlessPaymentId),
+              gte(payments.dueDate, calc.effectiveDate)
+            )
+          );
+
+        // Deposits are not rent, and a remainder row is kept in step with its
+        // month's shortfall by the nightly sweep.
+        const candidates = submittedRows.filter(
+          (row) =>
+            row.gocardlessPaymentId != null &&
+            !isDepositNote(row.notes) &&
+            !isRemainderNote(row.notes)
+        );
+
+        const mandateId = calc.lease.gocardlessMandateId;
+        const ownerId = candidates.length > 0 ? await ownerOfProperty(calc.lease.propertyId) : null;
+
+        if (candidates.length > 0 && (!ownerId || !mandateId)) {
+          // Without a landlord scope or a mandate the debit could be cancelled
+          // but not resubmitted, which would leave the month with no debit at
+          // all. Leave every one of them exactly as it is.
+          submittedSkipped += candidates.length;
+          console.log(
+            `[Indexation] lease ${leaseId}: ${candidates.length} submitted debits left alone, no GoCardless mandate or owner to resubmit through`
+          );
+        } else if (ownerId && mandateId) {
+          for (const row of candidates) {
+            const gcId = row.gocardlessPaymentId!;
+            if (row.rentAmount == null || Math.abs(Number(row.rentAmount) - oldRent) >= 0.01) {
+              // This period was not at the old rent, so the difference this
+              // indexation applies cannot be reasoned about. Leave it.
+              submittedSkipped++;
+              continue;
+            }
+            const newAmount = String(round2(Number(row.amount) + rentDiff));
+
+            try {
+              await cancelPayment({ ownerId }, gcId);
+            } catch (err) {
+              // An unknown cancel outcome is treated exactly like "cannot
+              // cancel"; treating it as cancelled and resubmitting is the one
+              // branch that can debit a period twice. Once the old debit is
+              // paid and the month's due date has passed, the nightly
+              // remainder sweep bills the difference for that month (D-33);
+              // nothing more is done here.
+              leftAtOldRent++;
+              console.log(
+                `[Indexation] debit ${gcId} could not be cancelled (${isCancellationFailed(err) ? "cancellation_failed" : "unknown"}); it settles at the old rent`
+              );
+              continue;
+            }
+
+            // The cancel resolved, so no debit is in flight for this row any
+            // more. Take it off GoCardless and raise it, bound to the state
+            // the decision was made on.
+            const claimed = (await db
+              .update(payments)
+              .set({
+                amount: newAmount,
+                rentAmount: String(newRent),
+                gocardlessPaymentId: null,
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(payments.id, row.id),
+                  eq(payments.status, "processing"),
+                  eq(payments.gocardlessPaymentId, gcId)
+                )
+              )) as unknown as Array<{ affectedRows?: number }>;
+
+            let ready = (claimed?.[0]?.affectedRows ?? 0) > 0;
+
+            if (!ready) {
+              const after = (
+                await db
+                  .select({
+                    id: payments.id,
+                    status: payments.status,
+                    gocardlessPaymentId: payments.gocardlessPaymentId,
+                  })
+                  .from(payments)
+                  .where(eq(payments.id, row.id))
+                  .limit(1)
+              )[0];
+
+              if (after?.status === "cancelled" && after.gocardlessPaymentId === gcId) {
+                // Our own cancel, applied by the GoCardless webhook between
+                // cancelPayment resolving and the UPDATE above. No debit
+                // exists any more, and leaving the row cancelled would keep
+                // the month occupied with no debit and no rent row.
+                const recovered = (await db
+                  .update(payments)
+                  .set({
+                    status: "processing",
+                    amount: newAmount,
+                    rentAmount: String(newRent),
+                    gocardlessPaymentId: null,
+                    updatedAt: new Date(),
+                  })
+                  .where(
+                    and(
+                      eq(payments.id, row.id),
+                      eq(payments.status, "cancelled"),
+                      eq(payments.gocardlessPaymentId, gcId)
+                    )
+                  )) as unknown as Array<{ affectedRows?: number }>;
+                ready = (recovered?.[0]?.affectedRows ?? 0) > 0;
+                if (!ready) {
+                  submittedSkipped++;
+                  console.log(
+                    `[Indexation] payment ${row.id}: could not be recovered after cancelling its debit, left as it is`
+                  );
+                  continue;
+                }
+              } else if (after?.status === "paid") {
+                // The debit went through before the cancel took effect, so a
+                // debit at the old amount demonstrably exists.
+                leftAtOldRent++;
+                continue;
+              } else {
+                submittedSkipped++;
+                console.log(
+                  `[Indexation] payment ${row.id}: left alone, it was ${after?.status ?? "unreadable"} after its debit was cancelled`
+                );
+                continue;
+              }
+            }
+
+            const outcome = await collectPaymentRow(db, {
+              paymentId: row.id,
+              leaseId,
+              ownerId,
+              mandateId,
+              amount: newAmount,
+              dueDate: row.dueDate,
+              from: "resume",
+            });
+
+            if (outcome.kind === "submitted" || outcome.kind === "attached") {
+              resubmitted++;
+            } else if (outcome.kind === "uncertain") {
+              // The row stays processing with no id, which is exactly what
+              // the daily job's recovery pass resumes under the same key.
+              resubmitted++;
+            } else if (
+              outcome.kind === "rejected" ||
+              outcome.kind === "mandate_unusable" ||
+              outcome.kind === "mandate_lookup_failed"
+            ) {
+              // No debit is in flight, so the row belongs back in the pending
+              // pool at its new amount. The service already did this for
+              // "rejected"; the WHERE makes the second attempt harmless.
+              await db
+                .update(payments)
+                .set({ status: "pending", updatedAt: new Date() })
+                .where(
+                  and(
+                    eq(payments.id, row.id),
+                    eq(payments.status, "processing"),
+                    isNull(payments.gocardlessPaymentId)
+                  )
+                );
+              submittedReleased++;
+            } else {
+              // not_claimed: the row moved between the UPDATE above and the
+              // resubmit, so nothing is known about it here.
+              submittedSkipped++;
+              console.log(`[Indexation] payment ${row.id}: resubmit abandoned, the row moved on`);
+            }
+          }
+        }
+      }
 
       // D-09: store only the applied rent in the indexation record
       const indexationRecordId = crypto.randomUUID();
@@ -1174,8 +1413,7 @@ indexationRouter.post(
       // raise them by the difference so reminders and the overview ask for the
       // new rent. Only rows still at the old rent (or without a rent split) are
       // touched; deposits and ignored rows are left alone.
-      const oldRent = Number(previousRent);
-      const rentDiff = Math.round((newRent - oldRent) * 100) / 100;
+      let raised = 0;
       if (rentDiff !== 0) {
         const openRows = await db
           .select({
@@ -1193,7 +1431,6 @@ indexationRouter.post(
               gte(payments.dueDate, calc.effectiveDate)
             )
           );
-        let raised = 0;
         for (const row of openRows) {
           if (isDepositNote(row.notes)) continue;
           if (row.rentAmount != null && Math.abs(Number(row.rentAmount) - oldRent) >= 0.01) continue;
@@ -1270,6 +1507,14 @@ indexationRouter.post(
         indexationDate: calc.indexationDate,
         notificationSent,
         indexationRecordId,
+        // What the apply did to the open rows and to the debits already with
+        // the bank. The landlord's result dialog reads these five counts.
+        schedule: {
+          raisedRows: raised + submittedReleased,
+          skippedRows: submittedSkipped,
+          resubmitted,
+          leftAtOldRent,
+        },
       });
     } catch (error: unknown) {
       if (error && typeof error === "object" && "status" in error && "message" in error) {
