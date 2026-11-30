@@ -23,7 +23,13 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-type WriteKind = "update" | "delete" | "insert" | "BEGIN" | "COMMIT" | "ROLLBACK";
+type WriteKind =
+  | "update"
+  | "delete"
+  | "insert"
+  | "BEGIN"
+  | "COMMIT"
+  | "ROLLBACK";
 
 interface WriteCall {
   kind: WriteKind;
@@ -59,9 +65,7 @@ function chainable(call?: WriteCall): any {
   const target: any = function () {};
   const settle = (): Promise<unknown> =>
     call
-      ? Promise.resolve([
-          { affectedRows: affectedFor ? affectedFor(call) : 1 },
-        ])
+      ? Promise.resolve([{ affectedRows: affectedFor ? affectedFor(call) : 1 }])
       : Promise.resolve(nextRead());
 
   return new Proxy(target, {
@@ -623,7 +627,11 @@ describe("run, apply", () => {
   it("writes nothing for an ambiguous, orphan or shared row", async () => {
     resultQueue = [
       [
-        collect({ id: "c-amb", leaseId: "lease-1", gocardlessPaymentId: "gc-1" }),
+        collect({
+          id: "c-amb",
+          leaseId: "lease-1",
+          gocardlessPaymentId: "gc-1",
+        }),
         collect({
           id: "c-orph",
           leaseId: "lease-2",
@@ -654,9 +662,13 @@ describe("run, apply", () => {
     expect(plan.ambiguous).toHaveLength(1);
     expect(plan.orphans).toEqual(["c-orph"]);
     expect(plan.sharedGcIds).toEqual(["gc-x"]);
+    expect(plan.merges).toEqual([]);
     expect(logged[logged.length - 1]).toBe(
-      "1 to merge, 1 ambiguous, 1 orphan collect rows, 1 shared GoCardless ids",
+      "0 to merge, 1 ambiguous, 1 orphan collect rows, 1 shared GoCardless ids",
     );
+    // The shared pair's own id never reaches the terminal, only its rows.
+    expect(logged.some((l) => l.includes("c-sh-1, c-sh-2"))).toBe(true);
+    for (const line of logged) expect(line).not.toContain("gc-x");
   });
 
   it("finds nothing to do on a second run over merged data", async () => {
