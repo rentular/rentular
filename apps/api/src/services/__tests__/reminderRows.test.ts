@@ -9,6 +9,7 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { isOverdueReminderRow } from "../reminderRows";
 import { willAutoRetryFailedDebit } from "../sepaCollection";
 import { REMAINDER_NOTE } from "../expectedPayments";
 
@@ -17,14 +18,6 @@ import { REMAINDER_NOTE } from "../expectedPayments";
 type Row = Parameters<typeof willAutoRetryFailedDebit>[0];
 type Lease = Parameters<typeof willAutoRetryFailedDebit>[1];
 type Ctx = { today: string; autoCollectEnabled: boolean };
-
-// A non-literal specifier keeps tsc green while the module does not yet
-// exist; the same device as apiTokens.test.ts. Replaced by a static import
-// once the module lands.
-const reminderRowsSpec = ["..", "reminderRows"].join("/");
-const { isOverdueReminderRow } = (await import(reminderRowsSpec)) as {
-  isOverdueReminderRow: (row: Row, lease: Lease, ctx: Ctx) => boolean;
-};
 
 const TODAY = "2026-11-30";
 
