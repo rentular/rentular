@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
-stopped_at: "Phase 11.1 planned: 20 plans in 6 waves, plan-checker passed on the second pass"
-last_updated: "2026-11-29T00:00:00.000Z"
+stopped_at: "Phase 11.1 wave 1 merged: 6 plans, 1178 tests, build 3/3; plan 01 on its unknown fallback"
+last_updated: "2026-11-30T00:00:00.000Z"
 progress:
   total_phases: 16
   completed_phases: 11
@@ -24,7 +24,7 @@ See: .planning/PROJECT.md (updated 2026-03-22)
 
 ## Current Position
 
-Phase: 11.1 (launch-blockers-settings-save-onboarding-jwt-sepa-collect-tr) — PLANNED
+Phase: 11.1 (launch-blockers-settings-save-onboarding-jwt-sepa-collect-tr) — EXECUTING, wave 1 of 6 merged
 Next: /bm:execute-phase 11.1
 Plans: 20 in 6 waves (numbered 01 to 21, no 08). Waves 1 to 4 autonomous; wave 5 is the operator rollout on m1 and wave 6 is the production UAT.
 
