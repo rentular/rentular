@@ -117,3 +117,9 @@ export function onboardingEmailFor(cfg: E2eConfig, project: string): string {
   const [local, domain] = cfg.onboarding.email.split("@");
   return `${local}+${project}@${domain}`;
 }
+
+/** The Skip case needs its own account, because the Finish case completes the other one. */
+export function onboardingSkipEmailFor(cfg: E2eConfig, project: string): string {
+  const [local, domain] = cfg.onboarding.email.split("@");
+  return `${local}+skip-${project}@${domain}`;
+}

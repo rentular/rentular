@@ -1,5 +1,5 @@
 import type { Page } from "playwright";
-import { onboardingEmailFor } from "../lib/config";
+import { onboardingEmailFor, onboardingSkipEmailFor } from "../lib/config";
 import { assert, TestFailure } from "../lib/report";
 import { login } from "../lib/session";
 import type { TestCase } from "../lib/testing";
@@ -87,6 +87,55 @@ export const onboardingTests: TestCase[] = [
       // A reload goes through the middleware again and must stay here too.
       await page.reload();
       assert(new URL(page.url()).pathname === "/properties", `reloading /properties ended on ${page.url()}`);
+    },
+  },
+  {
+    name: "onboarding: skip setup lands on properties and stays there",
+    // Remote mode never mutates the shared onboarding account.
+    skip: (cfg) => cfg.remote,
+    async run(ctx) {
+      const { page, cfg, project } = ctx;
+      await login(page, onboardingSkipEmailFor(cfg, project), cfg.onboarding.password);
+      await page.waitForURL(/\/onboarding/);
+      await page.getByRole("heading", { name: "Add your first property" }).waitFor();
+
+      // The header link out of the wizard, next to Log out.
+      await page.getByRole("button", { name: "Skip setup" }).click();
+      // The bug: the middleware read the stale session cookie, which still
+      // said onboarding was not complete, and bounced this navigation back
+      // to /onboarding. Fixed in 3fee190.
+      await page.waitForURL(/\/properties/).catch(() => {
+        throw new TestFailure(`"Skip setup" did not leave onboarding (at ${page.url()})`);
+      });
+      // A reload goes through the middleware again and must stay here too.
+      await page.reload();
+      assert(new URL(page.url()).pathname === "/properties", `reloading /properties ended on ${page.url()}`);
+
+      // A skipped account must not be shown the wizard a second time.
+      await page.goto(`${cfg.baseUrl}/onboarding`);
+      await page.waitForURL(/\/properties/).catch(() => {
+        throw new TestFailure(`/onboarding after skipping stayed on ${page.url()}`);
+      });
+      assert(
+        new URL(page.url()).pathname === "/properties",
+        `/onboarding after skipping ended on ${page.url()}`
+      );
+    },
+  },
+  {
+    name: "onboarding: a finished landlord opening /onboarding is sent to properties",
+    // Reads only: this never changes the landlord account.
+    async run(ctx) {
+      const { page, cfg } = ctx;
+      await login(page, cfg.landlord.email, cfg.landlord.password);
+      await page.goto(`${cfg.baseUrl}/onboarding`);
+      await page.waitForURL(/\/properties/).catch(() => {
+        throw new TestFailure(`a finished landlord stayed on ${page.url()}`);
+      });
+      assert(
+        new URL(page.url()).pathname === "/properties",
+        `/onboarding as a finished landlord ended on ${page.url()}`
+      );
     },
   },
 ];
