@@ -183,6 +183,51 @@ describe("sendManualReminder preferred-channel routing (MCP-03, T-11-22)", () =>
     expect(result.ok).toBe(false);
     expect(result.error).toBe("Invalid period");
   });
+
+  // NTF-05 / D-12: the resolver inside sendReminder needs the columns as they
+  // are on disk, so this path must not flatten them to defaults first.
+  it("hands the raw template columns to the dispatch", async () => {
+    const emailTemplates = { fr: { formal: { subject: "S", body: "B" } } };
+    const smsTemplates = JSON.stringify({ fr: { formal: "K" } });
+    // The settings row is the tenth read: lease, property, owner, the month's
+    // payments, then the month status and the contract balance.
+    reads = [
+      [LEASE], [PROPERTY], [OWNER], [PAYMENT], [], [], [], [], [],
+      [
+        {
+          enabled: true,
+          friendlyReminderDays: 0,
+          formalReminderDays: 3,
+          finalReminderDays: 6,
+          interestEnabled: false,
+          annualInterestRate: "3.75",
+          smsEnabled: true,
+          friendlySubject: "Friendly reminder: rent payment due",
+          friendlyBody: null,
+          formalSubject: null,
+          formalBody: null,
+          finalSubject: null,
+          finalBody: null,
+          smsFriendlyMessage: null,
+          smsFormalMessage: null,
+          smsFinalMessage: null,
+          emailTemplates,
+          smsTemplates,
+        },
+      ],
+    ];
+    await run();
+
+    expect(sendReminderViaPreferredChannel).toHaveBeenCalledTimes(1);
+    const settings = (sendReminderViaPreferredChannel.mock.calls[0] as any[])[0].settings;
+    expect(settings.emailTemplates).toBe(emailTemplates);
+    expect(settings.smsTemplates).toBe(smsTemplates);
+    // The English column default goes through untouched; the resolver, not this
+    // builder, is what decides to ignore it.
+    expect(settings.friendlySubject).toBe("Friendly reminder: rent payment due");
+    expect(settings.formalSubject).toBeNull();
+    expect(settings.smsFormalMessage).toBeNull();
+  });
 });
 
 describe("sendManualReminder on a partly paid month", () => {

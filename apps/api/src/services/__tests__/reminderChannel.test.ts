@@ -60,13 +60,14 @@ async function dispatch(input: {
   level?: "friendly" | "formal" | "final";
   preferredChannel: "email" | "sms" | "whatsapp" | null | undefined;
   cc?: string;
+  settings?: Record<string, unknown>;
 }) {
   const mod: any = await import(reminderChannelSpec);
   const { DEFAULT_SETTINGS }: any = await import("../paymentFollowUp");
   return mod.sendReminderViaPreferredChannel({
     payment: input.payment ?? makePayment(),
     level: input.level ?? "friendly",
-    settings: DEFAULT_SETTINGS,
+    settings: input.settings ?? DEFAULT_SETTINGS,
     ownerId: "owner-A",
     ownerEmail: "owner@example.com",
     preferredChannel: input.preferredChannel,
@@ -196,5 +197,96 @@ describe("sendReminderViaPreferredChannel (MCP-03, T-11-22)", () => {
     const opts = (queueSms.mock.calls[0] as any[])[0] as { body: string };
     expect(opts.body).toContain("€ 850,00");
     expect(opts.body).toContain("01/03/2026");
+  });
+});
+
+// The landlord's own short text reaches the tenant on SMS and WhatsApp (D-15).
+
+/** Settings carrying only what the SMS resolver reads. */
+function smsSettings(smsTemplates: unknown, flat: Record<string, string | null> = {}) {
+  return {
+    smsTemplates,
+    smsFriendlyMessage: null,
+    smsFormalMessage: null,
+    smsFinalMessage: null,
+    ...flat,
+  };
+}
+
+const FR_SMS_DOC = { fr: { formal: "Bonjour {{tenantName}}" } };
+const SHORT_VARS = { tenantName: "Jan Janssens", amount: "€ 850,00", propertyName: "Apartment 2B" };
+
+describe("shortReminderBody (D-15)", () => {
+  it("renders the landlord's stored text for that language and level", async () => {
+    const mod: any = await import(reminderChannelSpec);
+    expect(mod.shortReminderBody("fr", "formal", SHORT_VARS, smsSettings(FR_SMS_DOC))).toBe(
+      "Bonjour Jan Janssens",
+    );
+  });
+
+  it("renders the built-in default when the settings have no override for that slot", async () => {
+    const mod: any = await import(reminderChannelSpec);
+    const { DEFAULT_SMS_TEMPLATES }: any = await import("@rentular/shared");
+    const body = mod.shortReminderBody("fr", "formal", SHORT_VARS, smsSettings(undefined));
+    expect(body).toBe(
+      mod.shortReminderBody("fr", "formal", SHORT_VARS, smsSettings({ nl: { formal: "x" } })),
+    );
+    expect(DEFAULT_SMS_TEMPLATES.fr.formal).toContain("{{amount}}");
+    expect(body).toContain("€ 850,00");
+  });
+
+  it("behaves the same when the JSON column arrives as a string (D-32)", async () => {
+    const mod: any = await import(reminderChannelSpec);
+    expect(
+      mod.shortReminderBody("fr", "formal", SHORT_VARS, smsSettings(JSON.stringify(FR_SMS_DOC))),
+    ).toBe(mod.shortReminderBody("fr", "formal", SHORT_VARS, smsSettings(FR_SMS_DOC)));
+  });
+
+  it("falls back to Dutch for a tenant with no recorded language (D-31)", async () => {
+    const mod: any = await import(reminderChannelSpec);
+    const { DEFAULT_SMS_TEMPLATES }: any = await import("@rentular/shared");
+    const body = mod.shortReminderBody(undefined, "final", SHORT_VARS, smsSettings(undefined));
+    expect(body).toBe(
+      mod.shortReminderBody("nl", "final", SHORT_VARS, smsSettings(undefined)),
+    );
+    expect(DEFAULT_SMS_TEMPLATES.nl.final).toContain("{{amount}}");
+    expect(body).not.toBe(mod.shortReminderBody("en", "final", SHORT_VARS, smsSettings(undefined)));
+  });
+});
+
+describe("sendReminderViaPreferredChannel with a stored override (D-15)", () => {
+  it("sends the stored French text on the SMS leg", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    await dispatch({
+      preferredChannel: "sms",
+      level: "formal",
+      payment: makePayment({ tenantLanguage: "fr" }),
+      settings: smsSettings(FR_SMS_DOC),
+    });
+    const opts = (queueSms.mock.calls[0] as any[])[0] as { body: string };
+    expect(opts.body).toBe("Bonjour Jan Janssens");
+  });
+
+  it("sends the stored French text on the WhatsApp leg", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    await dispatch({
+      preferredChannel: "whatsapp",
+      level: "formal",
+      payment: makePayment({ tenantLanguage: "fr" }),
+      settings: smsSettings(FR_SMS_DOC),
+    });
+    const arg = (sendWhatsApp.mock.calls[0] as any[])[0] as { body: string };
+    expect(arg.body).toBe("Bonjour Jan Janssens");
+  });
+
+  it("still honours a legacy flat SMS column the landlord wrote himself", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    await dispatch({
+      preferredChannel: "sms",
+      level: "formal",
+      settings: smsSettings(null, { smsFormalMessage: "Kort eigen bericht voor {{tenantName}}" }),
+    });
+    const opts = (queueSms.mock.calls[0] as any[])[0] as { body: string };
+    expect(opts.body).toBe("Kort eigen bericht voor Jan Janssens");
   });
 });
