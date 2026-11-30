@@ -27,7 +27,7 @@ import {
   healthIndexStatusFor,
   findClosestHealthIndexMonth,
 } from "../services/healthIndex";
-import { getScheduleTimezone } from "../lib/timezone";
+import { getScheduleTimezone, todayInZone } from "../lib/timezone";
 import {
   computeIndexationCore,
   localYmd,
@@ -51,12 +51,24 @@ import { renderTemplate } from "../lib/email";
 import { cancelPayment, isCancellationFailed } from "../lib/gocardless";
 import { ownerOfProperty } from "../lib/gocardlessConnections";
 import { collectPaymentRow } from "../services/sepaCollection";
+import { loadBalanceData } from "../services/contractBalance";
+import { unbilledArrearsMonths } from "../services/remainderRows";
 
 export const indexationRouter = new Hono();
 
 /** Money rounded to the cent, the way every amount in this file is stored. */
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/**
+ * A lease date as YYYY-MM-DD. The columns are date(mode: "string"), but the
+ * balance loader's type allows a Date, and the month arithmetic compares
+ * strings.
+ */
+function ymdOrNull(value: string | Date | null | undefined): string | null {
+  if (value == null) return null;
+  return typeof value === "string" ? value.slice(0, 10) : localYmd(value);
 }
 
 // =====================================================================
@@ -1150,6 +1162,38 @@ indexationRouter.post(
       const oldRent = Number(previousRent);
       const rentDiff = round2(newRent - oldRent);
 
+      // D-37: the months of this range that received money, are still short of
+      // the new rent and lie beyond the remainder sweep's lookback. They get no
+      // remainder row at all, so that difference is never billed. The lookback
+      // stays 6 (D-36); what changes is that the landlord is told. This read is
+      // first on purpose: if it fails, nothing has been cancelled or written.
+      const balance = await loadBalanceData(db, leaseId);
+      const unbilled = balance
+        ? unbilledArrearsMonths({
+            lease: {
+              monthlyRent: balance.lease.monthlyRent,
+              monthlyCharges: balance.lease.monthlyCharges,
+              paymentDay: balance.lease.paymentDay,
+              startDate: ymdOrNull(balance.lease.startDate),
+              endDate: ymdOrNull(balance.lease.endDate),
+            },
+            rows: balance.rows,
+            allocations: balance.allocations,
+            records: [
+              ...balance.records,
+              { effectiveDate: calc.effectiveDate, previousRent: oldRent, newRent },
+            ],
+            deductions: balance.deductions,
+            effectiveDate: calc.effectiveDate,
+            today: todayInZone(getScheduleTimezone()),
+          })
+        : [];
+      if (unbilled.length > 0) {
+        console.log(
+          `[Indexation] lease ${leaseId}: ${unbilled.length} paid months lie beyond the remainder lookback and will not be billed`
+        );
+      }
+
       // What the apply did, for the landlord's result dialog.
       let resubmitted = 0;
       let leftAtOldRent = 0;
@@ -1362,90 +1406,135 @@ indexationRouter.post(
         }
       }
 
-      // D-09: store only the applied rent in the indexation record
       const indexationRecordId = crypto.randomUUID();
-      await db.insert(indexationRecords).values({
-        id: indexationRecordId,
-        leaseId,
-        effectiveDate: calc.effectiveDate,
-        previousRent,
-        newRent: String(newRent),
-        baseIndex: String(calc.baseIndex),
-        currentIndex: calc.currentIndexValue,
-        status: sendNotification ? "notified" : "applied",
-        notificationSentAt: sendNotification ? new Date() : null,
-      });
-
-      // Applying indexation raises the current rent (monthlyRent, shown across
-      // the app). The original contract rent (baseRent) stays fixed as the
-      // indexation base. currentMonthlyRent is kept in sync for compatibility.
-      await db
-        .update(leases)
-        .set({
-          monthlyRent: String(newRent),
-          currentMonthlyRent: String(newRent),
-          // The applicability gate and the alert cycle count a year from the
-          // legal anniversary, not from the date the landlord let the new rent
-          // start (see getIndexationApplicability and alertCycleDate).
-          lastIndexationDate: calc.indexationDate,
-          // An applied indexation ends any snooze from the digest.
-          indexationSnoozedUntil: null,
-          // Brussels: the correction factor is fixed at its first use and
-          // reused at every later indexation until a better EPB certificate.
-          ...(calc.lease.region === "brussels" &&
-          calc.correctionApplied &&
-          calc.brussels?.factor &&
-          !calc.lease.brusselsEpcFactor
-            ? {
-                brusselsEpcFactor: calc.brussels.factor.toFixed(9),
-                brusselsEpcFactorLabel: calc.brussels.label.slice(0, 4),
-                brusselsEpcFactorSetAt: localYmd(new Date()),
-              }
-            : {}),
-          // Wallonia: the 2022-2023 PEB label and adapted rent are fixed at the
-          // first indexation and stay the base until the lease ends.
-          ...(calc.lease.region === "wallonia" ? walloniaColumnsToStore(calc.wallonia) : {}),
-          updatedAt: new Date(),
-        })
-        .where(eq(leases.id, leaseId));
-
-      // Open rent rows due from the effective date on still carry the old rent:
-      // raise them by the difference so reminders and the overview ask for the
-      // new rent. Only rows still at the old rent (or without a rent split) are
-      // touched; deposits and ignored rows are left alone.
       let raised = 0;
-      if (rentDiff !== 0) {
-        const openRows = await db
-          .select({
-            id: payments.id,
-            amount: payments.amount,
-            rentAmount: payments.rentAmount,
-            notes: payments.notes,
+      let raiseSkipped = 0;
+
+      await db.transaction(async (tx) => {
+        // Database statements only. No call to cancelPayment,
+        // collectPaymentRow, queueEmail or any other network operation may be
+        // awaited between this brace and its close: a provider call inside a
+        // transaction holds the row locks for a network round trip, against
+        // the daily collection job writing the same rows.
+        const t = tx as unknown as ReturnType<typeof getDb>;
+
+        // D-09: store only the applied rent in the indexation record
+        await t.insert(indexationRecords).values({
+          id: indexationRecordId,
+          leaseId,
+          effectiveDate: calc.effectiveDate,
+          previousRent,
+          newRent: String(newRent),
+          baseIndex: String(calc.baseIndex),
+          currentIndex: calc.currentIndexValue,
+          status: sendNotification ? "notified" : "applied",
+          notificationSentAt: sendNotification ? new Date() : null,
+        });
+
+        // Applying indexation raises the current rent (monthlyRent, shown across
+        // the app). The original contract rent (baseRent) stays fixed as the
+        // indexation base. currentMonthlyRent is kept in sync for compatibility.
+        await t
+          .update(leases)
+          .set({
+            monthlyRent: String(newRent),
+            currentMonthlyRent: String(newRent),
+            // The applicability gate and the alert cycle count a year from the
+            // legal anniversary, not from the date the landlord let the new rent
+            // start (see getIndexationApplicability and alertCycleDate).
+            lastIndexationDate: calc.indexationDate,
+            // An applied indexation ends any snooze from the digest.
+            indexationSnoozedUntil: null,
+            // Brussels: the correction factor is fixed at its first use and
+            // reused at every later indexation until a better EPB certificate.
+            ...(calc.lease.region === "brussels" &&
+            calc.correctionApplied &&
+            calc.brussels?.factor &&
+            !calc.lease.brusselsEpcFactor
+              ? {
+                  brusselsEpcFactor: calc.brussels.factor.toFixed(9),
+                  brusselsEpcFactorLabel: calc.brussels.label.slice(0, 4),
+                  brusselsEpcFactorSetAt: localYmd(new Date()),
+                }
+              : {}),
+            // Wallonia: the 2022-2023 PEB label and adapted rent are fixed at the
+            // first indexation and stay the base until the lease ends.
+            ...(calc.lease.region === "wallonia" ? walloniaColumnsToStore(calc.wallonia) : {}),
+            updatedAt: new Date(),
           })
-          .from(payments)
-          .where(
-            and(
-              eq(payments.leaseId, leaseId),
-              eq(payments.status, "pending"),
-              eq(payments.isIgnored, false),
-              gte(payments.dueDate, calc.effectiveDate)
-            )
-          );
-        for (const row of openRows) {
-          if (isDepositNote(row.notes)) continue;
-          if (row.rentAmount != null && Math.abs(Number(row.rentAmount) - oldRent) >= 0.01) continue;
-          await db
-            .update(payments)
-            .set({
-              amount: String(Math.round((Number(row.amount) + rentDiff) * 100) / 100),
-              rentAmount: String(newRent),
-              updatedAt: new Date(),
+          .where(eq(leases.id, leaseId));
+
+        // Open rent rows due from the effective date on still carry the old rent:
+        // raise them by the difference so reminders and the overview ask for the
+        // new rent. Only rows still at the old rent (or without a rent split) are
+        // touched; deposits and ignored rows are left alone.
+        //
+        // This loop never inserts a row and never touches a paid one. A month
+        // already paid at the old rent is billed by sweepRemainderRows, one
+        // pending row per month for the difference (D-33). Do not add a second
+        // mechanism for those months here: the two would bill the same arrears
+        // twice and the daily SEPA job would debit both.
+        if (rentDiff !== 0) {
+          const openRows = await t
+            .select({
+              id: payments.id,
+              amount: payments.amount,
+              rentAmount: payments.rentAmount,
+              notes: payments.notes,
             })
-            .where(eq(payments.id, row.id));
-          raised++;
+            .from(payments)
+            .where(
+              and(
+                eq(payments.leaseId, leaseId),
+                eq(payments.status, "pending"),
+                eq(payments.isIgnored, false),
+                gte(payments.dueDate, calc.effectiveDate)
+              )
+            );
+          for (const row of openRows) {
+            if (isDepositNote(row.notes)) continue;
+            // the nightly remainder sweep keeps these in step with the month's shortfall
+            if (isRemainderNote(row.notes)) continue;
+            if (row.rentAmount != null && Math.abs(Number(row.rentAmount) - oldRent) >= 0.01) {
+              raiseSkipped++;
+              continue;
+            }
+            // A read followed by a write on a row anything else may claim at
+            // any moment, so the WHERE carries the state the new amount was
+            // computed from. Without the amount condition the daily job could
+            // claim this row and submit the old amount while this statement
+            // rewrites it, and a later resume would then key on the new amount
+            // and create a second debit. Nothing about when either runs makes
+            // that safe: whoever writes first wins, and the other one loses
+            // cleanly and is counted.
+            const result = (await t
+              .update(payments)
+              .set({
+                amount: String(round2(Number(row.amount) + rentDiff)),
+                rentAmount: String(newRent),
+                updatedAt: new Date(),
+              })
+              .where(
+                and(
+                  eq(payments.id, row.id),
+                  eq(payments.status, "pending"),
+                  eq(payments.amount, String(row.amount))
+                )
+              )) as unknown as Array<{ affectedRows?: number }>;
+            if ((result?.[0]?.affectedRows ?? 0) > 0) {
+              raised++;
+            } else {
+              raiseSkipped++;
+              console.log(
+                `[Indexation] payment ${row.id}: left at the old rent, it changed between the read and the write`
+              );
+            }
+          }
+          console.log(
+            `[Indexation] raised ${raised} and skipped ${raiseSkipped} pending rows for lease ${leaseId}`
+          );
         }
-        console.log(`[Indexation] raised ${raised} pending rows for lease ${leaseId}`);
-      }
+      });
 
       // D-14: send notification immediately if requested
       let notificationSent = false;
@@ -1511,9 +1600,10 @@ indexationRouter.post(
         // the bank. The landlord's result dialog reads these five counts.
         schedule: {
           raisedRows: raised + submittedReleased,
-          skippedRows: submittedSkipped,
+          skippedRows: raiseSkipped + submittedSkipped,
           resubmitted,
           leftAtOldRent,
+          unbilledMonths: unbilled.length,
         },
       });
     } catch (error: unknown) {
