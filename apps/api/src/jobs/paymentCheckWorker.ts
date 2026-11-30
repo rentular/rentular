@@ -16,7 +16,9 @@ import { BALANCE_CHECK_CRON } from "@rentular/shared";
 import {
   determineReminderLevel,
   decideFinalReminder,
+  resolveSmsTemplate,
   DEFAULT_SETTINGS,
+  FALLBACK_TENANT_LANGUAGE,
   FINAL_REMINDER_HOLD_DAYS,
 } from "../services/paymentFollowUp";
 import {
@@ -42,7 +44,7 @@ import { sendWhatsAppLogged } from "../lib/communicationLog";
 import { getScheduleTimezone, todayInZone } from "../lib/timezone";
 import { renderTemplate } from "../lib/email";
 import { ensureExpectedPaymentsForAllActive, depositNoteLike } from "../services/expectedPayments";
-import { DEFAULT_SMS_TEMPLATES, type SupportedLanguage } from "@rentular/shared";
+import type { SupportedLanguage } from "@rentular/shared";
 import {
   indexationDateFor,
   loadIndexRecords,
@@ -314,9 +316,15 @@ async function sendDueDateTenantSms(
         if (muted.length > 0) continue;
       }
 
+      // The landlord's own short text is read here too, so the due-date nudge
+      // uses the same template the overdue reminders use (D-15).
       const settings = (
         await db
-          .select({ enabled: paymentFollowUpSettings.smsDueReminderEnabled })
+          .select({
+            enabled: paymentFollowUpSettings.smsDueReminderEnabled,
+            smsTemplates: paymentFollowUpSettings.smsTemplates,
+            smsFriendlyMessage: paymentFollowUpSettings.smsFriendlyMessage,
+          })
           .from(paymentFollowUpSettings)
           .where(eq(paymentFollowUpSettings.ownerId, lease.ownerId))
           .limit(1)
@@ -358,8 +366,8 @@ async function sendDueDateTenantSms(
           .limit(1)
       )[0];
 
-      const lang = (tenant.language || "nl") as SupportedLanguage;
-      const tpl = (DEFAULT_SMS_TEMPLATES[lang] || DEFAULT_SMS_TEMPLATES.en)!.friendly;
+      const lang = (tenant.language || FALLBACK_TENANT_LANGUAGE) as SupportedLanguage;
+      const tpl = resolveSmsTemplate(settings.smsTemplates, settings.smsFriendlyMessage, lang, "friendly");
       const tenantName = `${tenant.firstName} ${tenant.lastName}`.trim();
 
       // A transfer that may already pay this rent is waiting for review: no nudge.
@@ -708,29 +716,22 @@ const worker = new Worker(
               finalReminderDays: settings.finalReminderDays,
               interestEnabled: settings.interestEnabled,
               annualInterestRate: Number(settings.annualInterestRate || "3.75"),
-              friendlySubject:
-                settings.friendlySubject ||
-                DEFAULT_SETTINGS.friendlySubject,
-              friendlyBody:
-                settings.friendlyBody || DEFAULT_SETTINGS.friendlyBody,
-              formalSubject:
-                settings.formalSubject || DEFAULT_SETTINGS.formalSubject,
-              formalBody:
-                settings.formalBody || DEFAULT_SETTINGS.formalBody,
-              finalSubject:
-                settings.finalSubject || DEFAULT_SETTINGS.finalSubject,
-              finalBody:
-                settings.finalBody || DEFAULT_SETTINGS.finalBody,
+              // The templates go through exactly as they are on disk. Filling
+              // them in here would hide the difference between a landlord's own
+              // text and the English column default, which is the distinction
+              // the resolver in paymentFollowUp.ts has to make (D-12, D-13).
+              friendlySubject: settings.friendlySubject,
+              friendlyBody: settings.friendlyBody,
+              formalSubject: settings.formalSubject,
+              formalBody: settings.formalBody,
+              finalSubject: settings.finalSubject,
+              finalBody: settings.finalBody,
               smsEnabled: settings.smsEnabled,
-              smsFriendlyMessage:
-                settings.smsFriendlyMessage ||
-                DEFAULT_SETTINGS.smsFriendlyMessage,
-              smsFormalMessage:
-                settings.smsFormalMessage ||
-                DEFAULT_SETTINGS.smsFormalMessage,
-              smsFinalMessage:
-                settings.smsFinalMessage ||
-                DEFAULT_SETTINGS.smsFinalMessage,
+              smsFriendlyMessage: settings.smsFriendlyMessage,
+              smsFormalMessage: settings.smsFormalMessage,
+              smsFinalMessage: settings.smsFinalMessage,
+              emailTemplates: settings.emailTemplates,
+              smsTemplates: settings.smsTemplates,
             }
           : DEFAULT_SETTINGS;
 
@@ -749,7 +750,7 @@ const worker = new Worker(
           tenantName: `${tenant.firstName} ${tenant.lastName}`,
           tenantEmail: tenantRec.to,
           tenantPhone: tenant.phone,
-          tenantLanguage: (tenant.language || "en") as SupportedLanguage,
+          tenantLanguage: (tenant.language || FALLBACK_TENANT_LANGUAGE) as SupportedLanguage,
           propertyName,
           ownerName,
           isIgnored: payment.isIgnored,

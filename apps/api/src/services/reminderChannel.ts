@@ -1,10 +1,16 @@
-import { DEFAULT_SMS_TEMPLATES, type SupportedLanguage } from "@rentular/shared";
+import type { SupportedLanguage } from "@rentular/shared";
 import { isSmsConfigured, normalizePhoneNumber } from "../lib/sms";
 import { isWhatsAppConfigured } from "../lib/whatsapp";
 import { sendWhatsAppLogged, type TriggerMeta } from "../lib/communicationLog";
 import { queueSms } from "../jobs/smsQueueWorker";
 import type { CommunicationMeta } from "../jobs/emailQueueWorker";
-import { getTemplateVariables, sendReminder, type ReminderLevel } from "./paymentFollowUp";
+import {
+  getTemplateVariables,
+  resolveSmsTemplate,
+  sendReminder,
+  FALLBACK_TENANT_LANGUAGE,
+  type ReminderLevel,
+} from "./paymentFollowUp";
 import { renderReminderTemplate } from "./reminderText";
 
 export type ReminderChannel = "email" | "sms" | "whatsapp";
@@ -25,14 +31,36 @@ export function isReminderTestPhase(): boolean {
   return v === "true" || v === "1" || v === "yes";
 }
 
-/** Short reminder text (SMS/WhatsApp) for a level, in the tenant's language. */
+/** Just the part of the landlord's settings the SMS resolver reads. */
+export type SmsTemplateSettings = Pick<
+  FollowUpSettings,
+  "smsTemplates" | "smsFriendlyMessage" | "smsFormalMessage" | "smsFinalMessage"
+>;
+
+/**
+ * Short reminder text (SMS/WhatsApp) for a level, in the tenant's language:
+ * the landlord's stored per-language override when there is one, otherwise the
+ * built-in default. A tenant with no recorded language gets Dutch (D-31).
+ */
 export function shortReminderBody(
-  lang: SupportedLanguage,
+  lang: SupportedLanguage | null | undefined,
   level: ReminderLevel,
   vars: Record<string, string>,
+  settings: SmsTemplateSettings,
 ): string {
-  const set = DEFAULT_SMS_TEMPLATES[lang] || DEFAULT_SMS_TEMPLATES.en;
-  return renderReminderTemplate(set[level], vars, "short");
+  const flat =
+    level === "friendly"
+      ? settings.smsFriendlyMessage
+      : level === "formal"
+        ? settings.smsFormalMessage
+        : settings.smsFinalMessage;
+  const template = resolveSmsTemplate(
+    settings.smsTemplates,
+    flat,
+    lang || FALLBACK_TENANT_LANGUAGE,
+    level,
+  );
+  return renderReminderTemplate(template, vars, "short");
 }
 
 /**
@@ -92,7 +120,7 @@ export async function sendReminderViaPreferredChannel(input: {
     await sendWhatsAppLogged(
       {
         to: normalizePhoneNumber(phone),
-        body: shortReminderBody(payment.tenantLanguage, level, shortVars),
+        body: shortReminderBody(payment.tenantLanguage, level, shortVars, settings),
       },
       { ownerId, leaseId: payment.leaseId, type, recipientName: payment.tenantName, metadata },
     );
@@ -101,7 +129,10 @@ export async function sendReminderViaPreferredChannel(input: {
 
   if (channel === "sms" && phone) {
     await queueSms(
-      { to: normalizePhoneNumber(phone), body: shortReminderBody(payment.tenantLanguage, level, shortVars) },
+      {
+        to: normalizePhoneNumber(phone),
+        body: shortReminderBody(payment.tenantLanguage, level, shortVars, settings),
+      },
       undefined,
       { ownerId, leaseId: payment.leaseId, type, recipientName: payment.tenantName, metadata },
     );

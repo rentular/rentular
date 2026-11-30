@@ -58,21 +58,30 @@ export interface FollowUpSettings {
   finalReminderDays: number;
   interestEnabled: boolean;
   annualInterestRate: number;
-  friendlySubject: string;
-  friendlyBody: string;
-  formalSubject: string;
-  formalBody: string;
-  finalSubject: string;
-  finalBody: string;
+  // The nine legacy flat template columns. They stay as a transition read path
+  // (D-32) and may be null, so resolveEmailTemplate and resolveSmsTemplate
+  // decide whether each one is a real customisation.
+  friendlySubject: string | null;
+  friendlyBody: string | null;
+  formalSubject: string | null;
+  formalBody: string | null;
+  finalSubject: string | null;
+  finalBody: string | null;
   // SMS settings
   smsEnabled: boolean;
-  smsFriendlyMessage: string;
-  smsFormalMessage: string;
-  smsFinalMessage: string;
+  smsFriendlyMessage: string | null;
+  smsFormalMessage: string | null;
+  smsFinalMessage: string | null;
+  // The raw payment_follow_up_settings JSON columns, per language and level
+  // (D-12). Raw because MariaDB hands them back as text; readTemplateDoc parses.
+  emailTemplates?: unknown;
+  smsTemplates?: unknown;
 }
 
-// Get default settings using the specified language for templates
-function getDefaultSettings(lang: SupportedLanguage = "en"): FollowUpSettings {
+// Get default settings using the specified language for templates. The return
+// type is inferred rather than annotated, so the nine template fields stay
+// non-null here even though FollowUpSettings allows null.
+function getDefaultSettings(lang: SupportedLanguage = "en") {
   const emailTemplates = DEFAULT_EMAIL_TEMPLATES[lang];
   const smsTemplates = DEFAULT_SMS_TEMPLATES[lang];
   return {
@@ -92,10 +101,153 @@ function getDefaultSettings(lang: SupportedLanguage = "en"): FollowUpSettings {
     smsFriendlyMessage: smsTemplates.friendly,
     smsFormalMessage: smsTemplates.formal,
     smsFinalMessage: smsTemplates.final,
-  };
+  } satisfies FollowUpSettings;
 }
 
-const DEFAULT_SETTINGS: FollowUpSettings = getDefaultSettings("en");
+const DEFAULT_SETTINGS = getDefaultSettings("en");
+
+// === Per-language reminder templates (NTF-05, D-12, D-13, D-31, D-32) ===
+
+/**
+ * The language a reminder falls back to when the tenant record has none.
+ * Dutch, not English: tenants.language is an enum with nl first and the market
+ * is Belgian (D-31). Every reminder path uses this one value.
+ */
+export const FALLBACK_TENANT_LANGUAGE: SupportedLanguage = "nl";
+
+/** payment_follow_up_settings.email_templates, keyed language then level. */
+export type EmailTemplateDoc = {
+  [lang in SupportedLanguage]?: {
+    [level in ReminderLevel]?: { subject?: string; body?: string };
+  };
+};
+
+/** payment_follow_up_settings.sms_templates, keyed language then level. */
+export type SmsTemplateDoc = {
+  [lang in SupportedLanguage]?: { [level in ReminderLevel]?: string };
+};
+
+/**
+ * Read a JSON column as the document it is supposed to hold.
+ *
+ * MariaDB's JSON is an alias for LONGTEXT, so mysql2 hands these columns back
+ * as strings rather than parsed objects. This is the fourth copy of that guard
+ * in the repository, after parseJson (manualMarksStore.ts), readMetadata
+ * (enableBankingSync.ts) and asMeta (leaseCommunications.ts); it follows
+ * readMetadata's shape because that one is typed to a document rather than to
+ * Record<string, unknown>. Anything that is not an object document, including
+ * an array, invalid JSON or a bare number, reads as "no overrides" so a
+ * malformed column cannot break the nightly reminder run.
+ */
+export function readTemplateDoc<T extends object>(raw: unknown): T {
+  const empty = {} as T;
+  if (!raw) return empty;
+  if (typeof raw === "string") {
+    try {
+      return asDocument<T>(JSON.parse(raw));
+    } catch {
+      return empty;
+    }
+  }
+  return asDocument<T>(raw);
+}
+
+function asDocument<T extends object>(value: unknown): T {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {} as T;
+  return value as T;
+}
+
+const TEMPLATE_LANGUAGES: SupportedLanguage[] = ["en", "nl", "fr", "de"];
+
+/**
+ * The literals MariaDB itself put in friendly_subject, formal_subject and
+ * final_subject as column defaults. They are English, and they sit in every
+ * row nobody ever edited, so a resolver that trusted the flat columns would
+ * send an English subject to a French tenant.
+ */
+const FLAT_COLUMN_DEFAULTS = [
+  "Friendly reminder: rent payment due",
+  "Payment overdue - action required",
+  "Third reminder: rent payment",
+];
+
+type TemplateField = "subject" | "body" | "sms";
+
+function builtInDefault(lang: SupportedLanguage, level: ReminderLevel, field: TemplateField): string {
+  if (field === "sms") {
+    return (DEFAULT_SMS_TEMPLATES[lang] ?? DEFAULT_SMS_TEMPLATES[FALLBACK_TENANT_LANGUAGE])[level];
+  }
+  return (DEFAULT_EMAIL_TEMPLATES[lang] ?? DEFAULT_EMAIL_TEMPLATES[FALLBACK_TENANT_LANGUAGE])[level][
+    field
+  ];
+}
+
+/**
+ * Whether a legacy flat column value is text the landlord actually wrote.
+ *
+ * It counts only when it is non-blank and differs, after trim, from the
+ * built-in default for that level and field in all four languages and from the
+ * three English column defaults above. Exported because the Settings editor
+ * shows such a value as the landlord's existing custom text.
+ */
+export function isLegacyCustomTemplate(
+  value: string | null | undefined,
+  level: ReminderLevel,
+  field: TemplateField,
+): boolean {
+  const text = (value ?? "").trim();
+  if (!text) return false;
+  if (FLAT_COLUMN_DEFAULTS.includes(text)) return false;
+  return !TEMPLATE_LANGUAGES.some((lang) => builtInDefault(lang, level, field).trim() === text);
+}
+
+/** The stored override for one slot, or null when it is absent or blank. */
+function storedOverride(value: string | undefined): string | null {
+  return value && value.trim() ? value : null;
+}
+
+/**
+ * The subject and body of one reminder e-mail: the landlord's stored override
+ * for the tenant's language and this level, else a genuinely customised legacy
+ * flat column, else the built-in default in the tenant's language, else the
+ * Dutch default. Subject and body resolve independently (D-13).
+ */
+export function resolveEmailTemplate(
+  stored: unknown,
+  flat: { subject: string | null | undefined; body: string | null | undefined },
+  lang: SupportedLanguage,
+  level: ReminderLevel,
+): { subject: string; body: string } {
+  const override = readTemplateDoc<EmailTemplateDoc>(stored)[lang]?.[level];
+  const pick = (field: "subject" | "body"): string => {
+    const own = storedOverride(override?.[field]);
+    if (own !== null) return own;
+    const legacy = flat[field];
+    if (isLegacyCustomTemplate(legacy, level, field)) return legacy as string;
+    return builtInDefault(lang, level, field);
+  };
+  return { subject: pick("subject"), body: pick("body") };
+}
+
+/** The same resolution order for the short SMS and WhatsApp text (D-15). */
+export function resolveSmsTemplate(
+  stored: unknown,
+  flat: string | null | undefined,
+  lang: SupportedLanguage,
+  level: ReminderLevel,
+): string {
+  const own = storedOverride(readTemplateDoc<SmsTemplateDoc>(stored)[lang]?.[level]);
+  if (own !== null) return own;
+  if (isLegacyCustomTemplate(flat, level, "sms")) return flat as string;
+  return builtInDefault(lang, level, "sms");
+}
+
+/** The legacy flat SMS column that belongs to a reminder level. */
+const FLAT_SMS_FIELD = {
+  friendly: "smsFriendlyMessage",
+  formal: "smsFormalMessage",
+  final: "smsFinalMessage",
+} as const;
 
 function calculateInterest(
   amount: number,
@@ -150,7 +302,7 @@ export function getTemplateVariables(
 
   const totalOwed = payment.amount + interestAmount + adminFee;
 
-  const lang = payment.tenantLanguage || "en";
+  const lang = payment.tenantLanguage || FALLBACK_TENANT_LANGUAGE;
   const eur = (n: number) => formatReminderAmount(n, lang);
   return {
     tenantName: payment.tenantName,
@@ -255,26 +407,17 @@ export async function sendReminder(
 ): Promise<void> {
   const vars = getTemplateVariables(payment, settings);
 
-  // Use tenant's language for default templates; custom owner templates override
-  const lang = payment.tenantLanguage || "en";
-  const langDefaults = getDefaultSettings(lang);
+  // The tenant's language decides the template, and one resolver decides which
+  // template: the landlord's stored override for this language and level first,
+  // then a genuinely customised legacy column, then the built-in default.
+  const lang = payment.tenantLanguage || FALLBACK_TENANT_LANGUAGE;
 
-  // If the owner has customized templates (differs from any default), use the owner's version.
-  // Otherwise, use the tenant's language-specific default templates.
-  const ownerEnDefaults = getDefaultSettings("en");
-
-  const getTemplate = (field: "Subject" | "Body") => {
-    const settingsKey = `${level}${field}` as keyof FollowUpSettings;
-    const ownerValue = settings[settingsKey] as string;
-    const enDefault = ownerEnDefaults[settingsKey] as string;
-    // If the owner's template matches any language default, use the tenant's language version
-    const isCustomized = ownerValue !== enDefault;
-    if (isCustomized) return ownerValue;
-    return langDefaults[settingsKey] as string;
-  };
-
-  const subjectTemplate = getTemplate("Subject");
-  const bodyTemplate = getTemplate("Body");
+  const { subject: subjectTemplate, body: bodyTemplate } = resolveEmailTemplate(
+    settings.emailTemplates,
+    { subject: settings[`${level}Subject`], body: settings[`${level}Body`] },
+    lang,
+    level,
+  );
 
   const emailOptions: EmailOptions = {
     to: payment.tenantEmail,
@@ -322,13 +465,12 @@ export async function sendReminder(
 
   // Send SMS if enabled and tenant has a phone number (never during test phase)
   if (!testPhase && settings.smsEnabled && payment.tenantPhone) {
-    // Use tenant language for SMS defaults, owner custom overrides
-    const smsField = `sms${level.charAt(0).toUpperCase() + level.slice(1)}Message` as keyof FollowUpSettings;
-    const ownerSms = settings[smsField] as string;
-    const enDefaultSms = ownerEnDefaults[smsField] as string;
-    const smsTemplate = ownerSms !== enDefaultSms
-      ? ownerSms
-      : langDefaults[smsField] as string;
+    const smsTemplate = resolveSmsTemplate(
+      settings.smsTemplates,
+      settings[FLAT_SMS_FIELD[level]],
+      lang,
+      level,
+    );
 
     await queueSms({
       to: normalizePhoneNumber(payment.tenantPhone),
