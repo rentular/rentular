@@ -53,6 +53,8 @@ import {
 } from "../services/monthReceived";
 import { formatReminderAmount, type RemainderContext } from "../services/reminderText";
 import { sweepRemainderRows } from "../services/remainderRows";
+import { isOverdueReminderRow } from "../services/reminderRows";
+import { isSepaAutoCollectEnabled } from "../services/sepaCollection";
 import { holdForWaitingTransfer, loadWaitingTransfer } from "../services/transferReview";
 import { autoAssignByIban } from "../services/ibanMatcher";
 import { autoAssignByAmount } from "../services/amountMatcher";
@@ -486,6 +488,9 @@ const worker = new Worker(
         status: payments.status,
         leaseId: payments.leaseId,
         isIgnored: payments.isIgnored,
+        notes: payments.notes,
+        gocardlessPaymentId: payments.gocardlessPaymentId,
+        sepaAutoRetriedAt: payments.sepaAutoRetriedAt,
         landlordNotifiedAt: payments.landlordNotifiedAt,
         landlordFinalNotifiedAt: payments.landlordFinalNotifiedAt,
         finalReminderHeldAt: payments.finalReminderHeldAt,
@@ -494,7 +499,10 @@ const worker = new Worker(
       .where(
         and(
           lt(payments.dueDate, today),
-          inArray(payments.status, ["pending"]),
+          // Failed debits are candidates too: the rent is still owed. Which of
+          // them are reminded is decided per row below, once the lease is
+          // known (D-06, D-39).
+          inArray(payments.status, ["pending", "failed"]),
           eq(payments.isIgnored, false),
           // Deposits (waarborg) are not dunned like rent.
           or(isNull(payments.notes), notLike(payments.notes, depositNoteLike))
@@ -512,6 +520,9 @@ const worker = new Worker(
             id: leases.id,
             ownerId: leases.ownerId,
             propertyId: leases.propertyId,
+            status: leases.status,
+            paymentMethod: leases.paymentMethod,
+            gocardlessMandateId: leases.gocardlessMandateId,
             monthlyRent: leases.monthlyRent,
             monthlyCharges: leases.monthlyCharges,
             paymentDay: leases.paymentDay,
@@ -527,6 +538,17 @@ const worker = new Worker(
 
         if (leaseData.length === 0) continue;
         const lease = leaseData[0]!;
+
+        // A failed debit the daily job will still retry is not reminded yet;
+        // every other failed debit is (D-06, D-39).
+        if (
+          !isOverdueReminderRow(payment, lease, {
+            today,
+            autoCollectEnabled: isSepaAutoCollectEnabled(),
+          })
+        ) {
+          continue;
+        }
 
         // Skip rent that has been recorded paid (a payment or ledger allocation
         // covers it), even if this pending record was left behind. When part of
