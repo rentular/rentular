@@ -5,14 +5,19 @@ import { eq, and, desc, lt, gte, lte, inArray, like, sql } from "drizzle-orm";
 import { getDb, payments, paymentAllocations, leases, properties, leaseTenants, tenants, rentDeductions } from "@rentular/db";
 import { getRequiredUserId } from "../lib/routeAuth";
 import {
-  createPayment as gcCreatePayment,
-  retryPayment as gcRetryPayment,
   cancelPayment as gcCancelPayment,
   getGoCardlessAvailability,
   isGoCardlessUnavailable,
 } from "../lib/gocardless";
 import { ownerOfProperty } from "../lib/gocardlessConnections";
 import { transitionPayment } from "../services/paymentStateMachine";
+import {
+  collectPaymentRow,
+  previewCharge,
+  retryFailedDebit,
+  type CollectOutcome,
+  type RetryOutcome,
+} from "../services/sepaCollection";
 import {
   ensureExpectedPaymentsForAllActive,
   ensureCurrentMonthPayment,
@@ -61,6 +66,110 @@ async function markViewsOrEmpty(
     console.error("[Payments] loading manual marks failed:", err);
     return [];
   }
+}
+
+// --------------------------------------------------------------------------
+// Collecting one payment row by SEPA direct debit
+// --------------------------------------------------------------------------
+
+type EligiblePayment = {
+  status: string;
+  isIgnored: boolean | null;
+  amount: string | number;
+  notes: string | null;
+};
+
+type EligibleLease = {
+  paymentMethod: string;
+  gocardlessMandateId: string | null;
+};
+
+/**
+ * Can this row be collected by direct debit right now? The payments list ships
+ * the answer as a boolean so the browser never sees the mandate id, and the
+ * collect endpoint gates on this same function, so the button and the endpoint
+ * cannot drift apart.
+ *
+ * A `processing` row is deliberately excluded (D-10): it is already claimed at
+ * GoCardless, and a second manual debit on it is the failure this whole path
+ * exists to prevent. A remainder row is included (D-33): indexation arrears and
+ * partly paid months are collectable like any other rent.
+ */
+export function canCollectSepa(payment: EligiblePayment, lease: EligibleLease): boolean {
+  return (
+    lease.paymentMethod === "gocardless" &&
+    !!lease.gocardlessMandateId &&
+    (payment.status === "pending" || payment.status === "failed") &&
+    !payment.isIgnored &&
+    !isDepositNote(payment.notes) &&
+    Number(payment.amount) > 0
+  );
+}
+
+type CollectableRow = {
+  payments: typeof payments.$inferSelect;
+  leases: typeof leases.$inferSelect;
+};
+
+type RowGate =
+  | { ok: true; row: CollectableRow }
+  | { ok: false; status: 403 | 404; body: { error: string } };
+
+/**
+ * Load one payment row for the collect, preview and retry handlers, with the
+ * caller's access filter inside the WHERE clause, then the manager role check.
+ *
+ * The filter has to be in the WHERE rather than applied to a row already read:
+ * see the cross-landlord IDOR this codebase shipped in bankAccounts.ts, fixed
+ * in 431f8c2. A row on a property the caller cannot reach is reported as not
+ * found, identically to a row that does not exist, so a payment id cannot be
+ * enumerated through the difference between 403 and 404. No field of the row is
+ * returned or logged before both checks have passed.
+ */
+async function loadCollectableRow(userId: string, paymentId: string): Promise<RowGate> {
+  const notFound = { ok: false, status: 404, body: { error: "Payment not found" } } as const;
+
+  const accessibleIds = await getAccessiblePropertyIds(userId);
+  if (accessibleIds.length === 0) return notFound;
+
+  const found = await db
+    .select()
+    .from(payments)
+    .innerJoin(leases, eq(payments.leaseId, leases.id))
+    .where(and(eq(payments.id, paymentId), inArray(leases.propertyId, accessibleIds)))
+    .limit(1);
+
+  const row = found[0];
+  if (!row) return notFound;
+
+  const role = await getUserPropertyRole(userId, row.leases.propertyId);
+  if (!role || !hasMinimumRole(role, "manager")) {
+    return { ok: false, status: 403, body: { error: "Insufficient permissions" } };
+  }
+
+  return { ok: true, row };
+}
+
+/** Every refusal the collect endpoint can produce, as status and code. */
+const COLLECT_ERRORS = {
+  no_mandate: [400, "This contract has no usable GoCardless mandate."],
+  not_gocardless: [400, "This contract is not collected by direct debit."],
+  rejected: [400, "GoCardless refused the direct debit."],
+  already_in_progress: [409, "This payment is already being collected."],
+  not_collectable: [409, "This payment cannot be collected by direct debit."],
+  gocardless_unavailable: [409, "GoCardless is not available for this property."],
+  submission_uncertain: [502, "The direct debit may have been submitted. Do not submit it again."],
+} as const;
+
+type CollectErrorCode = keyof typeof COLLECT_ERRORS;
+
+function collectError(
+  c: Context,
+  code: CollectErrorCode,
+  message?: string,
+): Response {
+  const [status, fallback] = COLLECT_ERRORS[code];
+  return c.json({ error: message || fallback, code }, status);
 }
 
 // Helper: resolve date range from period or custom from/to (D-16)
@@ -1054,166 +1163,233 @@ paymentsRouter.post("/generate-expected", async (c) => {
   return c.json({ data: result });
 });
 
-// Trigger GoCardless payment for a lease (PAY-04)
-paymentsRouter.post(
-  "/collect",
-  zValidator(
-    "json",
-    z.object({
-      leaseId: z.string().uuid(),
-      amount: z.number().positive().optional(), // Defaults to lease rent + charges
-      chargeDate: z.string().date().optional(), // YYYY-MM-DD, defaults to earliest
-      description: z.string().optional(),
-    })
-  ),
-  async (c) => {
-    const userId = getRequiredUserId(c);
-    const data = c.req.valid("json");
+// The lease-scoped collect endpoint, replaced by POST /:id/collect below.
+//
+// It took a leaseId rather than a payment row, so it could not find the month's
+// pending row and inserted a second one with due_date set to the charge date and
+// no notes. That row was unreclaimable: the month dedupe saw it and resetFuture
+// would not delete it, so the month's real rent was suppressed for good while
+// the webhook matched the duplicate and left the real row pending.
+//
+// It is kept registered and answers 410 rather than being deleted, because
+// whether anything outside this repository still calls it is unknown, and a
+// route that is gone fails silently while a 410 is visible and diagnosable.
+// There is no body validator: a caller with a stale body deserves the 410, not
+// a validation error that hides it.
+paymentsRouter.post("/collect", async (c) => {
+  getRequiredUserId(c);
+  return c.json(
+    {
+      error: "This endpoint was replaced by POST /payments/:id/collect, which collects one payment row.",
+      code: "gone",
+    },
+    410,
+  );
+});
 
-    // Verify lease access with manager+ role (GoCardless collection)
-    const leaseResult = await db
-      .select()
-      .from(leases)
-      .where(eq(leases.id, data.leaseId));
+/** The 200 body for a collect, shared by the submit and the retry path. */
+function collectedBody(
+  c: Context,
+  payment: { id: string; amount: string | number },
+  gocardlessPaymentId: string,
+  chargeDate: string | null,
+): Response {
+  return c.json({
+    data: {
+      id: payment.id,
+      status: "processing",
+      gocardlessPaymentId,
+      chargeDate,
+      amount: Number(payment.amount),
+    },
+  });
+}
 
-    if (!leaseResult[0]) {
-      return c.json({ error: "Lease not found" }, 404);
-    }
+// Collect one payment row by SEPA direct debit (PAY-04).
+//
+// No body: the row named in the path decides the amount, the due date and the
+// mandate (D-09). The preconditions below exist to give the landlord a clear
+// reason for a refusal; the guarantee against a double debit is the
+// compare-and-set claim inside collectPaymentRow, so this handler deliberately
+// writes nothing of its own and re-reads no status.
+paymentsRouter.post("/:id/collect", async (c) => {
+  const id = c.req.param("id");
+  const userId = getRequiredUserId(c);
 
-    const role = await getUserPropertyRole(userId, leaseResult[0].propertyId);
-    if (!role || !hasMinimumRole(role, "manager")) {
-      return c.json({ error: "Insufficient permissions" }, 403);
-    }
+  const gate = await loadCollectableRow(userId, id);
+  if (!gate.ok) return c.json(gate.body, gate.status);
+  const { payments: payment, leases: lease } = gate.row;
 
-    const lease = leaseResult[0];
+  if (payment.status !== "pending" && payment.status !== "failed") {
+    return collectError(c, "not_collectable", "Only a pending or failed payment can be collected.");
+  }
+  if (payment.isIgnored || isDepositNote(payment.notes) || !(Number(payment.amount) > 0)) {
+    return collectError(c, "not_collectable");
+  }
+  if (lease.paymentMethod !== "gocardless") {
+    return collectError(c, "not_gocardless");
+  }
+  if (!lease.gocardlessMandateId) {
+    return collectError(c, "no_mandate", "Set up a GoCardless mandate for this contract first.");
+  }
+  // Collect with the property owner's GoCardless account, never the acting
+  // manager's.
+  const ownerId = await ownerOfProperty(lease.propertyId);
+  if (!ownerId) return c.json({ error: "Payment not found" }, 404);
 
-    if (!lease.gocardlessMandateId) {
-      return c.json(
-        { error: "No active GoCardless mandate for this lease. Set up a mandate first." },
-        400
-      );
-    }
+  const availability = await getGoCardlessAvailability({ ownerId });
+  if (!availability.available) {
+    return collectError(c, "gocardless_unavailable");
+  }
+  // The same predicate the payments list ships as canCollectSepa. If the checks
+  // above ever disagree with it, refuse rather than debit.
+  if (!canCollectSepa(payment, lease)) {
+    return collectError(c, "not_collectable");
+  }
 
-    // Collect with the property owner's GoCardless account, never another one.
-    const ownerId = await ownerOfProperty(lease.propertyId);
-    if (!ownerId) {
-      return c.json({ error: "Property not found" }, 404);
-    }
-    const availability = await getGoCardlessAvailability({ ownerId });
-    if (!availability.available) {
-      return c.json(
-        { error: "GoCardless is not available for this property.", code: availability.code },
-        409
-      );
-    }
-
-    const amount =
-      data.amount || Number(lease.monthlyRent) + Number(lease.monthlyCharges);
-    const idempotencyKey = crypto.randomUUID();
-
-    try {
-      const gcResult = await gcCreatePayment({ ownerId }, {
-        mandateId: lease.gocardlessMandateId,
-        amount,
-        description: data.description || "Rent payment",
-        chargeDate: data.chargeDate,
-        metadata: { lease_id: data.leaseId },
-        idempotencyKey,
-      });
-
-      const id = crypto.randomUUID();
-
-      await db.insert(payments).values({
-        id,
-        leaseId: data.leaseId,
-        amount: String(amount),
-        dueDate: gcResult.chargeDate,
-        status: "processing",
-        method: "gocardless",
-        gocardlessPaymentId: gcResult.paymentId,
-        structuredCommunication: lease.structuredCommunication || null,
-        rentAmount: String(lease.monthlyRent),
-        chargesAmount: String(lease.monthlyCharges),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-
-      return c.json(
-        {
-          data: {
-            id,
-            gocardlessPaymentId: gcResult.paymentId,
-            status: "processing",
-            chargeDate: gcResult.chargeDate,
-            amount,
-          },
-        },
-        201
-      );
-    } catch (err) {
-      if (isGoCardlessUnavailable(err)) {
-        return c.json({ error: err.message, code: err.code }, 409);
-      }
-      console.error("[Payments] GoCardless createPayment failed:", err);
-      const message =
-        err instanceof Error ? err.message : "GoCardless payment creation failed";
-      return c.json({ error: message }, 500);
+  // A failed row that already holds a GoCardless payment is retried at
+  // GoCardless so it stays the same payment, instead of becoming a second one.
+  if (payment.status === "failed" && payment.gocardlessPaymentId) {
+    const gcId = payment.gocardlessPaymentId;
+    const outcome: RetryOutcome = await retryFailedDebit(db, {
+      paymentId: payment.id,
+      ownerId,
+      gocardlessPaymentId: gcId,
+      automatic: false,
+    });
+    console.log(`[Payments] collect ${payment.id}: ${outcome.kind}`);
+    switch (outcome.kind) {
+      case "retried":
+        return collectedBody(c, payment, gcId, null);
+      case "not_claimed":
+        return collectError(c, "already_in_progress");
+      case "not_retryable":
+        return collectError(c, "not_collectable", "GoCardless will not retry this direct debit.");
+      case "rejected":
+        return collectError(c, "rejected", outcome.message);
+      default:
+        return collectError(c, "submission_uncertain");
     }
   }
-);
 
-// Retry a failed GoCardless payment (PAY-05)
+  const outcome: CollectOutcome = await collectPaymentRow(db, {
+    paymentId: payment.id,
+    leaseId: payment.leaseId,
+    ownerId,
+    mandateId: lease.gocardlessMandateId,
+    amount: payment.amount,
+    dueDate: payment.dueDate,
+    from: payment.status,
+  });
+  console.log(`[Payments] collect ${payment.id}: ${outcome.kind}`);
+
+  switch (outcome.kind) {
+    case "submitted":
+      return collectedBody(c, payment, outcome.gocardlessPaymentId, outcome.chargeDate);
+    case "attached":
+      return collectedBody(c, payment, outcome.gocardlessPaymentId, null);
+    case "not_claimed":
+      return collectError(c, "already_in_progress");
+    case "mandate_unusable":
+      return collectError(c, "no_mandate");
+    case "mandate_lookup_failed":
+      return collectError(c, "gocardless_unavailable");
+    case "rejected":
+      return collectError(c, "rejected", outcome.message);
+    default:
+      return collectError(c, "submission_uncertain");
+  }
+});
+
+// What collecting this row would do: the amount, who is being debited, and the
+// date GoCardless would actually be asked for. Reads only, so the confirm
+// dialog can show real figures without any risk of a write.
+paymentsRouter.get("/:id/collect/preview", async (c) => {
+  const id = c.req.param("id");
+  const userId = getRequiredUserId(c);
+
+  const gate = await loadCollectableRow(userId, id);
+  if (!gate.ok) return c.json(gate.body, gate.status);
+  const { payments: payment, leases: lease } = gate.row;
+
+  const tenantRows = await db
+    .select({ first: tenants.firstName, last: tenants.lastName })
+    .from(leaseTenants)
+    .innerJoin(tenants, eq(leaseTenants.tenantId, tenants.id))
+    .where(eq(leaseTenants.leaseId, payment.leaseId));
+  const tenantName = tenantRows
+    .map((t) => `${t.first ?? ""} ${t.last ?? ""}`.trim())
+    .filter((n) => n.length > 0)
+    .join(", ");
+
+  let chargeDate: string | null = null;
+  let mandateUsable = false;
+  if (lease.gocardlessMandateId) {
+    const ownerId = await ownerOfProperty(lease.propertyId);
+    if (ownerId) {
+      const preview = await previewCharge({
+        ownerId,
+        mandateId: lease.gocardlessMandateId,
+        dueDate: payment.dueDate,
+      });
+      chargeDate = preview.chargeDate;
+      mandateUsable = preview.usability === "usable";
+    }
+  }
+
+  return c.json({
+    data: { amount: Number(payment.amount), tenantName, chargeDate, mandateUsable },
+  });
+});
+
+// Retry a failed GoCardless payment (PAY-05).
+//
+// The response shape is unchanged for existing callers. What changed is that
+// the row is loaded with the access filter in its WHERE clause, and the retry
+// goes through the claim instead of a read, a GoCardless call and then a
+// transitionPayment, which was the same read-then-write race as the collect.
 paymentsRouter.post("/:id/retry", async (c) => {
   const id = c.req.param("id");
   const userId = getRequiredUserId(c);
 
-  // Find payment with lease join
-  const result = await db
-    .select()
-    .from(payments)
-    .innerJoin(leases, eq(payments.leaseId, leases.id))
-    .where(eq(payments.id, id));
-
-  if (!result[0]) {
-    return c.json({ error: "Payment not found" }, 404);
-  }
-
-  // Check manager+ role on the lease's property
-  const role = await getUserPropertyRole(userId, result[0].leases.propertyId);
-  if (!role || !hasMinimumRole(role, "manager")) {
-    return c.json({ error: "Insufficient permissions" }, 403);
-  }
-
-  const payment = result[0].payments;
+  const gate = await loadCollectableRow(userId, id);
+  if (!gate.ok) return c.json(gate.body, gate.status);
+  const { payments: payment, leases: lease } = gate.row;
 
   if (payment.status !== "failed") {
     return c.json({ error: "Only failed payments can be retried" }, 400);
   }
-
   if (!payment.gocardlessPaymentId) {
     return c.json({ error: "Only GoCardless payments can be retried" }, 400);
   }
 
-  const ownerId = await ownerOfProperty(result[0].leases.propertyId);
+  const ownerId = await ownerOfProperty(lease.propertyId);
   if (!ownerId) {
-    return c.json({ error: "Property not found" }, 404);
+    return c.json({ error: "Payment not found" }, 404);
   }
 
-  try {
-    await gcRetryPayment({ ownerId }, payment.gocardlessPaymentId);
-    await transitionPayment(payment.id, "processing");
+  const outcome = await retryFailedDebit(db, {
+    paymentId: payment.id,
+    ownerId,
+    gocardlessPaymentId: payment.gocardlessPaymentId,
+    automatic: false,
+  });
+  console.log(`[Payments] retry ${payment.id}: ${outcome.kind}`);
 
-    return c.json({ data: { id: payment.id, status: "processing" } });
-  } catch (err) {
-    if (isGoCardlessUnavailable(err)) {
-      return c.json({ error: err.message, code: err.code }, 409);
-    }
-    console.error("[Payments] GoCardless retryPayment failed:", err);
-    const message =
-      err instanceof Error ? err.message : "GoCardless payment retry failed";
-    return c.json({ error: message }, 500);
+  switch (outcome.kind) {
+    case "retried":
+      return c.json({ data: { id: payment.id, status: "processing" } });
+    case "not_claimed":
+      return collectError(c, "already_in_progress");
+    case "not_retryable":
+      return collectError(c, "not_collectable", "GoCardless will not retry this direct debit.");
+    case "rejected":
+      return collectError(c, "rejected", outcome.message);
+    default:
+      return collectError(c, "submission_uncertain");
   }
 });
+
 
 // Cancel a pending GoCardless payment (PAY-06)
 paymentsRouter.post("/:id/cancel", async (c) => {
