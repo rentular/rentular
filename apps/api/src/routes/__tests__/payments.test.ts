@@ -149,10 +149,12 @@ vi.mock("@rentular/db", () => ({
 }));
 
 const inArrayMock = vi.fn((...a: unknown[]) => ({ op: "inArray", a }));
+/** Recorded separately from the other operators, so a WHERE's own columns are assertable. */
+const eqMock = vi.fn((...a: unknown[]) => ({ op: "eq", a }));
 vi.mock("drizzle-orm", () => {
   const f = vi.fn((...a: unknown[]) => ({ a }));
   return {
-    eq: f,
+    eq: (...a: unknown[]) => eqMock(...a),
     and: f,
     desc: f,
     lt: f,
@@ -222,6 +224,7 @@ beforeEach(() => {
   ownerOfProperty.mockResolvedValue("owner-1");
   isDepositNote.mockClear();
   inArrayMock.mockClear();
+  eqMock.mockClear();
   selectQueue.length = 0;
   selectCount.n = 0;
   updateCalls.length = 0;
@@ -792,5 +795,63 @@ describe("GET /payments tells the page which rows it may collect", () => {
     expect(Object.keys(row)).not.toContain("gocardlessMandateId");
     expect(Object.keys(row)).not.toContain("paymentMethod");
     expect(JSON.stringify(row)).not.toContain("MD0001");
+  });
+});
+
+// The last GoCardless read-then-write this phase replaced (D-26). A cancel
+// that interleaves with a collection claim must not write "cancelled" over a
+// row that has moved to processing with a live debit: that leaves the ledger
+// saying nothing is owed while the tenant was actually charged, and neither a
+// reminder nor reconciliation reads anything but the status it just falsified.
+describe("POST /payments/:id/cancel: the write is a compare-and-set", () => {
+  /** The row load, then whatever the conditional UPDATE should report. */
+  async function cancel(updateResult: unknown[], o: Overrides = {}) {
+    queueRow(o);
+    selectQueue.push(updateResult);
+    const app = await paymentsApp();
+    const res = await post(app, "/payments/pay-1/cancel");
+    return { res, body: (await res.json()) as Record<string, unknown> };
+  }
+
+  it("cancels the row when the claim applies", async () => {
+    const { res, body } = await cancel([{ affectedRows: 1 }]);
+    expect(res.status).toBe(200);
+    expect(body.data).toEqual({ id: "pay-1", status: "cancelled" });
+  });
+
+  it("reports a lost claim as 409 already_in_progress, not a 200", async () => {
+    // An EMPTY result, not [{ affectedRows: 0 }]. A readable 0 is refused by
+    // the dangerous "undefined means true" form as well, so only an
+    // unreadable result tells the safe form from that one (the lesson of
+    // plan 17).
+    const { res, body } = await cancel([]);
+    expect(res.status).toBe(409);
+    // The same code the collect path uses for a lost claim, so the UI already
+    // handles it and no new locale key is needed.
+    expect(body.code).toBe("already_in_progress");
+    expect(body.error).toBeTruthy();
+    expect(body.data).toBeUndefined();
+  });
+
+  it("carries the row id and the status it read in the UPDATE's WHERE", async () => {
+    await cancel([{ affectedRows: 1 }], { payment: { status: "processing" } });
+    const pairs = eqMock.mock.calls.map((a) => JSON.stringify(a));
+    expect(pairs).toContain(JSON.stringify(["payments.id", "pay-1"]));
+    expect(pairs).toContain(JSON.stringify(["payments.status", "processing"]));
+  });
+
+  it("writes payments once and reads the row only once", async () => {
+    await cancel([{ affectedRows: 1 }]);
+    expect(updateCalls).toHaveLength(1);
+    expect(updateCalls[0]).toMatchObject({ id: "payments.id", status: "payments.status" });
+    // One SELECT, the row load. A second would be the read-then-write shape
+    // this replaces.
+    expect(selectCount.n).toBe(1);
+  });
+
+  it("still refuses a row that was already paid, before any write", async () => {
+    const { res } = await cancel([{ affectedRows: 1 }], { payment: { status: "paid" } });
+    expect(res.status).toBe(400);
+    expect(updateCalls).toEqual([]);
   });
 });

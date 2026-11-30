@@ -10,7 +10,6 @@ import {
   isGoCardlessUnavailable,
 } from "../lib/gocardless";
 import { ownerOfProperty } from "../lib/gocardlessConnections";
-import { transitionPayment } from "../services/paymentStateMachine";
 import {
   collectPaymentRow,
   previewCharge,
@@ -1398,7 +1397,12 @@ paymentsRouter.post("/:id/retry", async (c) => {
   }
 });
 
-// Cancel a pending GoCardless payment (PAY-06)
+// Cancel a pending GoCardless payment (PAY-06).
+//
+// The cancel at GoCardless comes first and the row is only written afterwards,
+// under a conditional UPDATE. A lost claim is reported as 409
+// already_in_progress, the same code the collect path uses for a lost claim,
+// so the UI already handles it and no new locale key is needed.
 paymentsRouter.post("/:id/cancel", async (c) => {
   const id = c.req.param("id");
   const userId = getRequiredUserId(c);
@@ -1438,7 +1442,30 @@ paymentsRouter.post("/:id/cancel", async (c) => {
       await gcCancelPayment({ ownerId }, payment.gocardlessPaymentId);
     }
 
-    await transitionPayment(payment.id, "cancelled");
+    // Compare-and-set on the status this handler read, not a second read
+    // (D-26). The status check above is for the caller's error message; this
+    // WHERE is the guarantee. A cancel that interleaves with a collection
+    // claim would otherwise write "cancelled" over a row that has since moved
+    // to processing with a live debit at GoCardless, leaving the ledger saying
+    // nothing is owed while the money was taken from the tenant. Neither a
+    // reminder nor reconciliation would ever surface that, because both read
+    // the status this write just falsified.
+    const claimed = (await db
+      .update(payments)
+      .set({ status: "cancelled", updatedAt: new Date() })
+      .where(
+        and(
+          eq(payments.id, payment.id),
+          eq(payments.status, payment.status),
+        ),
+      )) as unknown as Array<{ affectedRows?: number }>;
+
+    // An unreadable affectedRows means the claim FAILED, as in claimPayment.
+    // No "undefined means true" fallback: that would report a cancellation
+    // that never happened.
+    if (!((claimed?.[0]?.affectedRows ?? 0) > 0)) {
+      return collectError(c, "already_in_progress", "This payment changed while it was being cancelled.");
+    }
 
     return c.json({ data: { id: payment.id, status: "cancelled" } });
   } catch (err) {
