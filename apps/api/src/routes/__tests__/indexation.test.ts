@@ -1,44 +1,145 @@
 /**
- * Route tests for the landlord-chosen indexation start date (effectiveDate).
+ * Route tests for the landlord-chosen indexation start date (effectiveDate),
+ * for the D-20 pass over debits already with the bank, and for the apply
+ * response's schedule summary.
  *
  * The calculation itself is mocked: computeIndexationCore returns a fixed core
  * with four offered due dates. These tests check that the routes accept only
  * those dates, carry the chosen one into the letter, the indexation record and
  * the response, and store the legal anniversary as lastIndexationDate.
+ *
+ * The db harness is deliberately not the settings.test.ts proxy: that one
+ * resolves every update to [], so affectedRows reads as undefined and a
+ * "this row was claimed by someone else" assertion would pass without proving
+ * anything. Here the result of an update on `payments` comes from a settable
+ * queue, in the style of the resultQueue in lib/__tests__/apiTokens.test.ts,
+ * so [{ affectedRows: 0 }] can express a row that moved between a read and a
+ * write. Updates on any other table always report one affected row.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { Hono } from "hono";
 
+/** Rows served to selects that end in .limit(), in call order. */
 const selectQueue: unknown[][] = [];
+/** Rows served to selects awaited without .limit(), in call order. */
+const rowsQueue: unknown[][] = [];
+/** Results for updates on `payments`, in call order. An Error entry rejects. */
+const paymentUpdateResults: unknown[] = [];
 const insertValues: unknown[] = [];
 const updateSets: unknown[] = [];
 
+type Stmt = {
+  op: string;
+  table: string;
+  via: string;
+  set?: unknown;
+  where?: unknown;
+  limited?: boolean;
+};
+
+/** Every database statement, GoCardless call and queued email, in order. */
+const stmts: Stmt[] = [];
+
+function record(s: Stmt): void {
+  stmts.push(s);
+}
+
+const indexOfOp = (op: string): number => stmts.findIndex((s) => s.op === op);
+const indexesOfOp = (op: string): number[] =>
+  stmts.flatMap((s, i) => (s.op === op ? [i] : []));
+const updatesOn = (table: string): Stmt[] =>
+  stmts.filter((s) => s.op === "update" && s.table === table);
+const insertsOn = (table: string): Stmt[] =>
+  stmts.filter((s) => s.op === "insert" && s.table === table);
+
+/** Flatten a mocked and()/or() tree down to its comparison leaves. */
+type Leaf = { op?: string; col?: unknown; val?: unknown; conds?: unknown[] };
+function leaves(cond: unknown): Leaf[] {
+  const c = cond as Leaf | null;
+  if (!c || typeof c !== "object") return [];
+  if ((c.op === "and" || c.op === "or") && Array.isArray(c.conds)) {
+    return c.conds.flatMap(leaves);
+  }
+  return [c];
+}
+function hasLeaf(cond: unknown, op: string, col: string, val?: unknown): boolean {
+  return leaves(cond).some(
+    (l) => l.op === op && l.col === col && (val === undefined || l.val === val)
+  );
+}
+
 vi.mock("@rentular/db", () => {
-  const table = (name: string) => new Proxy({ __table: name }, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : `${name}.${String(k)}`) });
-  const fakeDb = {
-    select: () => ({
-      from: () => ({
-        where: () => ({
-          limit: async () => selectQueue.shift() ?? [],
-          // Awaited without limit(): the open rent rows raised on apply.
-          then: (resolve: (rows: unknown[]) => unknown) => resolve([]),
+  const table = (name: string) =>
+    new Proxy(
+      { __table: name },
+      {
+        get: (t, k) =>
+          k in t ? (t as Record<string | symbol, unknown>)[k] : `${name}.${String(k)}`,
+      }
+    );
+  const tableName = (t: unknown): string =>
+    (t as { __table?: string })?.__table ?? "unknown";
+
+  const nextUpdateResult = (tbl: string): unknown => {
+    if (tbl !== "payments" || paymentUpdateResults.length === 0) {
+      return [{ affectedRows: 1 }];
+    }
+    const next = paymentUpdateResults.shift();
+    if (next instanceof Error) throw next;
+    return next;
+  };
+
+  const handle = (via: string): Record<string, unknown> => ({
+    select: (_projection?: unknown) => ({
+      from: (t: unknown) => ({
+        where: (w: unknown) => ({
+          limit: async (_n?: number) => {
+            record({ op: "select", table: tableName(t), via, where: w, limited: true });
+            return selectQueue.shift() ?? [];
+          },
+          then: (
+            resolve: (rows: unknown[]) => unknown,
+            reject?: (e: unknown) => unknown
+          ) => {
+            record({ op: "select", table: tableName(t), via, where: w });
+            return Promise.resolve(rowsQueue.shift() ?? []).then(resolve, reject);
+          },
         }),
       }),
     }),
-    insert: () => ({
+    insert: (t: unknown) => ({
       values: async (v: unknown) => {
+        record({ op: "insert", table: tableName(t), via, set: v });
         insertValues.push(v);
         return [{ affectedRows: 1 }];
       },
     }),
-    update: () => ({
+    update: (t: unknown) => ({
       set: (s: unknown) => {
         updateSets.push(s);
-        return { where: async () => [{ affectedRows: 1 }] };
+        return {
+          where: async (w: unknown) => {
+            const tbl = tableName(t);
+            record({ op: "update", table: tbl, via, set: s, where: w });
+            return nextUpdateResult(tbl);
+          },
+        };
       },
     }),
-  };
+    delete: (t: unknown) => ({
+      where: async (w: unknown) => {
+        record({ op: "delete", table: tableName(t), via, where: w });
+        return [{ affectedRows: 1 }];
+      },
+    }),
+    transaction: async (cb: (tx: unknown) => Promise<unknown>) => {
+      record({ op: "transaction", table: "", via });
+      return cb(handle("tx"));
+    },
+  });
+
+  const fakeDb = handle("db");
   return {
     getDb: vi.fn(() => fakeDb),
     leases: table("leases"),
@@ -50,29 +151,38 @@ vi.mock("@rentular/db", () => {
     tenants: table("tenants"),
     propertyManagers: table("property_managers"),
     payments: table("payments"),
+    paymentAllocations: table("payment_allocations"),
+    rentDeductions: table("rent_deductions"),
+    rentFreePeriods: table("rent_free_periods"),
   };
 });
 
-vi.mock("drizzle-orm", () => {
-  const passThrough = (...args: unknown[]) => ({ args });
-  return {
-    eq: vi.fn(passThrough),
-    and: vi.fn(passThrough),
-    desc: vi.fn(passThrough),
-    gte: vi.fn(passThrough),
-    lte: vi.fn(passThrough),
-    inArray: vi.fn(passThrough),
-    isNotNull: vi.fn(passThrough),
-  };
-});
+vi.mock("drizzle-orm", () => ({
+  eq: vi.fn((col: unknown, val: unknown) => ({ op: "eq", col, val })),
+  and: vi.fn((...conds: unknown[]) => ({ op: "and", conds })),
+  or: vi.fn((...conds: unknown[]) => ({ op: "or", conds })),
+  desc: vi.fn((col: unknown) => ({ op: "desc", col })),
+  gte: vi.fn((col: unknown, val: unknown) => ({ op: "gte", col, val })),
+  lte: vi.fn((col: unknown, val: unknown) => ({ op: "lte", col, val })),
+  gt: vi.fn((col: unknown, val: unknown) => ({ op: "gt", col, val })),
+  lt: vi.fn((col: unknown, val: unknown) => ({ op: "lt", col, val })),
+  inArray: vi.fn((col: unknown, val: unknown) => ({ op: "inArray", col, val })),
+  isNotNull: vi.fn((col: unknown) => ({ op: "isNotNull", col })),
+  isNull: vi.fn((col: unknown) => ({ op: "isNull", col })),
+  like: vi.fn((col: unknown, val: unknown) => ({ op: "like", col, val })),
+  sql: vi.fn(() => ({ op: "sql" })),
+}));
+
+const getUserPropertyRole = vi.fn(async (): Promise<string | null> => "owner");
+const hasMinimumRole = vi.fn(() => true);
 
 vi.mock("../../lib/propertyAccess", () => ({
   ROLE_LEVEL: {},
-  hasMinimumRole: vi.fn(() => true),
+  hasMinimumRole: (...args: unknown[]) => hasMinimumRole(...(args as [])),
   requirePropertyAccess: vi.fn(),
   getAccessiblePropertyIds: vi.fn(async () => ["prop-1"]),
   getAccessiblePropertyIdsForRole: vi.fn(async () => ["prop-1"]),
-  getUserPropertyRole: vi.fn(async () => "owner"),
+  getUserPropertyRole: (...args: unknown[]) => getUserPropertyRole(...(args as [])),
   canAccessDomain: vi.fn(() => true),
 }));
 
@@ -81,6 +191,71 @@ vi.mock("../../services/healthIndex", () => ({
   isHealthIndexStale: vi.fn(async () => false),
   findClosestHealthIndexMonth: vi.fn(async () => null),
 }));
+
+// The GoCardless cancel is stubbed; the error classifiers stay real, so the
+// branch between "cancellation_failed" and "unknown" is decided by the code
+// that decides it in production.
+const cancelPayment = vi.fn(async (): Promise<unknown> => ({}));
+const cancelArgs: unknown[][] = [];
+vi.mock("../../lib/gocardless", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/gocardless")>();
+  return {
+    ...actual,
+    cancelPayment: (...args: unknown[]) => {
+      cancelArgs.push(args);
+      record({ op: "cancelPayment", table: "", via: "gocardless", set: args });
+      return cancelPayment();
+    },
+  };
+});
+
+type CollectOutcome = { kind: string; [k: string]: unknown };
+const collectPaymentRow = vi.fn(
+  async (): Promise<CollectOutcome> => ({
+    kind: "submitted",
+    gocardlessPaymentId: "PM-NEW",
+    chargeDate: "2026-11-03",
+  })
+);
+const collectArgs: Array<Record<string, unknown>> = [];
+vi.mock("../../services/sepaCollection", () => ({
+  collectPaymentRow: (_db: unknown, input: Record<string, unknown>) => {
+    collectArgs.push(input);
+    record({ op: "collectPaymentRow", table: "", via: "gocardless", set: input });
+    return collectPaymentRow();
+  },
+}));
+
+const ownerOfProperty = vi.fn(async (): Promise<string | null> => "owner-1");
+vi.mock("../../lib/gocardlessConnections", () => ({
+  ownerOfProperty: (...args: unknown[]) => ownerOfProperty(...(args as [])),
+  ownerOfLease: vi.fn(async () => "owner-1"),
+  loadActiveCredentials: vi.fn(async () => null),
+  revokeConnection: vi.fn(async () => undefined),
+}));
+
+type BalanceData = {
+  lease: Record<string, unknown>;
+  rows: Array<Record<string, unknown>>;
+  allocations: Array<Record<string, unknown>>;
+  records: Array<Record<string, unknown>>;
+  deductions: Array<Record<string, unknown>>;
+} | null;
+const loadBalanceData = vi.fn(async (): Promise<BalanceData> => null);
+vi.mock("../../services/contractBalance", () => ({
+  loadBalanceData: (...args: unknown[]) => {
+    record({ op: "loadBalanceData", table: "", via: "db", set: args });
+    return loadBalanceData();
+  },
+}));
+
+// `today` is pinned so the remainder lookback arithmetic is deterministic. The
+// arithmetic itself stays real: unbilledArrearsMonths is not mocked.
+let todayValue = "2026-11-29";
+vi.mock("../../lib/timezone", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../lib/timezone")>();
+  return { ...actual, todayInZone: () => todayValue };
+});
 
 const core = {
   currentIndex: 135,
@@ -142,7 +317,10 @@ vi.mock("../../lib/leaseRecipients", () => ({
 
 const queueEmail = vi.fn(async () => "job-1");
 vi.mock("../../jobs/emailQueueWorker", () => ({
-  queueEmail: (...args: unknown[]) => queueEmail(...(args as [])),
+  queueEmail: (...args: unknown[]) => {
+    record({ op: "queueEmail", table: "", via: "queue" });
+    return queueEmail(...(args as []));
+  },
 }));
 
 vi.mock("../../lib/email", () => ({
@@ -177,7 +355,8 @@ const leaseRow = {
   currentMonthlyRent: null,
   paymentDay: 1,
   signingDate: null,
-  paymentMethod: null,
+  paymentMethod: "gocardless",
+  gocardlessMandateId: "MD0001",
   lastIndexationDate: null,
 };
 
@@ -220,13 +399,57 @@ function post(app: Hono, path: string, body: unknown) {
 
 const applyBody = { newRent: 700, subject: "s", body: "b", sendNotification: false };
 
+type Schedule = {
+  raisedRows: number;
+  skippedRows: number;
+  resubmitted: number;
+  leftAtOldRent: number;
+  unbilledMonths: number;
+};
+
+/** The apply response's schedule, or an all -1 marker when it is missing. */
+async function scheduleOf(res: Response): Promise<Schedule> {
+  const json = (await res.json()) as { schedule?: Schedule };
+  return (
+    json.schedule ?? {
+      raisedRows: -1,
+      skippedRows: -1,
+      resubmitted: -1,
+      leftAtOldRent: -1,
+      unbilledMonths: -1,
+    }
+  );
+}
+
 beforeEach(() => {
   selectQueue.length = 0;
+  rowsQueue.length = 0;
+  paymentUpdateResults.length = 0;
   insertValues.length = 0;
   updateSets.length = 0;
   computeArgs.length = 0;
+  collectArgs.length = 0;
+  cancelArgs.length = 0;
+  stmts.length = 0;
+  todayValue = "2026-11-29";
   generateDefaultIndexationEmail.mockClear();
   queueEmail.mockClear();
+  getUserPropertyRole.mockReset();
+  getUserPropertyRole.mockImplementation(async () => "owner");
+  hasMinimumRole.mockReset();
+  hasMinimumRole.mockImplementation(() => true);
+  ownerOfProperty.mockReset();
+  ownerOfProperty.mockImplementation(async () => "owner-1");
+  cancelPayment.mockReset();
+  cancelPayment.mockImplementation(async () => ({}));
+  collectPaymentRow.mockReset();
+  collectPaymentRow.mockImplementation(async () => ({
+    kind: "submitted",
+    gocardlessPaymentId: "PM-NEW",
+    chargeDate: "2026-11-03",
+  }));
+  loadBalanceData.mockReset();
+  loadBalanceData.mockImplementation(async () => null);
   computeIndexationCore.mockReset();
   computeIndexationCore.mockImplementation(async () => ({ ...core }));
 });
@@ -482,6 +705,321 @@ describe("Walloon PEB base on apply", () => {
     const res = await post(app, "/indexation/apply/lease-1", { ...applyBody, newRent: 600 });
     expect(res.status).toBe(400);
     expect(((await res.json()) as { error: string }).error).toContain("Walloon");
+    expect(updateSets).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The lease payment day reaches the calculation, so the offered start dates
+// are real rent due dates of this lease and the residential cap is measured
+// off the lease's own day (plan 06 made the parameter optional on purpose).
+// ---------------------------------------------------------------------------
+
+describe("the lease payment day reaches computeIndexationCore", () => {
+  it("passes it on apply", async () => {
+    const app = await buildApp();
+    queueLeaseRows();
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    expect(computeArgs[0]).toMatchObject({ paymentDay: 1 });
+  });
+
+  it("passes the lease's own day, not a hardcoded one", async () => {
+    const app = await buildApp();
+    selectQueue.push([{ ...leaseRow, paymentDay: 15 }], [propertyRow], [ownerRow]);
+    const res = await app.request("/indexation/calculate/lease-1");
+    expect(res.status).toBe(200);
+    expect(computeArgs[0]).toMatchObject({ paymentDay: 15 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// D-20: a debit already with the bank.
+//
+// Only pending_submission is cancellable at GoCardless. When the cancel works
+// the row is raised and resubmitted at the new amount; when it does not, the
+// old amount settles and the nightly remainder sweep bills the difference
+// (D-33). An unknown cancel outcome is never treated as a cancel, because
+// that is the one branch that can debit a period twice.
+// ---------------------------------------------------------------------------
+
+describe("POST /apply D-20: debits already submitted to GoCardless", () => {
+  const submitted = {
+    id: "pay-proc",
+    amount: "675.00",
+    rentAmount: "675.00",
+    notes: "auto-generated expected payment",
+    dueDate: "2026-11-01",
+    gocardlessPaymentId: "PM0001",
+  };
+
+  /** Lease and property for the apply, then the processing rows it finds. */
+  function queueSubmitted(rows: unknown[], extraLimitRows: unknown[][] = []): void {
+    selectQueue.push([leaseRow], [propertyRow], ...extraLimitRows);
+    rowsQueue.push(rows);
+  }
+
+  /** The conditional UPDATE that takes the row off GoCardless. */
+  const claimUpdate = (): Stmt | undefined =>
+    updatesOn("payments").find((s) => hasLeaf(s.where, "eq", "payments.status", "processing"));
+
+  function cancelError(reasons: string[], status = 422): unknown {
+    return {
+      response: { statusCode: status },
+      errors: reasons.map((reason) => ({ reason, message: "no" })),
+    };
+  }
+
+  it("cancels the debit, raises the row and resubmits it at the new amount", async () => {
+    const app = await buildApp();
+    queueSubmitted([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+
+    expect(cancelArgs).toHaveLength(1);
+    expect(cancelArgs[0]![0]).toMatchObject({ ownerId: "owner-1" });
+    expect(cancelArgs[0]![1]).toBe("PM0001");
+
+    const claim = claimUpdate();
+    expect(claim).toBeDefined();
+    expect(claim!.set).toMatchObject({ amount: "700", rentAmount: "700", gocardlessPaymentId: null });
+    expect(hasLeaf(claim!.where, "eq", "payments.id", "pay-proc")).toBe(true);
+    expect(hasLeaf(claim!.where, "eq", "payments.status", "processing")).toBe(true);
+    expect(hasLeaf(claim!.where, "eq", "payments.gocardlessPaymentId", "PM0001")).toBe(true);
+
+    expect(collectArgs).toHaveLength(1);
+    expect(collectArgs[0]).toMatchObject({
+      paymentId: "pay-proc",
+      leaseId: "lease-1",
+      ownerId: "owner-1",
+      mandateId: "MD0001",
+      amount: "700",
+      dueDate: "2026-11-01",
+      from: "resume",
+    });
+
+    const schedule = await scheduleOf(res);
+    expect(schedule.resubmitted).toBe(1);
+    expect(schedule.leftAtOldRent).toBe(0);
+    expect(schedule.skippedRows).toBe(0);
+  });
+
+  it("only looks at processing rows with a GoCardless id from the effective date on", async () => {
+    const app = await buildApp();
+    queueSubmitted([]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    const sel = stmts.find(
+      (s) => s.op === "select" && s.table === "payments" && hasLeaf(s.where, "eq", "payments.status", "processing")
+    );
+    expect(sel).toBeDefined();
+    expect(hasLeaf(sel!.where, "eq", "payments.leaseId", "lease-1")).toBe(true);
+    expect(hasLeaf(sel!.where, "eq", "payments.isIgnored", false)).toBe(true);
+    expect(hasLeaf(sel!.where, "isNotNull", "payments.gocardlessPaymentId")).toBe(true);
+    expect(hasLeaf(sel!.where, "gte", "payments.dueDate", "2026-11-01")).toBe(true);
+  });
+
+  it("leaves the row alone when GoCardless refuses to cancel it", async () => {
+    cancelPayment.mockRejectedValue(cancelError(["cancellation_failed"]));
+    const app = await buildApp();
+    queueSubmitted([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    expect(cancelArgs).toHaveLength(1);
+    expect(collectArgs).toHaveLength(0);
+    expect(updatesOn("payments")).toHaveLength(0);
+    const schedule = await scheduleOf(res);
+    expect(schedule.leftAtOldRent).toBe(1);
+    expect(schedule.resubmitted).toBe(0);
+  });
+
+  it("treats an unknown cancel outcome exactly like a refusal", async () => {
+    cancelPayment.mockRejectedValue(new Error("timeout"));
+    const app = await buildApp();
+    queueSubmitted([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    expect(collectArgs).toHaveLength(0);
+    expect(updatesOn("payments")).toHaveLength(0);
+    const schedule = await scheduleOf(res);
+    expect(schedule.leftAtOldRent).toBe(1);
+    expect(schedule.resubmitted).toBe(0);
+  });
+
+  it("recovers and resubmits a row the cancelled webhook got to first", async () => {
+    // The conditional UPDATE finds nothing because the GoCardless webhook for
+    // our own cancel already set the row to cancelled. No debit exists, so the
+    // row is recovered rather than left occupying its month.
+    paymentUpdateResults.push([{ affectedRows: 0 }]);
+    const app = await buildApp();
+    queueSubmitted([submitted], [[{ id: "pay-proc", status: "cancelled", gocardlessPaymentId: "PM0001" }]]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+
+    const recovery = updatesOn("payments").find((s) => hasLeaf(s.where, "eq", "payments.status", "cancelled"));
+    expect(recovery).toBeDefined();
+    expect(recovery!.set).toMatchObject({
+      status: "processing",
+      amount: "700",
+      rentAmount: "700",
+      gocardlessPaymentId: null,
+    });
+    expect(hasLeaf(recovery!.where, "eq", "payments.gocardlessPaymentId", "PM0001")).toBe(true);
+
+    expect(collectArgs).toHaveLength(1);
+    expect(collectArgs[0]).toMatchObject({ from: "resume", amount: "700" });
+    const schedule = await scheduleOf(res);
+    expect(schedule.resubmitted).toBe(1);
+    expect(schedule.leftAtOldRent).toBe(0);
+  });
+
+  it("counts a row paid before the cancel took effect as left at the old rent", async () => {
+    paymentUpdateResults.push([{ affectedRows: 0 }]);
+    const app = await buildApp();
+    queueSubmitted([submitted], [[{ id: "pay-proc", status: "paid", gocardlessPaymentId: "PM0001" }]]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    expect(collectArgs).toHaveLength(0);
+    expect(updatesOn("payments")).toHaveLength(1);
+    const schedule = await scheduleOf(res);
+    expect(schedule.leftAtOldRent).toBe(1);
+    expect(schedule.resubmitted).toBe(0);
+    expect(schedule.skippedRows).toBe(0);
+  });
+
+  it("counts any other state as skipped and writes nothing more", async () => {
+    paymentUpdateResults.push([{ affectedRows: 0 }]);
+    const app = await buildApp();
+    queueSubmitted([submitted], [[{ id: "pay-proc", status: "pending", gocardlessPaymentId: null }]]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    expect(collectArgs).toHaveLength(0);
+    expect(updatesOn("payments")).toHaveLength(1);
+    const schedule = await scheduleOf(res);
+    expect(schedule.skippedRows).toBe(1);
+    expect(schedule.leftAtOldRent).toBe(0);
+    expect(schedule.resubmitted).toBe(0);
+  });
+
+  it("puts a rejected resubmit back in the pending pool at the new amount", async () => {
+    collectPaymentRow.mockResolvedValue({ kind: "rejected", message: "refused" });
+    const app = await buildApp();
+    queueSubmitted([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    const release = updatesOn("payments").find(
+      (s) => (s.set as Record<string, unknown>).status === "pending"
+    );
+    expect(release).toBeDefined();
+    expect(hasLeaf(release!.where, "eq", "payments.status", "processing")).toBe(true);
+    expect(hasLeaf(release!.where, "isNull", "payments.gocardlessPaymentId")).toBe(true);
+    const schedule = await scheduleOf(res);
+    expect(schedule.raisedRows).toBe(1);
+    expect(schedule.resubmitted).toBe(0);
+  });
+
+  it("puts an unusable mandate back in the pending pool too", async () => {
+    collectPaymentRow.mockResolvedValue({ kind: "mandate_unusable", usability: "dead", mandateStatus: "cancelled" });
+    const app = await buildApp();
+    queueSubmitted([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    const schedule = await scheduleOf(res);
+    expect(schedule.raisedRows).toBe(1);
+    expect(schedule.resubmitted).toBe(0);
+  });
+
+  it("leaves an uncertain resubmit processing and counts it as resubmitted", async () => {
+    collectPaymentRow.mockResolvedValue({ kind: "uncertain" });
+    const app = await buildApp();
+    queueSubmitted([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    // Only the conditional UPDATE: nothing releases the row, so the daily
+    // job's recovery pass finds it still processing.
+    expect(updatesOn("payments")).toHaveLength(1);
+    const schedule = await scheduleOf(res);
+    expect(schedule.resubmitted).toBe(1);
+    expect(schedule.raisedRows).toBe(0);
+  });
+
+  it("does not cancel a row whose rent amount is not the old rent", async () => {
+    const app = await buildApp();
+    queueSubmitted([{ ...submitted, rentAmount: "650.00" }]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    expect(cancelArgs).toHaveLength(0);
+    expect(collectArgs).toHaveLength(0);
+    expect(updatesOn("payments")).toHaveLength(0);
+    const schedule = await scheduleOf(res);
+    expect(schedule.skippedRows).toBe(1);
+  });
+
+  it("does not cancel a deposit or a remainder row", async () => {
+    const app = await buildApp();
+    queueSubmitted([
+      { ...submitted, id: "dep", notes: "security deposit" },
+      { ...submitted, id: "rem", notes: "remaining amount after partial payment for 2026-11" },
+    ]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    expect(cancelArgs).toHaveLength(0);
+    const schedule = await scheduleOf(res);
+    expect(schedule.skippedRows).toBe(0);
+    expect(schedule.leftAtOldRent).toBe(0);
+  });
+
+  it("does not cancel anything when the lease has no mandate to resubmit through", async () => {
+    const app = await buildApp();
+    selectQueue.push([{ ...leaseRow, gocardlessMandateId: null }], [propertyRow]);
+    rowsQueue.push([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    expect(cancelArgs).toHaveLength(0);
+    expect(collectArgs).toHaveLength(0);
+    const schedule = await scheduleOf(res);
+    expect(schedule.skippedRows).toBe(1);
+  });
+
+  it("does every cancel and resubmit before the first write", async () => {
+    const app = await buildApp();
+    queueSubmitted([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    const firstInsert = indexOfOp("insert");
+    expect(firstInsert).toBeGreaterThan(-1);
+    for (const i of indexesOfOp("cancelPayment")) expect(i).toBeLessThan(firstInsert);
+    for (const i of indexesOfOp("collectPaymentRow")) expect(i).toBeLessThan(firstInsert);
+  });
+
+  it("cancels nothing for a caller without access to the lease", async () => {
+    getUserPropertyRole.mockImplementation(async () => null);
+    const app = await buildApp();
+    queueSubmitted([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(404);
+    expect(cancelArgs).toHaveLength(0);
+    expect(collectArgs).toHaveLength(0);
+    expect(insertValues).toHaveLength(0);
+  });
+
+  it("cancels nothing for a caller below manager", async () => {
+    hasMinimumRole.mockImplementation(() => false);
+    const app = await buildApp();
+    queueSubmitted([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(403);
+    expect(cancelArgs).toHaveLength(0);
+    expect(insertValues).toHaveLength(0);
+  });
+
+  it("cancels nothing for a start date the server did not offer", async () => {
+    const app = await buildApp();
+    queueSubmitted([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", { ...applyBody, effectiveDate: "2026-07-01" });
+    expect(res.status).toBe(400);
+    expect(cancelArgs).toHaveLength(0);
+    expect(insertValues).toHaveLength(0);
     expect(updateSets).toHaveLength(0);
   });
 });
