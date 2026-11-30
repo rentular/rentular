@@ -1,0 +1,37 @@
+-- One GoCardless payment id belongs to at most one payment row (D-26,
+-- invariant M4): the index that makes a replayed submit fail loudly instead of
+-- debiting the tenant twice.
+-- This file is applied separately from, and later than, the other two files of
+-- this phase, because it has a precondition on live data.
+--
+-- Run this FIRST. It must return zero rows. If it does not, stop and run the
+-- duplicate cleanup (apps/api/src/scripts/mergeCollectDuplicates.ts) before
+-- creating the index.
+--   SELECT gocardless_payment_id, COUNT(*) AS c
+--     FROM payments
+--    WHERE gocardless_payment_id IS NOT NULL
+--    GROUP BY gocardless_payment_id
+--   HAVING c > 1;
+--
+-- MariaDB does not deduplicate NULLs in a UNIQUE index, so the many rows with
+-- a NULL gocardless_payment_id are unaffected: they can all coexist.
+--
+-- The `ADD UNIQUE INDEX IF NOT EXISTS` form inside ALTER TABLE has not been
+-- run against this instance before. If MariaDB rejects it, check
+--   SHOW INDEX FROM payments WHERE Key_name = 'payments_gc_payment_id_uniq';
+-- and, when that returns no row, run the same statement without
+-- IF NOT EXISTS.
+--
+-- Apply to the `rentular` MariaDB after a `mysqldump rentular` backup.
+-- Idempotent: safe to run more than once.
+--
+-- Hand-written on purpose: `drizzle-kit push` throws
+-- `TypeError: reading 'checkConstraint'` while introspecting this MariaDB, and
+-- `db:generate` replays a stale 0000 baseline (phantom CREATE TABLE and
+-- unrelated ALTER TABLE statements against tables that already exist).
+--
+-- Verify before and after with:
+--   SHOW INDEX FROM payments WHERE Key_name = 'payments_gc_payment_id_uniq';
+
+ALTER TABLE payments
+  ADD UNIQUE INDEX IF NOT EXISTS payments_gc_payment_id_uniq (gocardless_payment_id);

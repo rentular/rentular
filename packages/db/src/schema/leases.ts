@@ -51,6 +51,9 @@ export const leases = mysqlTable("leases", {
   depositAccount: varchar("deposit_account", { length: 34 }), // Blocked IBAN
   // Payment
   paymentDay: int("payment_day").default(1).notNull(), // Day of month
+  // How many days before the rent due date the daily job submits the SEPA
+  // direct debit (D-02). 0 means on the due date itself.
+  sepaLeadDays: int("sepa_lead_days").default(5).notNull(),
   paymentMethod: mysqlEnum("payment_method", [
     "gocardless",
     "bank_transfer",

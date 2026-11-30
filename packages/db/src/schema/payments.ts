@@ -8,7 +8,9 @@ import {
   mysqlEnum,
   boolean,
   int,
+  json,
   index,
+  uniqueIndex,
 } from "drizzle-orm/mysql-core";
 import { leases } from "./leases";
 import { users } from "./users";
@@ -55,6 +57,18 @@ export const payments = mysqlTable("payments", {
   landlordNotifiedAt: timestamp("landlord_notified_at"),
   // When the landlord was emailed the due-date heads-up (once per payment)
   landlordDueNotifiedAt: timestamp("landlord_due_notified_at"),
+  // A non-NULL stamp means the one automatic retry of a failed debit has been
+  // used, so the daily job never retries twice (D-06). The manual retry button
+  // is unaffected.
+  sepaAutoRetriedAt: timestamp("sepa_auto_retried_at"),
+  // When the landlord was told the mandate needs attention: one notice per
+  // lease per period, stamped on the period's own row (D-04).
+  landlordMandateNotifiedAt: timestamp("landlord_mandate_notified_at"),
+  // Part of the GoCardless idempotency key. Goes up by one only when
+  // GoCardless cancels this row's debit and the rent stays owed (D-39), so the
+  // next collection of this row is a new payment while a replay of the same
+  // collection is not.
+  sepaAttempt: int("sepa_attempt").default(0).notNull(),
   // When the landlord was emailed that the automatic third reminder is pending
   // (once per payment); the tenant gets it after the hold period
   landlordFinalNotifiedAt: timestamp("landlord_final_notified_at"),
@@ -67,6 +81,10 @@ export const payments = mysqlTable("payments", {
 }, (table) => ({
   leaseStatusIdx: index("payments_lease_status_idx").on(table.leaseId, table.status),
   leaseIdIdx: index("payments_lease_id_idx").on(table.leaseId),
+  // One GoCardless payment id belongs to at most one row, so a replayed
+  // submit cannot debit the tenant twice. MariaDB does not deduplicate NULLs
+  // in a unique index, so rows without a GoCardless id are unaffected.
+  gcPaymentIdUniq: uniqueIndex("payments_gc_payment_id_uniq").on(table.gocardlessPaymentId),
 }));
 
 export const paymentReminders = mysqlTable("payment_reminders", {
@@ -110,6 +128,12 @@ export const paymentFollowUpSettings = mysqlTable("payment_follow_up_settings", 
   formalBody: text("formal_body"),
   finalSubject: varchar("final_subject", { length: 500 }).default("Third reminder: rent payment"),
   finalBody: text("final_body"),
+  // Per-language, per-level overrides (D-12, D-32). One JSON document per
+  // channel, keyed language then level. A missing key means no override, so
+  // the reminder falls back to the built-in default; the flat columns above
+  // stay as a transition read path.
+  emailTemplates: json("email_templates"),
+  smsTemplates: json("sms_templates"),
   // Landlord payment overview report settings
   landlordReportEnabled: boolean("landlord_report_enabled").default(true).notNull(),
   landlordReportDays: varchar("landlord_report_days", { length: 50 }).default("3,7,15,28"),
