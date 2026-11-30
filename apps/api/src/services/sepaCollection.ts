@@ -372,6 +372,12 @@ async function readRow(db: Db, paymentId: string): Promise<PreCreateRow | null> 
  * is deleted and anything terminal the webhook already recorded is carried
  * over. Any other holder is a real row for real money and is left alone, which
  * leaves the caller with an uncertain outcome and a log line to act on.
+ *
+ * Never throws. By the time this runs a debit may already have been taken, and
+ * a throw escaping into a batch of rows would abandon the rest of them. False
+ * means "the id is not on the row", which the caller reports as uncertain: the
+ * row stays `processing` with no id, and the resume pass resubmits under the
+ * same key, which comes back with the payment that already exists.
  */
 async function attachGoCardlessId(
   db: Db,
@@ -386,9 +392,27 @@ async function attachGoCardlessId(
       .where(eq(payments.id, paymentId));
     return true;
   } catch (err) {
-    if (!isDuplicateKeyError(err)) throw err;
+    if (!isDuplicateKeyError(err)) {
+      console.error(`${LOG} payment ${paymentId}: could not store GoCardless id ${gcId}`);
+      return false;
+    }
   }
 
+  try {
+    return await resolveIdHolder(db, paymentId, leaseId, gcId);
+  } catch {
+    console.error(`${LOG} payment ${paymentId}: could not resolve the holder of ${gcId}`);
+    return false;
+  }
+}
+
+/** The duplicate-key half of attachGoCardlessId; its caller turns a throw into false. */
+async function resolveIdHolder(
+  db: Db,
+  paymentId: string,
+  leaseId: string,
+  gcId: string,
+): Promise<boolean> {
   const holders = (await db
     .select({
       id: payments.id,

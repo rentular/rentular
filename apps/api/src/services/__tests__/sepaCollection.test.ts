@@ -1011,6 +1011,51 @@ describe("collectPaymentRow", () => {
     }
   });
 
+  it("reports uncertain rather than throwing when a conflicting id cannot be stored", async () => {
+    const { collectPaymentRow } = await load();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      getMandateMock.mockResolvedValue(activeMandate());
+      // The conflict branch has no enclosing try, so a throw out of the attach
+      // here would escape the function and abandon the rest of a batch of rows
+      // after a debit has already been taken.
+      createPaymentMock.mockRejectedValue(conflictWithId("PM999"));
+      resultQueue = [
+        [{ affectedRows: 1 }],
+        [claimedRow()],
+        new Error("ECONNRESET"), // the attach UPDATE, not a duplicate key
+      ];
+
+      const out = await collectPaymentRow(fakeDb, input());
+
+      expect(out).toEqual({ kind: "uncertain" });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("reports uncertain when the holder of a duplicated id cannot be read", async () => {
+    const { collectPaymentRow } = await load();
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      getMandateMock.mockResolvedValue(activeMandate());
+      createPaymentMock.mockRejectedValue(conflictWithId("PM999"));
+      resultQueue = [
+        [{ affectedRows: 1 }],
+        [claimedRow()],
+        duplicateKeyError(),
+        new Error("ECONNRESET"), // the holder lookup
+      ];
+
+      const out = await collectPaymentRow(fakeDb, input());
+
+      expect(out).toEqual({ kind: "uncertain" });
+      expect(calls.filter((c) => c.kind === "delete")).toHaveLength(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("logs no error object and no mandate record", async () => {
     const { collectPaymentRow } = await load();
     const lines: unknown[] = [];
