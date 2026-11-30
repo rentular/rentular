@@ -9,7 +9,11 @@ import {
   paymentReminders,
 } from "@rentular/db";
 import type { SupportedLanguage } from "@rentular/shared";
-import { DEFAULT_SETTINGS, type ReminderLevel } from "./paymentFollowUp";
+import {
+  DEFAULT_SETTINGS,
+  FALLBACK_TENANT_LANGUAGE,
+  type ReminderLevel,
+} from "./paymentFollowUp";
 import { sendReminderViaPreferredChannel, type ReminderChannel } from "./reminderChannel";
 import { getLeaseEmailRecipients } from "../lib/leaseRecipients";
 import type { TriggerMeta } from "../lib/communicationLog";
@@ -182,16 +186,21 @@ export async function sendManualReminder(input: {
         finalReminderDays: s.finalReminderDays,
         interestEnabled: s.interestEnabled,
         annualInterestRate: Number(s.annualInterestRate || "3.75"),
-        friendlySubject: s.friendlySubject || DEFAULT_SETTINGS.friendlySubject,
-        friendlyBody: s.friendlyBody || DEFAULT_SETTINGS.friendlyBody,
-        formalSubject: s.formalSubject || DEFAULT_SETTINGS.formalSubject,
-        formalBody: s.formalBody || DEFAULT_SETTINGS.formalBody,
-        finalSubject: s.finalSubject || DEFAULT_SETTINGS.finalSubject,
-        finalBody: s.finalBody || DEFAULT_SETTINGS.finalBody,
+        // Raw, like the nightly worker: the resolver in paymentFollowUp.ts is
+        // what decides whether a flat column is the landlord's own text or just
+        // the English column default (D-12, D-13).
+        friendlySubject: s.friendlySubject,
+        friendlyBody: s.friendlyBody,
+        formalSubject: s.formalSubject,
+        formalBody: s.formalBody,
+        finalSubject: s.finalSubject,
+        finalBody: s.finalBody,
         smsEnabled: s.smsEnabled,
-        smsFriendlyMessage: s.smsFriendlyMessage || DEFAULT_SETTINGS.smsFriendlyMessage,
-        smsFormalMessage: s.smsFormalMessage || DEFAULT_SETTINGS.smsFormalMessage,
-        smsFinalMessage: s.smsFinalMessage || DEFAULT_SETTINGS.smsFinalMessage,
+        smsFriendlyMessage: s.smsFriendlyMessage,
+        smsFormalMessage: s.smsFormalMessage,
+        smsFinalMessage: s.smsFinalMessage,
+        emailTemplates: s.emailTemplates,
+        smsTemplates: s.smsTemplates,
       }
     : DEFAULT_SETTINGS;
 
@@ -207,7 +216,7 @@ export async function sendManualReminder(input: {
     tenantName: `${tenant.firstName} ${tenant.lastName}`.trim(),
     tenantEmail,
     tenantPhone: tenant.phone,
-    tenantLanguage: (tenant.language || "en") as SupportedLanguage,
+    tenantLanguage: (tenant.language || FALLBACK_TENANT_LANGUAGE) as SupportedLanguage,
     propertyName,
     ownerName,
     isIgnored: false,
