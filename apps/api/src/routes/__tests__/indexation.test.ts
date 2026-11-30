@@ -901,6 +901,22 @@ describe("POST /apply D-20: debits already submitted to GoCardless", () => {
     expect(schedule.resubmitted).toBe(0);
   });
 
+  it("never resubmits on a claim whose result cannot be read", async () => {
+    // Same asymmetry as the raise: unreadable means failed. The debit is
+    // cancelled at GoCardless either way, but resubmitting a row we may not
+    // own is the branch that debits a period twice.
+    paymentUpdateResults.push([]);
+    const app = await buildApp();
+    queueSubmitted([submitted], [[{ id: "pay-proc", status: "processing", gocardlessPaymentId: "PM0001" }]]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    expect(collectArgs).toHaveLength(0);
+    const schedule = await scheduleOf(res);
+    expect(schedule.skippedRows).toBe(1);
+    expect(schedule.resubmitted).toBe(0);
+    expect(schedule.leftAtOldRent).toBe(0);
+  });
+
   it("puts a rejected resubmit back in the pending pool at the new amount", async () => {
     collectPaymentRow.mockResolvedValue({ kind: "rejected", message: "refused" });
     const app = await buildApp();
@@ -1112,6 +1128,20 @@ describe("POST /apply: the raise loop, the transaction and the summary", () => {
     expect(res.status).toBe(200);
     const schedule = await scheduleOf(res);
     expect(schedule.raisedRows).toBe(1);
+    expect(schedule.skippedRows).toBe(1);
+  });
+
+  it("counts a raise whose result cannot be read as skipped", async () => {
+    // An unreadable affectedRows means the write FAILED. Reporting the row as
+    // raised here, as a "undefined means it worked" fallback would, is how a
+    // row the daily job already claimed gets its amount rewritten.
+    paymentUpdateResults.push([]);
+    const app = await buildApp();
+    queueApply([pending()]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    const schedule = await scheduleOf(res);
+    expect(schedule.raisedRows).toBe(0);
     expect(schedule.skippedRows).toBe(1);
   });
 
