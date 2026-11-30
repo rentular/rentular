@@ -31,7 +31,7 @@ import {
 type Built = { token: string; environment: string; client: GoCardlessClient };
 let built: Built[] = [];
 let creditorsByToken: Record<string, Array<{ id: string; name?: string; scheme_identifiers?: Array<{ scheme: string }> }>> = {};
-const paymentCreates: Array<{ token: string; params: Record<string, unknown> }> = [];
+const paymentCreates: Array<{ token: string; params: Record<string, unknown>; idempotencyKey?: string }> = [];
 
 function fakeFactory(token: string, environment: "sandbox" | "live"): GoCardlessClient {
   const client = {
@@ -40,7 +40,7 @@ function fakeFactory(token: string, environment: "sandbox" | "live"): GoCardless
     billingRequestFlows: { create: vi.fn(async () => ({ id: "BRF1", authorisation_url: "https://pay" })) },
     mandates: { get: vi.fn(async () => ({})), cancel: vi.fn(async () => ({})) },
     payments: {
-      create: vi.fn(async (params: Record<string, unknown>) => {
+      create: vi.fn(async (params: Record<string, unknown>, idempotencyKey?: string) => {
         if (token === "TOKEN-REVOKED") {
           throw Object.assign(new Error("Access token revoked"), {
             code: 401,
@@ -50,7 +50,7 @@ function fakeFactory(token: string, environment: "sandbox" | "live"): GoCardless
         if (token === "TOKEN-FLAKY") {
           throw Object.assign(new Error("Internal error"), { code: 500, errors: [{ reason: "internal_server_error" }] });
         }
-        paymentCreates.push({ token, params });
+        paymentCreates.push({ token, params, idempotencyKey });
         return { id: "PM1", status: "pending_submission", charge_date: "2026-12-01" };
       }),
       retry: vi.fn(async () => ({})),
@@ -123,6 +123,21 @@ describe("hosted install", () => {
     expect(paymentCreates[0].token).toBe("TOKEN-A");
     expect(paymentCreates[0].params.amount).toBe(85050);
     expect(paymentCreates[0].params).not.toHaveProperty("app_fee");
+  });
+
+  it("hands the idempotency key to the SDK as its key argument, not as a header object", async () => {
+    // gocardless-nodejs 4.8.2 takes the key as the second positional argument
+    // of payments.create (services/paymentService.js:8) and copies it straight
+    // into the Idempotency-Key header (api/api.js:118). Passing a headers
+    // object there makes the header the literal string "[object Object]",
+    // which Node accepts, so every payment would share one key and GoCardless
+    // would answer the second create with the first payment.
+    await createPayment(
+      { ownerId: "landlord-a" },
+      { mandateId: "MD-A", amount: 100, description: "Rent", idempotencyKey: "rentular-pay-row-1-10000" }
+    );
+    expect(paymentCreates).toHaveLength(1);
+    expect(paymentCreates[0].idempotencyKey).toBe("rentular-pay-row-1-10000");
   });
 
   it("gives landlord B without a connection GOCARDLESS_NOT_CONNECTED", async () => {

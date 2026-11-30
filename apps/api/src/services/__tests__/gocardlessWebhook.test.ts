@@ -24,6 +24,7 @@ vi.mock("../paymentStateMachine", async () => {
 });
 
 import { processGoCardlessEvent, type WebhookStore } from "../gocardlessWebhook";
+import { GC_PAYMENT_STATUS_MAP } from "../paymentStateMachine";
 import type { GoCardlessEvent } from "../../lib/gocardless";
 
 interface Payment { id: string; ownerId: string; gcId: string; leaseId: string; status: string }
@@ -35,7 +36,9 @@ let leases: Lease[];
 let tenants: Tenant[];
 let events: Array<{ eventId: string; status: string }>;
 let revoked: string[];
-let inserted: Array<{ leaseId: string }>;
+let inserted: Array<{ leaseId: string; gcPaymentId: string; status: string }>;
+/** When set, the store's insertPayment rejects with it. */
+let insertFailure: unknown = null;
 
 const orgs: Record<string, string> = { "OR-A": "landlord-a", "OR-B": "landlord-b" };
 
@@ -61,7 +64,8 @@ function memoryStore(): WebhookStore {
     findLeaseForMandate: async (mandateId, owner) =>
       visible(leases, owner).find((l) => l.mandateId === mandateId) ?? null,
     insertPayment: async (row) => {
-      inserted.push({ leaseId: row.leaseId });
+      if (insertFailure !== null) throw insertFailure;
+      inserted.push({ leaseId: row.leaseId, gcPaymentId: row.gcPaymentId, status: row.status });
     },
     leasesForMandate: async (mandateId, owner) =>
       visible(leases, owner).filter((l) => l.mandateId === mandateId).map((l) => ({ id: l.id, notes: l.notes })),
@@ -118,6 +122,7 @@ beforeEach(() => {
   events = [];
   revoked = [];
   inserted = [];
+  insertFailure = null;
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
@@ -191,6 +196,83 @@ describe("hosted webhook routing", () => {
       hosted(memoryStore())
     );
     expect(revoked).toEqual(["landlord-b"]);
+  });
+});
+
+describe("auto-create for an unknown GoCardless payment", () => {
+  /** An event for a payment id Rentular has never seen, on landlord A's mandate. */
+  const unknown = (action: string) =>
+    event({ action, links: { payment: "PM-NEW", mandate: "MD1", organisation: "OR-A" } });
+
+  it("creates one review row for an action that means money is or was moving", async () => {
+    for (const action of ["created", "submitted", "confirmed", "paid_out", "charged_back"]) {
+      inserted = [];
+      const out = await processGoCardlessEvent(unknown(action), hosted(memoryStore()));
+      expect(out, action).toBe("processed");
+      expect(inserted, action).toEqual([
+        { leaseId: "lease-a", gcPaymentId: "PM-NEW", status: GC_PAYMENT_STATUS_MAP[action] },
+      ]);
+    }
+  });
+
+  it("creates no row for cancelled, and says so in the log", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const out = await processGoCardlessEvent(unknown("cancelled"), hosted(memoryStore()));
+    expect(out).toBe("processed");
+    expect(inserted).toEqual([]);
+    const lines = log.mock.calls.map((args) => String(args[0]));
+    expect(lines.some((l) => l.includes("cancelled") && l.includes("PM-NEW"))).toBe(true);
+  });
+
+  it("creates no row for failed", async () => {
+    const out = await processGoCardlessEvent(unknown("failed"), hosted(memoryStore()));
+    expect(out).toBe("processed");
+    expect(inserted).toEqual([]);
+  });
+
+  it("creates no row for the other actions where no money moved", async () => {
+    for (const action of ["customer_approval_denied", "late_failure_settled", "resubmission_requested"]) {
+      inserted = [];
+      const out = await processGoCardlessEvent(unknown(action), hosted(memoryStore()));
+      expect(out, action).toBe("processed");
+      expect(inserted, action).toEqual([]);
+    }
+  });
+
+  it("still transitions a payment Rentular already knows, for every mapped action", async () => {
+    for (const action of Object.keys(GC_PAYMENT_STATUS_MAP)) {
+      const store = memoryStore();
+      payments = [{ id: "pa", ownerId: "landlord-a", gcId: "PM1", leaseId: "lease-a", status: "processing" }];
+      inserted = [];
+      await processGoCardlessEvent(
+        event({ action, links: { payment: "PM1", mandate: "MD1", organisation: "OR-A" } }),
+        hosted(store)
+      );
+      expect(payments[0].status, action).toBe(GC_PAYMENT_STATUS_MAP[action]);
+      expect(inserted, action).toEqual([]);
+    }
+  });
+
+  it("swallows a duplicate-key rejection, so the unique index cannot fail the event", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    for (const failure of [
+      Object.assign(new Error("Duplicate entry 'PM-NEW' for key 'payments_gc_payment_id_uniq'"), {
+        code: "ER_DUP_ENTRY",
+        errno: 1062,
+      }),
+      new Error("Duplicate entry 'PM-NEW' for key 'payments_gc_payment_id_uniq'"),
+    ]) {
+      insertFailure = failure;
+      const out = await processGoCardlessEvent(unknown("confirmed"), hosted(memoryStore()));
+      expect(out).toBe("processed");
+    }
+    const lines = log.mock.calls.map((args) => String(args[0]));
+    expect(lines.some((l) => l.includes("PM-NEW") && l.includes("already"))).toBe(true);
+  });
+
+  it("lets any other insert failure propagate", async () => {
+    insertFailure = new Error("boom");
+    await expect(processGoCardlessEvent(unknown("confirmed"), hosted(memoryStore()))).rejects.toThrow("boom");
   });
 });
 
