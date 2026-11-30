@@ -17,6 +17,7 @@ import {
   Trash2,
   CheckCircle,
   XCircle,
+  MessageSquare,
 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
@@ -72,192 +73,29 @@ interface LevelTemplate {
   body: string;
 }
 
-// Per-language email templates for all 3 reminder levels
-type TemplatesByLang = Record<Lang, Record<Level, LevelTemplate>>;
+const LANGS = ["nl", "fr", "en", "de"] as const;
+const LEVELS = ["friendly", "formal", "final"] as const;
 
-// Default templates per language (matches @rentular/shared DEFAULT_EMAIL_TEMPLATES)
-const DEFAULT_TEMPLATES: TemplatesByLang = {
-  en: {
-    friendly: {
-      subject: "Friendly reminder: rent payment due",
-      body: `Dear {{tenantName}},
+// One stored e-mail customisation. An absent field means "no override": the
+// reminder uses the built-in default text for that language and level.
+type LevelOverride = Partial<LevelTemplate>;
 
-This is a friendly reminder that your rent payment of {{amount}} for {{propertyName}} was due on {{dueDate}}.
+// Override documents, keyed language -> level. They hold real customisations
+// only: a field the landlord clears is removed instead of stored blank, so a
+// cleared field and a never-set field end up in the same state.
+type EmailOverrides = Partial<Record<Lang, Partial<Record<Level, LevelOverride>>>>;
+type SmsOverrides = Partial<Record<Lang, Partial<Record<Level, string>>>>;
 
-If you have already made this payment, please disregard this message. Otherwise, we kindly ask you to arrange payment at your earliest convenience.
-
-Best regards,
-{{ownerName}}`,
-    },
-    formal: {
-      subject: "Payment overdue - action required",
-      body: `Dear {{tenantName}},
-
-We have not yet received your rent payment of {{amount}} for {{propertyName}}, which was due on {{dueDate}}. This payment is now {{daysPastDue}} days overdue.
-
-Please arrange payment as soon as possible to avoid further action.
-
-Kind regards,
-{{ownerName}}`,
-    },
-    final: {
-      subject: "Third reminder: rent payment for {{propertyName}}",
-      body: `Dear {{tenantName}},
-
-This is our third reminder about the rent for {{propertyName}}. We have not seen the payment yet.
-
-Amount due: {{amount}}
-Due date: {{dueDate}}
-Days overdue: {{daysPastDue}}
-Interest charges: {{interestAmount}}
-Administrative fee: {{adminFee}}
-Total amount owed: {{totalOwed}}
-
-Attached is an overview of the outstanding amount.
-
-If you have already paid, or if something is not right, please get in touch with {{ownerName}} so we can sort it out together. Otherwise, please settle the amount as soon as you can.
-
-Kind regards,
-{{ownerName}}`,
-    },
-  },
-  nl: {
-    friendly: {
-      subject: "Vriendelijke herinnering: huurbetaling verschuldigd",
-      body: `Beste {{tenantName}},
-
-Dit is een vriendelijke herinnering dat uw huurbetaling van {{amount}} voor {{propertyName}} verschuldigd was op {{dueDate}}.
-
-Als u deze betaling al heeft gedaan, kunt u dit bericht negeren. Anders vragen wij u vriendelijk om de betaling zo snel mogelijk te regelen.
-
-Met vriendelijke groeten,
-{{ownerName}}`,
-    },
-    formal: {
-      subject: "Betaling achterstallig - actie vereist",
-      body: `Beste {{tenantName}},
-
-Wij hebben uw huurbetaling van {{amount}} voor {{propertyName}} nog niet ontvangen. Deze betaling was verschuldigd op {{dueDate}} en is nu {{daysPastDue}} dagen te laat.
-
-Gelieve de betaling zo snel mogelijk te regelen om verdere stappen te vermijden.
-
-Met vriendelijke groeten,
-{{ownerName}}`,
-    },
-    final: {
-      subject: "Derde herinnering: huurbetaling voor {{propertyName}}",
-      body: `Beste {{tenantName}},
-
-Dit is onze derde herinnering voor de huur van {{propertyName}}. We hebben de betaling nog niet gezien.
-
-Verschuldigd bedrag: {{amount}}
-Vervaldatum: {{dueDate}}
-Dagen te laat: {{daysPastDue}}
-Intrestkosten: {{interestAmount}}
-Administratieve kost: {{adminFee}}
-Totaal verschuldigd: {{totalOwed}}
-
-In bijlage vindt u een overzicht van het openstaande bedrag.
-
-Hebt u al betaald, of klopt er iets niet? Neem dan contact op met {{ownerName}}, dan bekijken we het samen. Anders vragen we u het bedrag zo snel mogelijk te betalen.
-
-Met vriendelijke groeten,
-{{ownerName}}`,
-    },
-  },
-  fr: {
-    friendly: {
-      subject: "Rappel amical : loyer à payer",
-      body: `Cher/Chère {{tenantName}},
-
-Ceci est un rappel amical que votre paiement de loyer de {{amount}} pour {{propertyName}} était dû le {{dueDate}}.
-
-Si vous avez déjà effectué ce paiement, veuillez ignorer ce message. Dans le cas contraire, nous vous prions de bien vouloir effectuer le paiement dans les plus brefs délais.
-
-Cordialement,
-{{ownerName}}`,
-    },
-    formal: {
-      subject: "Paiement en retard - action requise",
-      body: `Cher/Chère {{tenantName}},
-
-Nous n'avons pas encore reçu votre paiement de loyer de {{amount}} pour {{propertyName}}, qui était dû le {{dueDate}}. Ce paiement a maintenant {{daysPastDue}} jours de retard.
-
-Veuillez effectuer le paiement dans les plus brefs délais afin d'éviter toute action ultérieure.
-
-Cordialement,
-{{ownerName}}`,
-    },
-    final: {
-      subject: "Troisième rappel : paiement du loyer pour {{propertyName}}",
-      body: `Cher/Chère {{tenantName}},
-
-Ceci est notre troisième rappel concernant le loyer de {{propertyName}}. Nous n'avons pas encore vu le paiement.
-
-Montant dû : {{amount}}
-Date d'échéance : {{dueDate}}
-Jours de retard : {{daysPastDue}}
-Intérêts de retard : {{interestAmount}}
-Frais administratifs : {{adminFee}}
-Montant total dû : {{totalOwed}}
-
-Vous trouverez ci-joint un aperçu du montant impayé.
-
-Si vous avez déjà payé, ou si quelque chose ne va pas, contactez {{ownerName}} pour que nous puissions régler cela ensemble. Sinon, merci de régler le montant dès que possible.
-
-Cordialement,
-{{ownerName}}`,
-    },
-  },
-  de: {
-    friendly: {
-      subject: "Freundliche Erinnerung: Mietzahlung fällig",
-      body: `Sehr geehrte(r) {{tenantName}},
-
-dies ist eine freundliche Erinnerung, dass Ihre Mietzahlung von {{amount}} für {{propertyName}} am {{dueDate}} fällig war.
-
-Falls Sie diese Zahlung bereits geleistet haben, können Sie diese Nachricht ignorieren. Andernfalls bitten wir Sie, die Zahlung so bald wie möglich zu veranlassen.
-
-Mit freundlichen Grüßen,
-{{ownerName}}`,
-    },
-    formal: {
-      subject: "Zahlung überfällig - Handlung erforderlich",
-      body: `Sehr geehrte(r) {{tenantName}},
-
-wir haben Ihre Mietzahlung von {{amount}} für {{propertyName}} noch nicht erhalten. Diese Zahlung war am {{dueDate}} fällig und ist nun {{daysPastDue}} Tage überfällig.
-
-Bitte veranlassen Sie die Zahlung so bald wie möglich, um weitere Maßnahmen zu vermeiden.
-
-Mit freundlichen Grüßen,
-{{ownerName}}`,
-    },
-    final: {
-      subject: "Dritte Erinnerung: Mietzahlung für {{propertyName}}",
-      body: `Sehr geehrte(r) {{tenantName}},
-
-dies ist unsere dritte Erinnerung zur Miete für {{propertyName}}. Die Zahlung ist bei uns noch nicht eingegangen.
-
-Fälliger Betrag: {{amount}}
-Fälligkeitsdatum: {{dueDate}}
-Tage überfällig: {{daysPastDue}}
-Zinskosten: {{interestAmount}}
-Verwaltungsgebühr: {{adminFee}}
-Gesamtbetrag fällig: {{totalOwed}}
-
-Im Anhang finden Sie eine Übersicht des ausstehenden Betrags.
-
-Falls Sie bereits bezahlt haben oder etwas nicht stimmt, melden Sie sich bitte bei {{ownerName}}, dann klären wir das gemeinsam. Andernfalls bitten wir Sie, den Betrag so bald wie möglich zu begleichen.
-
-Mit freundlichen Grüßen,
-{{ownerName}}`,
-    },
-  },
-};
+// The built-in texts, served next to the overrides, so the editor shows what a
+// tenant would actually receive without keeping its own copy of the defaults.
+interface TemplateDefaults {
+  email: EmailOverrides;
+  sms: SmsOverrides;
+}
 
 const LANG_LABELS: Record<Lang, string> = {
   nl: "Nederlands",
-  fr: "Francais",
+  fr: "Français",
   en: "English",
   de: "Deutsch",
 };
@@ -269,7 +107,6 @@ interface FollowUpSettings {
   finalReminderDays: number;
   interestEnabled: boolean;
   annualInterestRate: number;
-  templates: TemplatesByLang;
 }
 
 interface LandlordReportSettings {
@@ -278,13 +115,107 @@ interface LandlordReportSettings {
   skipIfAllPaid: boolean;
 }
 
+const FOLLOW_UP_DEFAULTS: FollowUpSettings = {
+  enabled: true,
+  friendlyReminderDays: 0,
+  formalReminderDays: 3,
+  finalReminderDays: 6,
+  interestEnabled: false,
+  annualInterestRate: 3.75,
+};
+
+const REPORT_DEFAULTS: LandlordReportSettings = {
+  enabled: true,
+  reportDays: [3, 7, 15, 28],
+  skipIfAllPaid: false,
+};
+
 const PLACEHOLDER_HELP =
   "{{tenantName}}, {{amount}}, {{dueDate}}, {{propertyName}}, {{daysPastDue}}, {{interestAmount}}, {{adminFee}}, {{totalOwed}}, {{ownerName}}";
 
 const ALL_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
 
-function deepCloneTemplates(t: TemplatesByLang): TemplatesByLang {
-  return JSON.parse(JSON.stringify(t));
+// A JSON column on MariaDB is LONGTEXT, so a template document can arrive here
+// either already parsed or as text. Anything else is treated as empty.
+function asRecord(value: unknown): Record<string, unknown> {
+  let parsed = value;
+  if (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return {};
+    }
+  }
+  return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
+    ? (parsed as Record<string, unknown>)
+    : {};
+}
+
+function toNumber(value: unknown, fallback: number): number {
+  const parsed = typeof value === "number" ? value : parseFloat(String(value));
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+// Keeps only the languages, levels and fields this editor knows about, and
+// drops blanks, so a document written by an older build cannot reappear as an
+// override that renders as an empty field.
+function parseEmailOverrides(raw: unknown): EmailOverrides {
+  const source = asRecord(raw);
+  const doc: EmailOverrides = {};
+  for (const lang of LANGS) {
+    const levels = asRecord(source[lang]);
+    const kept: Partial<Record<Level, LevelOverride>> = {};
+    for (const level of LEVELS) {
+      const slot = asRecord(levels[level]);
+      const entry: LevelOverride = {};
+      if (typeof slot.subject === "string" && slot.subject.trim()) entry.subject = slot.subject;
+      if (typeof slot.body === "string" && slot.body.trim()) entry.body = slot.body;
+      if (Object.keys(entry).length > 0) kept[level] = entry;
+    }
+    if (Object.keys(kept).length > 0) doc[lang] = kept;
+  }
+  return doc;
+}
+
+function parseSmsOverrides(raw: unknown): SmsOverrides {
+  const source = asRecord(raw);
+  const doc: SmsOverrides = {};
+  for (const lang of LANGS) {
+    const levels = asRecord(source[lang]);
+    const kept: Partial<Record<Level, string>> = {};
+    for (const level of LEVELS) {
+      const text = levels[level];
+      if (typeof text === "string" && text.trim()) kept[level] = text;
+    }
+    if (Object.keys(kept).length > 0) doc[lang] = kept;
+  }
+  return doc;
+}
+
+// Writes or removes doc[lang][level], then drops the level and the language
+// once they hold nothing, so the document never carries empty branches.
+function withSlot<V>(
+  doc: Partial<Record<Lang, Partial<Record<Level, V>>>>,
+  lang: Lang,
+  level: Level,
+  value: V | undefined
+): Partial<Record<Lang, Partial<Record<Level, V>>>> {
+  const levels: Partial<Record<Level, V>> = { ...doc[lang] };
+  if (value === undefined) delete levels[level];
+  else levels[level] = value;
+  const next = { ...doc };
+  if (Object.keys(levels).length === 0) delete next[lang];
+  else next[lang] = levels;
+  return next;
+}
+
+function withoutLang<V>(
+  doc: Partial<Record<Lang, Partial<Record<Level, V>>>>,
+  lang: Lang
+): Partial<Record<Lang, Partial<Record<Level, V>>>> {
+  const next = { ...doc };
+  delete next[lang];
+  return next;
 }
 
 function GoCardlessSettingsTab({ apiUrl }: { apiUrl: string }) {
@@ -670,20 +601,15 @@ export default function SettingsPage() {
   }, []);
   const [templateLang, setTemplateLang] = useState<Lang>("nl");
   const [loading, setLoading] = useState(true);
-  const [settings, setSettings] = useState<FollowUpSettings>({
-    enabled: true,
-    friendlyReminderDays: 0,
-    formalReminderDays: 3,
-    finalReminderDays: 6,
-    interestEnabled: false,
-    annualInterestRate: 3.75,
-    templates: deepCloneTemplates(DEFAULT_TEMPLATES),
-  });
-  const [reportSettings, setReportSettings] = useState<LandlordReportSettings>({
-    enabled: true,
-    reportDays: [3, 7, 15, 28],
-    skipIfAllPaid: false,
-  });
+  const [settings, setSettings] = useState<FollowUpSettings>(FOLLOW_UP_DEFAULTS);
+  const [emailOverrides, setEmailOverrides] = useState<EmailOverrides>({});
+  const [smsOverrides, setSmsOverrides] = useState<SmsOverrides>({});
+  const [templateDefaults, setTemplateDefaults] = useState<TemplateDefaults | null>(null);
+  // Only true once the follow-up GET came back ok. While it is false the tab
+  // cannot be saved, so a failed load can never replace stored templates with
+  // an empty document.
+  const [followUpLoaded, setFollowUpLoaded] = useState(false);
+  const [reportSettings, setReportSettings] = useState<LandlordReportSettings>(REPORT_DEFAULTS);
   const [previewLevel, setPreviewLevel] = useState<Level | null>(null);
   const [saving, setSaving] = useState(false);
   const [newDay, setNewDay] = useState<number | "">("");
@@ -727,12 +653,65 @@ export default function SettingsPage() {
     }
   }, [apiUrl]);
 
+  // Hydrates the follow-up tab from a GET or from a PUT response. Each piece is
+  // applied only when the payload carries it, so a response that omits the
+  // defaults or the override documents leaves what is on screen alone.
+  const applyFollowUp = useCallback((raw: unknown) => {
+    const data = asRecord(raw);
+    setSettings((prev) => ({
+      enabled: "enabled" in data ? Boolean(data.enabled) : prev.enabled,
+      friendlyReminderDays: toNumber(data.friendlyReminderDays, prev.friendlyReminderDays),
+      formalReminderDays: toNumber(data.formalReminderDays, prev.formalReminderDays),
+      finalReminderDays: toNumber(data.finalReminderDays, prev.finalReminderDays),
+      interestEnabled: "interestEnabled" in data ? Boolean(data.interestEnabled) : prev.interestEnabled,
+      annualInterestRate: toNumber(data.annualInterestRate, prev.annualInterestRate),
+    }));
+    if ("templates" in data) setEmailOverrides(parseEmailOverrides(data.templates));
+    if ("smsTemplates" in data) setSmsOverrides(parseSmsOverrides(data.smsTemplates));
+    if ("defaults" in data) {
+      const defaults = asRecord(data.defaults);
+      setTemplateDefaults({
+        email: parseEmailOverrides(defaults.email),
+        sms: parseSmsOverrides(defaults.sms),
+      });
+    }
+  }, []);
+
+  const loadSettings = useCallback(async () => {
+    try {
+      const [followUpRes, reportRes] = await Promise.all([
+        fetch(`${apiUrl}/api/v1/settings/payment-follow-up`, { credentials: "include" }),
+        fetch(`${apiUrl}/api/v1/settings/landlord-report`, { credentials: "include" }),
+      ]);
+      if (followUpRes.ok) {
+        const json = await followUpRes.json();
+        applyFollowUp(json.data);
+        setFollowUpLoaded(true);
+      } else {
+        toast.error(t("followUpLoadError"));
+      }
+      if (reportRes.ok) {
+        const json = await reportRes.json();
+        const data = asRecord(json.data);
+        setReportSettings({
+          enabled: Boolean(data.enabled),
+          reportDays: Array.isArray(data.reportDays) && data.reportDays.length > 0
+            ? data.reportDays.map((day: unknown) => toNumber(day, 1))
+            : [...REPORT_DEFAULTS.reportDays],
+          skipIfAllPaid: Boolean(data.skipIfAllPaid),
+        });
+      }
+    } catch {
+      toast.error(t("followUpLoadError"));
+    } finally {
+      setLoading(false);
+    }
+  }, [apiUrl, applyFollowUp, t]);
+
   useEffect(() => {
-    // Simulate initial data load
-    const timer = setTimeout(() => setLoading(false), 500);
+    loadSettings();
     fetchBankAccounts();
-    return () => clearTimeout(timer);
-  }, [fetchBankAccounts]);
+  }, [loadSettings, fetchBankAccounts]);
 
   const handleAddBankAccount = async () => {
     setBankLoading(true);
@@ -786,24 +765,58 @@ export default function SettingsPage() {
     }
   };
 
-  const update = (field: keyof Omit<FollowUpSettings, "templates">, value: unknown) => {
+  const update = (field: keyof FollowUpSettings, value: unknown) => {
     setSettings((prev) => ({ ...prev, [field]: value }));
   };
 
+  // The built-in text for a slot, empty while the defaults have not loaded.
+  const emailDefault = (lang: Lang, level: Level, field: "subject" | "body") =>
+    templateDefaults?.email[lang]?.[level]?.[field] ?? "";
+  const smsDefault = (lang: Lang, level: Level) => templateDefaults?.sms[lang]?.[level] ?? "";
+
+  // What the field shows: the override when there is one, otherwise the default.
+  const emailValue = (lang: Lang, level: Level, field: "subject" | "body") =>
+    emailOverrides[lang]?.[level]?.[field] ?? emailDefault(lang, level, field);
+  const smsValue = (lang: Lang, level: Level) =>
+    smsOverrides[lang]?.[level] ?? smsDefault(lang, level);
+
+  const levelLabel = (level: Level) =>
+    level === "friendly"
+      ? t("friendlyReminder")
+      : level === "formal"
+        ? t("formalReminder")
+        : t("finalNotice");
+
+  const hasEmailOverride = (lang: Lang, level: Level) =>
+    Object.keys(emailOverrides[lang]?.[level] ?? {}).length > 0;
+  const hasSmsOverride = (lang: Lang, level: Level) =>
+    smsOverrides[lang]?.[level] !== undefined;
+
+  // A blank field, or one typed back to the built-in text, is not an override.
   const updateTemplate = (lang: Lang, level: Level, field: "subject" | "body", value: string) => {
-    setSettings((prev) => ({
-      ...prev,
-      templates: {
-        ...prev.templates,
-        [lang]: {
-          ...prev.templates[lang],
-          [level]: {
-            ...prev.templates[lang][level],
-            [field]: value,
-          },
-        },
-      },
-    }));
+    setEmailOverrides((prev) => {
+      const slot: LevelOverride = { ...prev[lang]?.[level] };
+      if (!value.trim() || value === emailDefault(lang, level, field)) delete slot[field];
+      else slot[field] = value;
+      return withSlot(prev, lang, level, Object.keys(slot).length > 0 ? slot : undefined);
+    });
+  };
+
+  const updateSmsTemplate = (lang: Lang, level: Level, value: string) => {
+    const isOverride = Boolean(value.trim()) && value !== smsDefault(lang, level);
+    setSmsOverrides((prev) => withSlot(prev, lang, level, isOverride ? value : undefined));
+  };
+
+  // Reset clears the override rather than storing a copy of the default text,
+  // so the slot ends up in the same state as one that was never edited.
+  const resetEmailTemplate = (lang: Lang, level: Level) => {
+    setEmailOverrides((prev) => withSlot(prev, lang, level, undefined));
+    toast.success(t("templatesReset"));
+  };
+
+  const resetSmsTemplate = (lang: Lang, level: Level) => {
+    setSmsOverrides((prev) => withSlot(prev, lang, level, undefined));
+    toast.success(t("templatesReset"));
   };
 
   const updateReport = (field: keyof LandlordReportSettings, value: unknown) => {
@@ -832,13 +845,22 @@ export default function SettingsPage() {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const results = await Promise.all([
-        fetch(`${apiUrl}/api/v1/settings/payment-follow-up`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(settings),
-          credentials: "include",
-        }),
+      // The follow-up PUT carries the six scalars plus the two override
+      // documents. It is skipped while the stored settings are unknown, because
+      // an empty document would replace whatever is stored.
+      const [followUpRes, reportRes] = await Promise.all([
+        followUpLoaded
+          ? fetch(`${apiUrl}/api/v1/settings/payment-follow-up`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                ...settings,
+                templates: emailOverrides,
+                smsTemplates: smsOverrides,
+              }),
+              credentials: "include",
+            })
+          : null,
         fetch(`${apiUrl}/api/v1/settings/landlord-report`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -846,12 +868,17 @@ export default function SettingsPage() {
           credentials: "include",
         }),
       ]);
-      const allOk = results.every((r) => r.ok);
-      if (allOk) {
-        toast.success(t("settingsSaved"));
-      } else {
-        toast.error(t("settingsSaveError"));
+      const failed = [followUpRes, reportRes].find((res) => res !== null && !res.ok);
+      if (failed) {
+        const json = await failed.json().catch(() => null);
+        toast.error(typeof json?.error === "string" ? json.error : t("settingsSaveError"));
+        return;
       }
+      if (followUpRes) {
+        const json = await followUpRes.json().catch(() => null);
+        if (json?.data) applyFollowUp(json.data);
+      }
+      toast.success(t("settingsSaved"));
     } catch {
       toast.error(t("settingsSaveError"));
     } finally {
@@ -859,36 +886,21 @@ export default function SettingsPage() {
     }
   };
 
+  // Local only: it puts the editor back to the built-in behaviour, which for
+  // templates means holding no overrides at all. Nothing is stored until Save.
   const handleReset = () => {
-    setSettings({
-      enabled: true,
-      friendlyReminderDays: 0,
-      formalReminderDays: 3,
-      finalReminderDays: 6,
-      interestEnabled: false,
-      annualInterestRate: 3.75,
-      templates: deepCloneTemplates(DEFAULT_TEMPLATES),
-    });
-    setReportSettings({
-      enabled: true,
-      reportDays: [3, 7, 15, 28],
-      skipIfAllPaid: false,
-    });
+    setSettings(FOLLOW_UP_DEFAULTS);
+    setEmailOverrides({});
+    setSmsOverrides({});
+    setReportSettings({ ...REPORT_DEFAULTS, reportDays: [...REPORT_DEFAULTS.reportDays] });
     toast.success(t("settingsReset"));
   };
 
   const resetTemplateLang = (lang: Lang) => {
-    setSettings((prev) => ({
-      ...prev,
-      templates: {
-        ...prev.templates,
-        [lang]: deepCloneTemplates(DEFAULT_TEMPLATES)[lang],
-      },
-    }));
+    setEmailOverrides((prev) => withoutLang(prev, lang));
+    setSmsOverrides((prev) => withoutLang(prev, lang));
     toast.success(t("templatesReset"));
   };
-
-  const currentTemplates = settings.templates[templateLang];
 
   if (loading) {
     return (
@@ -1070,7 +1082,7 @@ export default function SettingsPage() {
                 {/* Language tabs */}
                 <Tabs value={templateLang} onValueChange={(v) => setTemplateLang(v as Lang)}>
                   <TabsList className="w-fit">
-                    {(["nl", "fr", "en", "de"] as const).map((lang) => (
+                    {LANGS.map((lang) => (
                       <TabsTrigger key={lang} value={lang} className="gap-1.5">
                         <Globe className="h-3.5 w-3.5" />
                         {LANG_LABELS[lang]}
@@ -1084,34 +1096,47 @@ export default function SettingsPage() {
                 </p>
 
                 <div className="space-y-6">
-                  {(["friendly", "formal", "final"] as const).map((level) => (
+                  {LEVELS.map((level) => (
                     <Card key={level} className="border">
                       <CardHeader className="pb-3">
-                        <div className="flex items-center justify-between">
-                          <CardTitle className="text-sm">
-                            {level === "friendly"
-                              ? t("friendlyReminder")
-                              : level === "formal"
-                                ? t("formalReminder")
-                                : t("finalNotice")}
-                          </CardTitle>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() =>
-                              setPreviewLevel(previewLevel === level ? null : level)
-                            }
-                          >
-                            <Eye className="mr-1 h-3 w-3" />
-                            {t("preview")}
-                          </Button>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <CardTitle className="text-sm">{levelLabel(level)}</CardTitle>
+                            <Badge variant="secondary" className="font-normal">
+                              {hasEmailOverride(templateLang, level)
+                                ? t("customTemplate")
+                                : t("usingDefaultTemplate")}
+                            </Badge>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            {hasEmailOverride(templateLang, level) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => resetEmailTemplate(templateLang, level)}
+                              >
+                                <RotateCcw className="mr-1 h-3 w-3" />
+                                {t("resetTemplate")}
+                              </Button>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                setPreviewLevel(previewLevel === level ? null : level)
+                              }
+                            >
+                              <Eye className="mr-1 h-3 w-3" />
+                              {t("preview")}
+                            </Button>
+                          </div>
                         </div>
                       </CardHeader>
                       <CardContent className="space-y-3">
                         <div>
                           <Label className="mb-1 block text-xs">{t("subject")}</Label>
                           <Input
-                            value={currentTemplates[level].subject}
+                            value={emailValue(templateLang, level, "subject")}
                             onChange={(e) =>
                               updateTemplate(templateLang, level, "subject", e.target.value)
                             }
@@ -1120,7 +1145,7 @@ export default function SettingsPage() {
                         <div>
                           <Label className="mb-1 block text-xs">{t("body")}</Label>
                           <Textarea
-                            value={currentTemplates[level].body}
+                            value={emailValue(templateLang, level, "body")}
                             onChange={(e) =>
                               updateTemplate(templateLang, level, "body", e.target.value)
                             }
@@ -1135,9 +1160,59 @@ export default function SettingsPage() {
               </CardContent>
             </Card>
 
+            {/* SMS and WhatsApp text, driven by the language picked above */}
+            <Card>
+              <CardHeader>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2">
+                    <MessageSquare className="h-5 w-5" />
+                    {t("smsTemplatesTitle")}
+                  </CardTitle>
+                  <Badge variant="outline" className="font-normal">
+                    <Globe className="mr-1 h-3 w-3" />
+                    {LANG_LABELS[templateLang]}
+                  </Badge>
+                </div>
+                <CardDescription>{t("smsTemplatesDescription")}</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {LEVELS.map((level) => (
+                  <div key={level} className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Label className="text-sm">{levelLabel(level)}</Label>
+                        <Badge variant="secondary" className="font-normal">
+                          {hasSmsOverride(templateLang, level)
+                            ? t("customTemplate")
+                            : t("usingDefaultTemplate")}
+                        </Badge>
+                      </div>
+                      {hasSmsOverride(templateLang, level) && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => resetSmsTemplate(templateLang, level)}
+                        >
+                          <RotateCcw className="mr-1 h-3 w-3" />
+                          {t("resetTemplate")}
+                        </Button>
+                      )}
+                    </div>
+                    <Textarea
+                      value={smsValue(templateLang, level)}
+                      onChange={(e) => updateSmsTemplate(templateLang, level, e.target.value)}
+                      rows={3}
+                    />
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+
             {/* Actions */}
             <div className="flex items-center gap-3">
-              <Button onClick={handleSave} disabled={saving}>
+              {/* Disabled until the stored settings are known, so a failed load
+                  cannot be followed by a save that wipes the templates. */}
+              <Button onClick={handleSave} disabled={saving || !followUpLoaded}>
                 <Save className="mr-2 h-4 w-4" />
                 {saving ? t("saving") : t("saveSettings")}
               </Button>
