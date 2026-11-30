@@ -205,9 +205,13 @@ vi.mock("@rentular/db", () => {
   };
 });
 
-const workerPath = ["..", "sepaCollectionWorker"].join("/");
-const { runSepaCollection, isCollectCandidate, setupSepaCollectionSchedule } =
-  await import(workerPath);
+// A literal dynamic import, not a static one: the module under test reads the
+// mocked modules above, whose factories close over the harness consts in this
+// file, so it must load after them. The literal specifier still gives tsc the
+// real signatures of all three exports.
+const { runSepaCollection, isCollectCandidate, setupSepaCollectionSchedule } = await import(
+  "../sepaCollectionWorker"
+);
 const { SEPA_AUTO_RETRY_DELAY_DAYS, SEPA_RESUME_MAX_AGE_DAYS } = await import(
   "../../services/sepaCollection"
 );
