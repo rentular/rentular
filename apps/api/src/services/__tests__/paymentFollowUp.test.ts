@@ -1,5 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { SOFT_ENFORCEMENT_GRACE_DAYS } from "@rentular/shared";
+import {
+  SOFT_ENFORCEMENT_GRACE_DAYS,
+  DEFAULT_EMAIL_TEMPLATES,
+  DEFAULT_SMS_TEMPLATES,
+  type SupportedLanguage,
+} from "@rentular/shared";
+
+// Hoisted so the mock factories can see them: vi.mock runs before the module
+// body, and sendReminder is imported statically below.
+const { queueEmail, queueSms } = vi.hoisted(() => ({
+  queueEmail: vi.fn(async () => "email-job-1"),
+  queueSms: vi.fn(async () => "sms-job-1"),
+}));
+vi.mock("../../jobs/emailQueueWorker", () => ({ queueEmail }));
+vi.mock("../../jobs/smsQueueWorker", () => ({ queueSms }));
+
 import {
   determineReminderLevel,
   shouldWaiveFee,
@@ -10,6 +25,13 @@ import {
   buildLatePaymentOverviewDocument,
   buildFinalReminderAttachment,
   generateLatePaymentPdf,
+  readTemplateDoc,
+  resolveEmailTemplate,
+  resolveSmsTemplate,
+  isLegacyCustomTemplate,
+  sendReminder,
+  FALLBACK_TENANT_LANGUAGE,
+  type EmailTemplateDoc,
   type FollowUpSettings,
   type OverduePayment,
   type ReminderLevel,
@@ -354,5 +376,310 @@ describe("buildLatePaymentOverviewDocument", () => {
     expect(document.language).toBe(language);
     expect(document.title).toBe(title);
     expect(document.subject).toBe(title);
+  });
+});
+
+// Per-language template resolution (NTF-05, D-12, D-13, D-31, D-32).
+
+/** A settings object whose nine legacy flat template columns are all empty. */
+function withoutFlatTemplates(overrides: Partial<FollowUpSettings> = {}): FollowUpSettings {
+  return withSettings({
+    friendlySubject: null,
+    friendlyBody: null,
+    formalSubject: null,
+    formalBody: null,
+    finalSubject: null,
+    finalBody: null,
+    smsFriendlyMessage: null,
+    smsFormalMessage: null,
+    smsFinalMessage: null,
+    ...overrides,
+  });
+}
+
+const FR_FORMAL_DOC: EmailTemplateDoc = {
+  fr: {
+    formal: {
+      subject: "Loyer impaye {{propertyName}}",
+      body: "Bonjour {{tenantName}}, {{amount}}",
+    },
+  },
+};
+const NO_FLAT_EMAIL = { subject: null, body: null };
+
+describe("FALLBACK_TENANT_LANGUAGE (D-31)", () => {
+  it("is Dutch, the first value of the tenants.language enum", () => {
+    expect(FALLBACK_TENANT_LANGUAGE).toBe("nl");
+  });
+});
+
+describe("readTemplateDoc (D-32, MariaDB JSON arrives as a string)", () => {
+  it("returns the object the driver already parsed", () => {
+    expect(readTemplateDoc<EmailTemplateDoc>(FR_FORMAL_DOC)).toEqual(FR_FORMAL_DOC);
+  });
+
+  it("parses the same document when the driver hands back LONGTEXT", () => {
+    expect(readTemplateDoc<EmailTemplateDoc>(JSON.stringify(FR_FORMAL_DOC))).toEqual(FR_FORMAL_DOC);
+  });
+
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+    ["an empty string", ""],
+    ["invalid JSON", "not json"],
+    ["a JSON array", "[]"],
+    ["a live array", [1, 2]],
+    ["a number", 42],
+    ["JSON null", "null"],
+  ])("returns an empty document for %s without throwing", (_label, raw) => {
+    expect(readTemplateDoc<EmailTemplateDoc>(raw)).toEqual({});
+  });
+});
+
+describe("isLegacyCustomTemplate (the English column defaults)", () => {
+  it.each([
+    ["Friendly reminder: rent payment due", "friendly", "subject"],
+    ["Payment overdue - action required", "formal", "subject"],
+    ["Third reminder: rent payment", "final", "subject"],
+  ] as const)("rejects the %s column default", (value, level, field) => {
+    expect(isLegacyCustomTemplate(value, level, field)).toBe(false);
+  });
+
+  it("rejects a built-in default in any of the four languages", () => {
+    for (const lang of ["en", "nl", "fr", "de"] as SupportedLanguage[]) {
+      expect(
+        isLegacyCustomTemplate(DEFAULT_EMAIL_TEMPLATES[lang].formal.subject, "formal", "subject"),
+      ).toBe(false);
+      expect(
+        isLegacyCustomTemplate(DEFAULT_EMAIL_TEMPLATES[lang].formal.body, "formal", "body"),
+      ).toBe(false);
+      expect(isLegacyCustomTemplate(DEFAULT_SMS_TEMPLATES[lang].formal, "formal", "sms")).toBe(false);
+    }
+  });
+
+  it("rejects blank, null and undefined", () => {
+    expect(isLegacyCustomTemplate("   ", "friendly", "body")).toBe(false);
+    expect(isLegacyCustomTemplate(null, "friendly", "body")).toBe(false);
+    expect(isLegacyCustomTemplate(undefined, "friendly", "body")).toBe(false);
+  });
+
+  it("accepts text the landlord actually wrote", () => {
+    expect(isLegacyCustomTemplate("Mijn eigen tekst", "friendly", "body")).toBe(true);
+    expect(isLegacyCustomTemplate("Herinnering huur", "friendly", "subject")).toBe(true);
+  });
+});
+
+describe("resolveEmailTemplate (D-12, D-13)", () => {
+  it("uses the stored override for that language and level", () => {
+    const resolved = resolveEmailTemplate(FR_FORMAL_DOC, NO_FLAT_EMAIL, "fr", "formal");
+    expect(resolved.subject).toBe("Loyer impaye {{propertyName}}");
+    expect(resolved.body).toBe("Bonjour {{tenantName}}, {{amount}}");
+  });
+
+  it("resolves a JSON string exactly like the equivalent object (R1-1)", () => {
+    const fromObject = resolveEmailTemplate(FR_FORMAL_DOC, NO_FLAT_EMAIL, "fr", "formal");
+    const fromString = resolveEmailTemplate(
+      JSON.stringify(FR_FORMAL_DOC),
+      NO_FLAT_EMAIL,
+      "fr",
+      "formal",
+    );
+    expect(fromString).toEqual(fromObject);
+  });
+
+  it("falls back to the built-in default for a level the document does not override", () => {
+    const resolved = resolveEmailTemplate(FR_FORMAL_DOC, NO_FLAT_EMAIL, "fr", "friendly");
+    expect(resolved.subject).toBe(DEFAULT_EMAIL_TEMPLATES.fr.friendly.subject);
+    expect(resolved.body).toBe(DEFAULT_EMAIL_TEMPLATES.fr.friendly.body);
+  });
+
+  it("falls back per field: a blank stored subject, a used stored body", () => {
+    const resolved = resolveEmailTemplate(
+      { nl: { formal: { subject: "   ", body: "Mijn eigen tekst" } } },
+      NO_FLAT_EMAIL,
+      "nl",
+      "formal",
+    );
+    expect(resolved.subject).toBe(DEFAULT_EMAIL_TEMPLATES.nl.formal.subject);
+    expect(resolved.body).toBe("Mijn eigen tekst");
+  });
+
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+    ["invalid JSON", "not json"],
+    ["a JSON array", "[]"],
+    ["a number", 42],
+  ])("resolves the default for %s without throwing", (_label, stored) => {
+    const resolved = resolveEmailTemplate(stored, NO_FLAT_EMAIL, "de", "final");
+    expect(resolved.subject).toBe(DEFAULT_EMAIL_TEMPLATES.de.final.subject);
+    expect(resolved.body).toBe(DEFAULT_EMAIL_TEMPLATES.de.final.body);
+  });
+
+  it("ignores the English friendly_subject column default for a French tenant", () => {
+    const resolved = resolveEmailTemplate(
+      null,
+      { subject: "Friendly reminder: rent payment due", body: null },
+      "fr",
+      "friendly",
+    );
+    expect(resolved.subject).toBe(DEFAULT_EMAIL_TEMPLATES.fr.friendly.subject);
+    expect(resolved.subject).not.toBe("Friendly reminder: rent payment due");
+  });
+
+  it("still honours a genuinely customised legacy flat column", () => {
+    const resolved = resolveEmailTemplate(
+      null,
+      { subject: null, body: "Mijn eigen tekst" },
+      "nl",
+      "friendly",
+    );
+    expect(resolved.body).toBe("Mijn eigen tekst");
+  });
+
+  it("lets a stored override win over the legacy flat column", () => {
+    const resolved = resolveEmailTemplate(
+      { nl: { friendly: { body: "Nieuwe tekst" } } },
+      { subject: null, body: "Mijn eigen tekst" },
+      "nl",
+      "friendly",
+    );
+    expect(resolved.body).toBe("Nieuwe tekst");
+  });
+
+  it("falls back to Dutch for a language code outside the four (D-31)", () => {
+    const resolved = resolveEmailTemplate(null, NO_FLAT_EMAIL, "it" as SupportedLanguage, "formal");
+    expect(resolved.subject).toBe(DEFAULT_EMAIL_TEMPLATES.nl.formal.subject);
+    expect(resolved.body).toBe(DEFAULT_EMAIL_TEMPLATES.nl.formal.body);
+  });
+});
+
+describe("resolveSmsTemplate (D-15)", () => {
+  const doc = { fr: { formal: "Bonjour {{tenantName}}" } };
+
+  it("uses the stored override for that language and level", () => {
+    expect(resolveSmsTemplate(doc, null, "fr", "formal")).toBe("Bonjour {{tenantName}}");
+  });
+
+  it("resolves a JSON string exactly like the equivalent object (R1-1)", () => {
+    expect(resolveSmsTemplate(JSON.stringify(doc), null, "fr", "formal")).toBe(
+      resolveSmsTemplate(doc, null, "fr", "formal"),
+    );
+  });
+
+  it("falls back to the built-in default for a level the document does not override", () => {
+    expect(resolveSmsTemplate(doc, null, "fr", "friendly")).toBe(DEFAULT_SMS_TEMPLATES.fr.friendly);
+  });
+
+  it("treats a blank override as no override", () => {
+    expect(resolveSmsTemplate({ nl: { final: "   " } }, null, "nl", "final")).toBe(
+      DEFAULT_SMS_TEMPLATES.nl.final,
+    );
+  });
+
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+    ["invalid JSON", "not json"],
+    ["a JSON array", "[]"],
+    ["a number", 42],
+  ])("resolves the default for %s without throwing", (_label, stored) => {
+    expect(resolveSmsTemplate(stored, null, "de", "formal")).toBe(DEFAULT_SMS_TEMPLATES.de.formal);
+  });
+
+  it("ignores a legacy flat value that is only a built-in default", () => {
+    expect(resolveSmsTemplate(null, DEFAULT_SMS_TEMPLATES.en.friendly, "fr", "friendly")).toBe(
+      DEFAULT_SMS_TEMPLATES.fr.friendly,
+    );
+  });
+
+  it("still honours a genuinely customised legacy flat value, and lets an override beat it", () => {
+    expect(resolveSmsTemplate(null, "Kort eigen bericht", "nl", "friendly")).toBe(
+      "Kort eigen bericht",
+    );
+    expect(
+      resolveSmsTemplate({ nl: { friendly: "Nieuw bericht" } }, "Kort eigen bericht", "nl", "friendly"),
+    ).toBe("Nieuw bericht");
+  });
+
+  it("falls back to Dutch for a language code outside the four (D-31)", () => {
+    expect(resolveSmsTemplate(null, null, "it" as SupportedLanguage, "final")).toBe(
+      DEFAULT_SMS_TEMPLATES.nl.final,
+    );
+  });
+});
+
+describe("sendReminder template resolution (NTF-05)", () => {
+  beforeEach(() => {
+    queueEmail.mockClear();
+    queueSms.mockClear();
+    delete process.env.PAYMENT_EMAIL_TEST_PHASE;
+  });
+
+  function sentEmail(): { subject: string; body: string; to: string } {
+    expect(queueEmail).toHaveBeenCalledTimes(1);
+    return (queueEmail.mock.calls[0] as unknown[])[0] as {
+      subject: string;
+      body: string;
+      to: string;
+    };
+  }
+
+  it("renders the Dutch template for a tenant with no recorded language (D-31)", async () => {
+    await sendReminder(
+      latePayment({ tenantLanguage: undefined as unknown as SupportedLanguage }),
+      "formal",
+      withoutFlatTemplates(),
+      "owner-1",
+    );
+    expect(sentEmail().subject).toBe(DEFAULT_EMAIL_TEMPLATES.nl.formal.subject);
+  });
+
+  it("sends the stored French override to a French tenant, with placeholders filled", async () => {
+    await sendReminder(
+      latePayment({ tenantLanguage: "fr" }),
+      "formal",
+      withoutFlatTemplates({ emailTemplates: FR_FORMAL_DOC }),
+      "owner-1",
+    );
+    const mail = sentEmail();
+    expect(mail.subject).toBe("Loyer impaye Apartment 2B");
+    expect(mail.body).toContain("Bonjour Jan Janssens");
+    expect(mail.body).not.toContain("{{amount}}");
+  });
+
+  it("resolves the stored override when the JSON column arrives as a string (R1-1)", async () => {
+    await sendReminder(
+      latePayment({ tenantLanguage: "fr" }),
+      "formal",
+      withoutFlatTemplates({ emailTemplates: JSON.stringify(FR_FORMAL_DOC) }),
+      "owner-1",
+    );
+    expect(sentEmail().subject).toBe("Loyer impaye Apartment 2B");
+  });
+
+  it("does not put the English column default in a French tenant's subject", async () => {
+    await sendReminder(
+      latePayment({ tenantLanguage: "fr" }),
+      "friendly",
+      withoutFlatTemplates({ friendlySubject: "Friendly reminder: rent payment due" }),
+      "owner-1",
+    );
+    expect(sentEmail().subject).toBe(DEFAULT_EMAIL_TEMPLATES.fr.friendly.subject);
+  });
+
+  it("sends the stored SMS override on the e-mail path's SMS leg", async () => {
+    await sendReminder(
+      latePayment({ tenantLanguage: "fr" }),
+      "formal",
+      withoutFlatTemplates({
+        smsEnabled: true,
+        smsTemplates: { fr: { formal: "SMS pour {{tenantName}}" } },
+      }),
+      "owner-1",
+    );
+    expect(queueSms).toHaveBeenCalledTimes(1);
+    const sms = (queueSms.mock.calls[0] as unknown[])[0] as { body: string };
+    expect(sms.body).toBe("SMS pour Jan Janssens");
   });
 });
