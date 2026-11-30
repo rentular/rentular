@@ -110,8 +110,14 @@ vi.mock("@rentular/db", () => ({
   leaseTenants: { leaseId: "lease_id", tenantId: "tenant_id" },
 }));
 
-const modulePath = ["..", "sepaMandateNotice"].join("/");
-const { sendMandateNotice, buildMandateNoticeEmail } = await import(modulePath);
+// A literal dynamic import, not a static one: the module under test reads the
+// mocked modules above, whose factories close over the harness consts defined
+// in this file, so it must be loaded after them. The literal specifier still
+// gives tsc the real signatures of both exports.
+const { sendMandateNotice, buildMandateNoticeEmail } = await import("../sepaMandateNotice");
+
+/** The harness db, cast at the one boundary: it implements only what is used. */
+const db = fakeDb as unknown as Parameters<typeof sendMandateNotice>[0];
 
 /** Every leaf condition of a (possibly nested) mocked and()/or() tree. */
 function leaves(node: unknown): Array<Record<string, unknown>> {
@@ -263,7 +269,7 @@ describe("sendMandateNotice: the stamp is written before the e-mail is queued", 
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads();
 
-    const sent = await sendMandateNotice(fakeDb, input());
+    const sent = await sendMandateNotice(db, input());
 
     expect(sent).toBe(true);
     expect(order[0]).toBe("update");
@@ -275,7 +281,7 @@ describe("sendMandateNotice: the stamp is written before the e-mail is queued", 
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads();
 
-    await sendMandateNotice(fakeDb, input());
+    await sendMandateNotice(db, input());
 
     const conds = leaves(updates[0]!.where);
     expect(conds).toEqual(
@@ -291,7 +297,7 @@ describe("sendMandateNotice: the stamp is written before the e-mail is queued", 
     updateResults = [[{ affectedRows: 0 }]];
     selectResults = standardReads();
 
-    const sent = await sendMandateNotice(fakeDb, input());
+    const sent = await sendMandateNotice(db, input());
 
     expect(sent).toBe(false);
     expect(queueEmail).not.toHaveBeenCalled();
@@ -302,7 +308,7 @@ describe("sendMandateNotice: the stamp is written before the e-mail is queued", 
       updateResults = [result];
       selectResults = standardReads();
       queueEmail.mockClear();
-      expect(await sendMandateNotice(fakeDb, input())).toBe(false);
+      expect(await sendMandateNotice(db, input())).toBe(false);
       expect(queueEmail).not.toHaveBeenCalled();
     }
   });
@@ -314,7 +320,7 @@ describe("sendMandateNotice: the stamp is written before the e-mail is queued", 
       throw new Error("redis down");
     });
 
-    const sent = await sendMandateNotice(fakeDb, input());
+    const sent = await sendMandateNotice(db, input());
 
     expect(sent).toBe(false);
     // One UPDATE only: the stamp. Nothing undoes it, so the notice does not
@@ -328,7 +334,7 @@ describe("sendMandateNotice: the stamp is written before the e-mail is queued", 
     selectResults = standardReads();
     getLandlordNotificationRecipients.mockImplementation(async () => ({ to: "" }));
 
-    const sent = await sendMandateNotice(fakeDb, input());
+    const sent = await sendMandateNotice(db, input());
 
     expect(sent).toBe(false);
     expect(queueEmail).not.toHaveBeenCalled();
@@ -340,7 +346,7 @@ describe("sendMandateNotice: the stamp is written before the e-mail is queued", 
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads();
 
-    await sendMandateNotice(fakeDb, input());
+    await sendMandateNotice(db, input());
 
     for (const u of updates) expect(u.set).not.toHaveProperty("status");
   });
@@ -351,7 +357,7 @@ describe("sendMandateNotice: what gets queued", () => {
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads();
 
-    await sendMandateNotice(fakeDb, input());
+    await sendMandateNotice(db, input());
 
     expect(queueEmail).toHaveBeenCalledTimes(1);
     const [options, opts, meta] = queueEmail.mock.calls[0] as unknown as [
@@ -377,7 +383,7 @@ describe("sendMandateNotice: what gets queued", () => {
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads();
 
-    await sendMandateNotice(fakeDb, input({ reason: "unconfirmed" }));
+    await sendMandateNotice(db, input({ reason: "unconfirmed" }));
 
     const meta = queueEmail.mock.calls[0]![2] as unknown as {
       metadata: Record<string, unknown>;
@@ -392,7 +398,7 @@ describe("sendMandateNotice: what gets queued", () => {
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads();
 
-    await sendMandateNotice(fakeDb, input());
+    await sendMandateNotice(db, input());
 
     const options = queueEmail.mock.calls[0]![0] as unknown as Record<string, unknown>;
     expect(options).not.toHaveProperty("attachments");
@@ -406,7 +412,7 @@ describe("sendMandateNotice: what gets queued", () => {
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads("nl");
 
-    await sendMandateNotice(fakeDb, input());
+    await sendMandateNotice(db, input());
 
     const options = queueEmail.mock.calls[0]![0] as unknown as { body: string; subject: string };
     expect(options.body).toContain("€ 1.045,00");
@@ -419,7 +425,7 @@ describe("sendMandateNotice: what gets queued", () => {
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads("fr");
 
-    await sendMandateNotice(fakeDb, input());
+    await sendMandateNotice(db, input());
 
     const options = queueEmail.mock.calls[0]![0] as unknown as { body: string };
     expect(options.body).toContain("encaissé par domiciliation");
@@ -428,14 +434,14 @@ describe("sendMandateNotice: what gets queued", () => {
   it("points an unconfirmed notice at the payments page and a mandate notice at the mandates page", async () => {
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads("en");
-    await sendMandateNotice(fakeDb, input());
+    await sendMandateNotice(db, input());
     let body = (queueEmail.mock.calls[0]![0] as unknown as { body: string }).body;
     expect(body).toContain("/mandates");
 
     queueEmail.mockClear();
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads("en");
-    await sendMandateNotice(fakeDb, input({ reason: "unconfirmed" }));
+    await sendMandateNotice(db, input({ reason: "unconfirmed" }));
     body = (queueEmail.mock.calls[0]![0] as unknown as { body: string }).body;
     expect(body).toContain("/payments");
   });
@@ -446,7 +452,7 @@ describe("sendMandateNotice: the since_last_change guard", () => {
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads();
 
-    const sent = await sendMandateNotice(fakeDb, input(), { guard: "since_last_change" });
+    const sent = await sendMandateNotice(db, input(), { guard: "since_last_change" });
 
     expect(sent).toBe(true);
     const conds = leaves(updates[0]!.where);
@@ -463,7 +469,7 @@ describe("sendMandateNotice: the since_last_change guard", () => {
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads();
 
-    await sendMandateNotice(fakeDb, input(), { guard: "since_last_change" });
+    await sendMandateNotice(db, input(), { guard: "since_last_change" });
 
     const set = updates[0]!.set;
     expect(set.landlordMandateNotifiedAt).toBeInstanceOf(Date);
@@ -476,8 +482,8 @@ describe("sendMandateNotice: the since_last_change guard", () => {
     updateResults = [[{ affectedRows: 1 }], [{ affectedRows: 0 }]];
     selectResults = [...standardReads(), ...standardReads()];
 
-    const first = await sendMandateNotice(fakeDb, input(), { guard: "since_last_change" });
-    const second = await sendMandateNotice(fakeDb, input(), { guard: "since_last_change" });
+    const first = await sendMandateNotice(db, input(), { guard: "since_last_change" });
+    const second = await sendMandateNotice(db, input(), { guard: "since_last_change" });
 
     expect(first).toBe(true);
     expect(second).toBe(false);
@@ -488,7 +494,7 @@ describe("sendMandateNotice: the since_last_change guard", () => {
     updateResults = [[{ affectedRows: 1 }]];
     selectResults = standardReads();
 
-    await sendMandateNotice(fakeDb, input());
+    await sendMandateNotice(db, input());
 
     const conds = leaves(updates[0]!.where);
     expect(conds).toEqual(
