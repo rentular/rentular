@@ -9,7 +9,9 @@ export type PaymentStatus = "pending" | "processing" | "paid" | "failed" | "canc
 // Per Pitfall 2 (out-of-order events): allow "forward" jumps (e.g., pending -> paid directly)
 const VALID_TRANSITIONS: Record<PaymentStatus, PaymentStatus[]> = {
   pending:    ["processing", "paid", "cancelled", "failed"],
-  processing: ["paid", "failed", "cancelled"],
+  // pending = the debit was cancelled at GoCardless and not resubmitted, or
+  // GoCardless refused the create; set only by sepaCollection.ts
+  processing: ["paid", "failed", "cancelled", "pending"],
   paid:       ["refunded", "failed"],  // failed = charged_back / late_failure_settled
   failed:     ["processing", "cancelled"],  // processing = retry
   cancelled:  ["paid"],  // extremely rare: mandate cascade cancelled but GC confirms
