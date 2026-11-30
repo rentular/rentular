@@ -1013,11 +1013,342 @@ describe("POST /apply D-20: debits already submitted to GoCardless", () => {
     expect(insertValues).toHaveLength(0);
   });
 
+  it("does every cancel and resubmit before the transaction opens", async () => {
+    const app = await buildApp();
+    queueSubmitted([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    const tx = indexOfOp("transaction");
+    expect(tx).toBeGreaterThan(-1);
+    for (const i of indexesOfOp("cancelPayment")) expect(i).toBeLessThan(tx);
+    for (const i of indexesOfOp("collectPaymentRow")) expect(i).toBeLessThan(tx);
+  });
+
+  it("counts the paid months beyond the lookback before it cancels anything", async () => {
+    const app = await buildApp();
+    queueSubmitted([submitted]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    expect(indexOfOp("loadBalanceData")).toBeGreaterThan(-1);
+    expect(indexOfOp("loadBalanceData")).toBeLessThan(indexOfOp("cancelPayment"));
+  });
+
   it("cancels nothing for a start date the server did not offer", async () => {
     const app = await buildApp();
     queueSubmitted([submitted]);
     const res = await post(app, "/indexation/apply/lease-1", { ...applyBody, effectiveDate: "2026-07-01" });
     expect(res.status).toBe(400);
+    expect(cancelArgs).toHaveLength(0);
+    expect(insertValues).toHaveLength(0);
+    expect(updateSets).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The raise loop, the one transaction and the schedule summary.
+//
+// The raise is a read followed by a write on a collectable row, so its WHERE
+// carries the status and the amount it read: the daily job can claim the row
+// in between, and rewriting the amount of a claimed row would let a later
+// resume derive a different idempotency key, which is a second debit.
+// ---------------------------------------------------------------------------
+
+describe("POST /apply: the raise loop, the transaction and the summary", () => {
+  const pending = (over: Record<string, unknown> = {}) => ({
+    id: "pay-1",
+    amount: "675.00",
+    rentAmount: "675.00",
+    notes: "auto-generated expected payment",
+    ...over,
+  });
+
+  /** Lease and property, then the processing rows, then the pending rows. */
+  function queueApply(
+    pendingRows: unknown[],
+    opts: { processing?: unknown[]; extraLimitRows?: unknown[][] } = {}
+  ): void {
+    selectQueue.push([leaseRow], [propertyRow], ...(opts.extraLimitRows ?? []));
+    rowsQueue.push(opts.processing ?? [], pendingRows);
+  }
+
+  const raiseUpdates = (): Stmt[] =>
+    updatesOn("payments").filter((s) => hasLeaf(s.where, "eq", "payments.status", "pending"));
+
+  it("raises the rows still at the old rent and counts the odd one as skipped", async () => {
+    const app = await buildApp();
+    queueApply([
+      pending({ id: "a" }),
+      pending({ id: "b" }),
+      pending({ id: "c", rentAmount: "650.00" }),
+    ]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    const schedule = await scheduleOf(res);
+    expect(schedule.raisedRows).toBe(2);
+    expect(schedule.skippedRows).toBe(1);
+    expect(raiseUpdates()).toHaveLength(2);
+  });
+
+  it("binds the raise to the status and the amount it read", async () => {
+    const app = await buildApp();
+    queueApply([pending()]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    const raise = raiseUpdates()[0];
+    expect(raise).toBeDefined();
+    expect(hasLeaf(raise!.where, "eq", "payments.id", "pay-1")).toBe(true);
+    expect(hasLeaf(raise!.where, "eq", "payments.status", "pending")).toBe(true);
+    expect(hasLeaf(raise!.where, "eq", "payments.amount", "675.00")).toBe(true);
+    expect(raise!.set).toMatchObject({ amount: "700", rentAmount: "700" });
+  });
+
+  it("counts a raise that affected no row as skipped, not as raised", async () => {
+    // The daily job claimed the second row, or its amount changed, between
+    // the read and the write.
+    paymentUpdateResults.push([{ affectedRows: 1 }], [{ affectedRows: 0 }]);
+    const app = await buildApp();
+    queueApply([pending({ id: "a" }), pending({ id: "b" })]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    const schedule = await scheduleOf(res);
+    expect(schedule.raisedRows).toBe(1);
+    expect(schedule.skippedRows).toBe(1);
+  });
+
+  it("neither raises nor counts a remainder row in the range", async () => {
+    const app = await buildApp();
+    queueApply([
+      pending({ id: "rent" }),
+      pending({ id: "rem", notes: "remaining amount after partial payment for 2026-11" }),
+    ]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    const schedule = await scheduleOf(res);
+    expect(schedule.raisedRows).toBe(1);
+    expect(schedule.skippedRows).toBe(0);
+    expect(raiseUpdates()).toHaveLength(1);
+  });
+
+  it("writes the record, the lease and the raises through the transaction handle", async () => {
+    const app = await buildApp();
+    queueApply([pending()]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    expect(indexOfOp("transaction")).toBeGreaterThan(-1);
+    expect(insertsOn("indexation_records")).toHaveLength(1);
+    expect(insertsOn("indexation_records")[0]!.via).toBe("tx");
+    expect(updatesOn("leases")).toHaveLength(1);
+    expect(updatesOn("leases")[0]!.via).toBe("tx");
+    for (const raise of raiseUpdates()) expect(raise.via).toBe("tx");
+  });
+
+  it("touches no paid row and inserts no payment row at all", async () => {
+    const app = await buildApp();
+    queueApply([pending()]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    // A paid row is never selected, so it is never written.
+    const sel = stmts.find(
+      (s) =>
+        s.op === "select" &&
+        s.table === "payments" &&
+        hasLeaf(s.where, "eq", "payments.status", "pending")
+    );
+    expect(sel).toBeDefined();
+    expect(insertsOn("payments")).toHaveLength(0);
+  });
+
+  it("answers 500 and queues no notification when a raise fails", async () => {
+    paymentUpdateResults.push(new Error("db down"));
+    const app = await buildApp();
+    queueApply([pending()]);
+    const res = await post(app, "/indexation/apply/lease-1", { ...applyBody, sendNotification: true });
+    expect(res.status).toBe(500);
+    expect(queueEmail).not.toHaveBeenCalled();
+  });
+
+  it("queues the tenant notification only after the transaction resolved", async () => {
+    const app = await buildApp();
+    selectQueue.push([leaseRow], [propertyRow], [ownerRow]);
+    rowsQueue.push([], [pending()]);
+    const res = await post(app, "/indexation/apply/lease-1", { ...applyBody, sendNotification: true });
+    expect(res.status).toBe(200);
+    const emailAt = indexOfOp("queueEmail");
+    expect(emailAt).toBeGreaterThan(-1);
+    const lastTxStatement = stmts.reduce((last, s, i) => (s.via === "tx" ? i : last), -1);
+    expect(lastTxStatement).toBeGreaterThan(-1);
+    expect(emailAt).toBeGreaterThan(lastTxStatement);
+  });
+
+  it("reports the five counts next to the existing fields", async () => {
+    const app = await buildApp();
+    queueApply([pending()]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as Record<string, unknown>;
+    expect(json).toMatchObject({
+      message: "Indexation applied",
+      leaseId: "lease-1",
+      newRent: 700,
+      previousRent: "675.00",
+      effectiveDate: "2026-11-01",
+      indexationDate: "2026-05-01",
+    });
+    expect(json.schedule).toEqual({
+      raisedRows: 1,
+      skippedRows: 0,
+      resubmitted: 0,
+      leftAtOldRent: 0,
+      unbilledMonths: 0,
+    });
+  });
+
+  it("is still refused when the lease was indexed less than a year ago", async () => {
+    computeIndexationCore.mockImplementation(async () => ({
+      ...core,
+      canApply: false,
+      applicableFrom: "2027-05-01",
+    }));
+    const app = await buildApp();
+    queueApply([pending()]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(400);
+    expect(insertValues).toHaveLength(0);
+    expect(updateSets).toHaveLength(0);
+    expect(cancelArgs).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// D-37: the months a back-dated indexation leaves unbillable.
+//
+// The remainder sweep looks back six months and stays that way (D-36), so a
+// commercial lease indexed from about a year back has months that get no
+// remainder row at all. The apply result says how many, rather than letting
+// the landlord never find out. unbilledArrearsMonths is the real function
+// here; only the ledger load is fixtured.
+// ---------------------------------------------------------------------------
+
+describe("POST /apply: the months beyond the remainder lookback (D-37)", () => {
+  const PAID_MONTHS = [
+    "2025-12",
+    "2026-01",
+    "2026-02",
+    "2026-03",
+    "2026-04",
+    "2026-05",
+    "2026-06",
+    "2026-07",
+    "2026-08",
+    "2026-09",
+    "2026-10",
+  ];
+
+  const commercialLease = {
+    ...leaseRow,
+    type: "commercial",
+    monthlyRent: "1000.00",
+    baseRent: "1000.00",
+    currentMonthlyRent: null,
+    paymentDay: 5,
+    startDate: "2025-01-01",
+  };
+
+  /** Everything the ledger loader would return for that lease. */
+  function ledger(): {
+    lease: Record<string, unknown>;
+    rows: Array<Record<string, unknown>>;
+    allocations: Array<Record<string, unknown>>;
+    records: Array<Record<string, unknown>>;
+    deductions: Array<Record<string, unknown>>;
+  } {
+    return {
+      lease: {
+        id: "lease-1",
+        monthlyRent: "1000.00",
+        monthlyCharges: "50.00",
+        paymentDay: 5,
+        startDate: "2025-01-01",
+        endDate: null,
+      },
+      rows: PAID_MONTHS.map((m) => ({
+        id: `p-${m}`,
+        status: "paid",
+        amount: "1050.00",
+        dueDate: `${m}-05`,
+        paidDate: `${m}-03`,
+        notes: "auto-generated expected payment",
+        isIgnored: false,
+      })),
+      allocations: [],
+      records: [],
+      deductions: [],
+    };
+  }
+
+  const backdated = {
+    ...core,
+    newRent: 1045,
+    unrestrictedNewRent: 1045,
+    newRentAtLatest: 1045,
+    effectiveDate: "2025-12-05",
+    effectiveDateOptions: ["2025-12-05", "2026-11-05"],
+  };
+  const backdatedBody = { ...applyBody, newRent: 1045, effectiveDate: "2025-12-05" };
+
+  it("counts the five months a commercial back-indexation leaves unbilled", async () => {
+    const logs: string[] = [];
+    const logSpy = vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => {
+      logs.push(a.map(String).join(" "));
+    });
+    computeIndexationCore.mockImplementation(async () => ({ ...backdated }));
+    loadBalanceData.mockImplementation(async () => ledger());
+    const app = await buildApp();
+    selectQueue.push([commercialLease], [propertyRow]);
+    const res = await post(app, "/indexation/apply/lease-1", backdatedBody);
+    expect(res.status).toBe(200);
+    const schedule = await scheduleOf(res);
+    expect(schedule.unbilledMonths).toBe(5);
+    expect(logs.some((l) => l.includes("lease-1") && l.includes("5"))).toBe(true);
+    logSpy.mockRestore();
+  });
+
+  it("counts nothing for a residential indexation three months back", async () => {
+    computeIndexationCore.mockImplementation(async () => ({
+      ...core,
+      newRent: 1045,
+      effectiveDate: "2026-09-05",
+      effectiveDateOptions: ["2026-09-05"],
+    }));
+    loadBalanceData.mockImplementation(async () => ledger());
+    const app = await buildApp();
+    selectQueue.push([commercialLease], [propertyRow]);
+    const res = await post(app, "/indexation/apply/lease-1", {
+      ...applyBody,
+      newRent: 1045,
+      effectiveDate: "2026-09-05",
+    });
+    expect(res.status).toBe(200);
+    const schedule = await scheduleOf(res);
+    expect(schedule.unbilledMonths).toBe(0);
+  });
+
+  it("answers 500 before any cancel or write when the ledger cannot be read", async () => {
+    loadBalanceData.mockRejectedValue(new Error("db down"));
+    const app = await buildApp();
+    selectQueue.push([leaseRow], [propertyRow]);
+    rowsQueue.push([
+      {
+        id: "pay-proc",
+        amount: "675.00",
+        rentAmount: "675.00",
+        notes: "auto-generated expected payment",
+        dueDate: "2026-11-01",
+        gocardlessPaymentId: "PM0001",
+      },
+    ]);
+    const res = await post(app, "/indexation/apply/lease-1", applyBody);
+    expect(res.status).toBe(500);
     expect(cancelArgs).toHaveLength(0);
     expect(insertValues).toHaveLength(0);
     expect(updateSets).toHaveLength(0);
