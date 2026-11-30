@@ -170,12 +170,11 @@ vi.mock("../../lib/gocardless", async () => {
   };
 });
 
-// Non-literal specifier so `tsc --noEmit` stays green before the module
-// exists; the same device as apiTokens.test.ts. Replaced by a static import
-// once the implementation lands, so type drift in the signatures is caught.
-const sepaCollectionSpec: string = "../sepaCollection";
-async function load(): Promise<any> {
-  return import(sepaCollectionSpec);
+// A static specifier, so `tsc --noEmit` checks every call below against the
+// real signatures. vi.resetModules() in beforeEach means each `load()` gets a
+// fresh module instance, which keeps the env-var reads honest.
+async function load(): Promise<typeof import("../sepaCollection")> {
+  return import("../sepaCollection");
 }
 
 // ---------------------------------------------------------------------------
