@@ -1398,7 +1398,6 @@ paymentsRouter.post("/:id/retry", async (c) => {
   }
 });
 
-
 // Cancel a pending GoCardless payment (PAY-06)
 paymentsRouter.post("/:id/cancel", async (c) => {
   const id = c.req.param("id");
