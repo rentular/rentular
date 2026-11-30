@@ -22,6 +22,31 @@ export function isDepositNote(notes: string | null | undefined): boolean {
 export const depositNoteLike = `${DEPOSIT_NOTE}%`;
 
 /**
+ * Does this row occupy its calendar month for the rent generators (D-34, D-35)?
+ *
+ * The rule is exclusion-based: a row occupies its month unless it is a known
+ * non-rent kind, and today the only such kind is the deposit. The deposit is
+ * dated at the lease start, so a lease starting on the 1st with rent due later
+ * in the month used to lose its first rent row entirely.
+ *
+ * Everything else keeps its month:
+ * - A remainder row stands for the unpaid part of that month's rent. The month
+ *   already received money, so a full rent row beside it would bill the paid
+ *   part a second time.
+ * - A webhook review row means GoCardless holds a payment on this mandate that
+ *   Rentular did not create. Generating rent next to it would let the daily job
+ *   debit the month twice; staying silent until a human has looked is safe.
+ * - A rent row with edited, appended or null notes still occupies its month.
+ *   An inclusion rule on RENT_NOTE would be wrong here: reconciliation appends
+ *   lines to a rent row's notes when a transfer is booked
+ *   (reconciliationAssign.ts), so such a rule would stop matching an already
+ *   paid month and generate a second rent row for it.
+ */
+export function occupiesRentMonth(notes: string | null | undefined): boolean {
+  return !isDepositNote(notes);
+}
+
+/**
  * Notes to store when a payment's notes are replaced. A deposit keeps its
  * DEPOSIT_NOTE prefix, so editing its notes never turns it into rent.
  */
@@ -120,11 +145,15 @@ export async function ensureExpectedPayments(
   );
 
   const existing = await db
-    .select({ dueDate: payments.dueDate })
+    .select({ dueDate: payments.dueDate, notes: payments.notes })
     .from(payments)
     .where(eq(payments.leaseId, lease.id));
+  // Which months are already taken. Deposits do not take their month; see
+  // occupiesRentMonth for why the rule excludes kinds instead of listing them.
   const existingMonths = new Set(
-    existing.map((p) => String(p.dueDate).slice(0, 7))
+    existing
+      .filter((p) => occupiesRentMonth(p.notes))
+      .map((p) => String(p.dueDate).slice(0, 7))
   );
 
   const charges = Number(lease.monthlyCharges ?? 0) || 0;
@@ -265,7 +294,13 @@ export async function ensureCurrentMonthPayment(lease: LeaseRow): Promise<number
   }
 
   // Already has a record for this month (paid elsewhere, or a pending we made)?
-  if (existing.some((p) => String(p.dueDate).slice(0, 7) === monthPrefix)) return 0;
+  // Same rule as the generator above: a deposit does not occupy the month.
+  if (
+    existing.some(
+      (p) => occupiesRentMonth(p.notes) && String(p.dueDate).slice(0, 7) === monthPrefix
+    )
+  )
+    return 0;
 
   const charges = Number(lease.monthlyCharges ?? 0) || 0;
   const method = lease.paymentMethod === "gocardless" ? "gocardless" : "bank_transfer";

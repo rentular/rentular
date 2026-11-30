@@ -612,3 +612,174 @@ describe("applicability after an anniversary-based last indexation", () => {
     expect(alertCycleDate("2019-05-01", "2027-05-01", new Date(2027, 5, 1))).toBe("2027-05-01");
   });
 });
+
+describe("computeEffectiveDateOptions: every option falls on the lease payment day", () => {
+  // 29 November 2026, deliberately late in the month: the day-based residential
+  // floor (see "open question 4" below) then differs from a month-based one.
+  const today = new Date(2026, 10, 29);
+
+  const dayOfMonth = (ymd: string): number => Number(ymd.slice(8, 10));
+
+  it("puts every option on the 1st for payment day 1", () => {
+    const r = computeEffectiveDateOptions({
+      indexationDate: "2026-06-01",
+      paymentDay: 1,
+      leaseType: "commercial",
+      today,
+      applicable: true,
+    });
+    expect(r.options.length).toBeGreaterThan(1);
+    for (const o of r.options) expect(dayOfMonth(o)).toBe(1);
+  });
+
+  it("puts every option on the 15th for payment day 15", () => {
+    const r = computeEffectiveDateOptions({
+      indexationDate: "2026-06-15",
+      paymentDay: 15,
+      leaseType: "commercial",
+      today,
+      applicable: true,
+    });
+    expect(r.options.length).toBeGreaterThan(1);
+    for (const o of r.options) expect(dayOfMonth(o)).toBe(15);
+    expect(r.effectiveDate).toBe("2026-12-15");
+  });
+
+  it("puts every option on the 28th for payment day 28", () => {
+    const r = computeEffectiveDateOptions({
+      indexationDate: "2026-06-28",
+      paymentDay: 28,
+      leaseType: "commercial",
+      today,
+      applicable: true,
+    });
+    expect(r.options.length).toBeGreaterThan(1);
+    for (const o of r.options) expect(dayOfMonth(o)).toBe(28);
+  });
+
+  it("caps payment day 31 to the last day of February", () => {
+    const r = computeEffectiveDateOptions({
+      indexationDate: "2026-01-31",
+      paymentDay: 31,
+      leaseType: "commercial",
+      today: new Date(2026, 2, 20), // 20 March 2026
+      applicable: true,
+    });
+    expect(r.options).toContain("2026-02-28");
+    const leap = computeEffectiveDateOptions({
+      indexationDate: "2028-01-31",
+      paymentDay: 31,
+      leaseType: "commercial",
+      today: new Date(2028, 2, 20), // 20 March 2028, a leap year
+      applicable: true,
+    });
+    expect(leap.options).toContain("2028-02-29");
+  });
+
+  it("offers the oldest residential option on the payment day, not the 1st", () => {
+    const r = computeEffectiveDateOptions({
+      indexationDate: "2026-06-01",
+      paymentDay: 15,
+      leaseType: "residential_long",
+      today,
+      applicable: true,
+    });
+    // Floor is the first 15th on or after 2026-08-29, so 2026-09-15.
+    expect(r.options).toEqual(["2026-12-15", "2026-11-15", "2026-10-15", "2026-09-15"]);
+  });
+
+  it("lets a commercial lease reach the first payment day on or after the anniversary", () => {
+    const r = computeEffectiveDateOptions({
+      indexationDate: "2026-06-01",
+      paymentDay: 15,
+      leaseType: "commercial",
+      today,
+      applicable: true,
+    });
+    expect(r.options[r.options.length - 1]).toBe("2026-06-15");
+    expect(r.options).toHaveLength(7);
+  });
+
+  it("residential cap is day-based, see open question 4", () => {
+    // The floor is three calendar months before TODAY (29 Nov 2026 gives 29 Aug
+    // 2026), so the oldest offered start is the first payment day on or after
+    // that, 2026-09-01. A month-based reading of the Brussels text ("the three
+    // months preceding the month of the request") would offer 2026-08-01 as
+    // well. If the owner picks that reading, this test and the floor in
+    // computeEffectiveDateOptions are the only two places to change.
+    const r = computeEffectiveDateOptions({
+      indexationDate: "2026-01-01",
+      paymentDay: 1,
+      leaseType: "residential_long",
+      today,
+      applicable: true,
+    });
+    expect(r.options[r.options.length - 1]).toBe("2026-09-01");
+    expect(r.options).not.toContain("2026-08-01");
+  });
+
+  it("still offers a single option when the indexation is not applicable", () => {
+    const r = computeEffectiveDateOptions({
+      indexationDate: "2026-06-15",
+      paymentDay: 15,
+      leaseType: "residential_long",
+      today,
+      applicable: false,
+    });
+    expect(r.options).toEqual([r.effectiveDate]);
+    expect(r.effectiveDate).toBe("2026-12-15");
+  });
+});
+
+describe("computeIndexationCore: the lease payment day drives the offered dates", () => {
+  beforeEach(() => {
+    mockIndices({ "2026-05": 139.33 });
+  });
+  afterEach(() => {
+    vi.mocked(getHealthIndexValue).mockReset();
+    vi.mocked(getLatestHealthIndex).mockReset();
+  });
+
+  const today = new Date(2026, 10, 29); // 29 November 2026
+  const juneLease = { ...realLease, startDate: "2019-06-01" };
+
+  it("offers dates on the lease payment day, and the oldest one is not the 1st", async () => {
+    const r = await computeIndexationCore({ ...juneLease, paymentDay: 15, today });
+    expect(r.indexationDate).toBe("2026-06-01");
+    expect(r.effectiveDate).toBe("2026-12-15");
+    expect(r.effectiveDateOptions).toEqual([
+      "2026-12-15",
+      "2026-11-15",
+      "2026-10-15",
+      "2026-09-15",
+    ]);
+  });
+
+  it("reaches the anniversary payment day for a commercial lease", async () => {
+    const r = await computeIndexationCore({
+      ...juneLease,
+      leaseType: "commercial",
+      paymentDay: 15,
+      today,
+    });
+    expect(r.effectiveDateOptions[r.effectiveDateOptions.length - 1]).toBe("2026-06-15");
+  });
+
+  it("behaves exactly as before when no payment day is given", async () => {
+    const withoutDay = await computeIndexationCore({ ...juneLease, today });
+    const withDayOne = await computeIndexationCore({ ...juneLease, paymentDay: 1, today });
+    expect(withoutDay.effectiveDate).toBe("2026-12-01");
+    expect(withoutDay.effectiveDateOptions).toEqual(withDayOne.effectiveDateOptions);
+    expect(withoutDay.effectiveDateOptions).toEqual([
+      "2026-12-01",
+      "2026-11-01",
+      "2026-10-01",
+      "2026-09-01",
+    ]);
+  });
+
+  it("treats a null payment day as the 1st", async () => {
+    const r = await computeIndexationCore({ ...juneLease, paymentDay: null, today });
+    expect(r.effectiveDate).toBe("2026-12-01");
+  });
+});

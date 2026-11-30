@@ -507,6 +507,7 @@ export async function runIndexationAlerts(now: Date = new Date()): Promise<Index
         epcLabel: row.epcLabel ?? null,
         leaseType: lease.type,
         lastIndexationDate: lease.lastIndexationDate,
+        paymentDay: lease.paymentDay,
         brusselsEpcFactor: lease.brusselsEpcFactor != null ? Number(lease.brusselsEpcFactor) : null,
         leaseRegistered: lease.leaseRegistered,
         currentRent: Number(lease.monthlyRent),
