@@ -1,30 +1,30 @@
 {
   "auth": {
-    "loginSubtitle": "Connectez-vous pour gerer vos biens",
+    "loginSubtitle": "Connectez-vous pour gérer vos biens",
     "continueWithGoogle": "Continuer avec Google",
     "continueWithFacebook": "Continuer avec Facebook",
     "continueWithTwitter": "Continuer avec X",
-    "termsNotice": "En continuant, vous acceptez nos Conditions d'utilisation et notre Politique de confidentialite.",
+    "termsNotice": "En continuant, vous acceptez nos Conditions d'utilisation et notre Politique de confidentialité.",
     "emailPlaceholder": "Adresse e-mail",
     "passwordPlaceholder": "Mot de passe",
     "confirmPasswordPlaceholder": "Confirmez le mot de passe",
     "passwordsDoNotMatch": "Les mots de passe ne correspondent pas",
-    "passwordRequirement": "Minimum 10 caracteres",
-    "passwordTooShort": "Le mot de passe doit contenir au moins 10 caracteres.",
+    "passwordRequirement": "Minimum 10 caractères",
+    "passwordTooShort": "Le mot de passe doit contenir au moins 10 caractères.",
     "signIn": "Se connecter",
-    "createAccount": "Creer un compte",
-    "sendResetLink": "Envoyer le lien de reinitialisation",
+    "createAccount": "Créer un compte",
+    "sendResetLink": "Envoyer le lien de réinitialisation",
     "noAccount": "Pas encore de compte ?",
-    "forgotPassword": "Mot de passe oublie ?",
-    "backToLogin": "Retour a la connexion",
+    "forgotPassword": "Mot de passe oublié ?",
+    "backToLogin": "Retour à la connexion",
     "orContinueWith": "ou continuer avec",
     "invalidCredentials": "E-mail ou mot de passe invalide.",
-    "registrationFailed": "L'inscription a echoue. Veuillez reessayer.",
-    "resetEmailSent": "Si un compte existe avec cet e-mail, un lien de reinitialisation a ete envoye.",
-    "setNewPassword": "Definir un nouveau mot de passe",
-    "resetPasswordSuccess": "Votre mot de passe a ete mis a jour. Vous pouvez maintenant vous connecter.",
-    "resetTokenMissing": "Ce lien de reinitialisation est invalide ou incomplet.",
-    "appLoginHint": "Dans lapplication, connectez-vous avec votre e-mail et votre mot de passe. Le bouton Google ne fonctionne que dans un navigateur web, sur le meme compte."
+    "registrationFailed": "L'inscription a échoué. Veuillez réessayer.",
+    "resetEmailSent": "Si un compte existe avec cet e-mail, un lien de réinitialisation a été envoyé.",
+    "setNewPassword": "Définir un nouveau mot de passe",
+    "resetPasswordSuccess": "Votre mot de passe a été mis à jour. Vous pouvez maintenant vous connecter.",
+    "resetTokenMissing": "Ce lien de réinitialisation est invalide ou incomplet.",
+    "appLoginHint": "Dans l'application, connectez-vous avec votre e-mail et votre mot de passe. Le bouton Google ne fonctionne que dans un navigateur web, sur le même compte."
   },
   "nav": {
     "overview": "Apercu",
@@ -163,7 +163,17 @@
     "filterPaidMonth": "Paye ce mois",
     "filterToReceive": "Encore a recevoir ce mois",
     "clearFilter": "Effacer le filtre",
-    "filterAll": "Tout"
+    "filterAll": "Tout",
+    "collectSepa": "Encaisser par SEPA",
+    "collectSepaConfirmTitle": "Encaisser ce loyer par domiciliation ?",
+    "collectSepaConfirmBody": "{tenant} sera débité de {amount}. Date de prélèvement prévue : {date}.",
+    "collectSepaChargeDateSoonest": "dès que GoCardless le permet",
+    "collectSepaConfirm": "Encaisser",
+    "collectSepaSuccess": "Domiciliation envoyée. Date de prélèvement : {date}.",
+    "collectSepaError": "La domiciliation n'a pas pu être envoyée.",
+    "collectSepaNoMandate": "Ce contrat n'a pas de mandat SEPA actif.",
+    "collectSepaAlreadyInProgress": "Une domiciliation est déjà en cours pour ce loyer.",
+    "collectSepaUncertain": "GoCardless n'a pas confirmé à temps. Le paiement reste en cours et sera vérifié automatiquement. Ne le soumettez pas à nouveau."
   },
   "tenants": {
     "title": "Locataires",
@@ -310,7 +320,9 @@
     "walloniaPebLabel2022": "Label PEB de novembre 2022 à octobre 2023",
     "walloniaPebLabel2022Description": "Règle wallonne : le label de cette période fixe la base d'indexation jusqu'à la fin du bail. À remplir uniquement si le label a changé depuis.",
     "walloniaPebSameAsProperty": "Identique au label actuel du bien",
-    "walloniaPebNone": "Pas de certificat PEB"
+    "walloniaPebNone": "Pas de certificat PEB",
+    "sepaLeadDays": "Délai SEPA (jours)",
+    "sepaLeadDaysHelp": "La domiciliation est envoyée ce nombre de jours avant l'échéance du loyer. GoCardless peut reporter le prélèvement à la première date possible. Avec moins de 3 jours, le locataire risque d'être débité après l'échéance."
   },
   "indexation": {
     "title": "Indexation des loyers",
@@ -378,7 +390,15 @@
     "newRentFromLabel": "Nouveau loyer à partir du",
     "backdatedNote": "Le loyer déjà payé pour les mois passés n'est pas encore ajusté automatiquement.",
     "healthIndexOverdue": "L'indice santé de {month} n'est pas encore dans Rentular (dernier : {latest}). Les indexations qui en ont besoin attendent sa publication par Statbel.",
-    "healthIndexMissing": "Aucune valeur de l'indice santé n'est encore disponible. Les indexations attendent leur récupération auprès de Statbel."
+    "healthIndexMissing": "Aucune valeur de l'indice santé n'est encore disponible. Les indexations attendent leur récupération auprès de Statbel.",
+    "paidMonthsNote": "Les mois de cette période déjà payés gardent leur montant. La différence pour chacun de ces mois est ajoutée comme paiement ouvert distinct.",
+    "applyResultTitle": "Indexation appliquée",
+    "applyResultRaised": "{count} paiements ouverts utilisent désormais le nouveau loyer.",
+    "applyResultSkipped": "{count} paiements ont gardé l'ancien loyer car leur montant de loyer ne correspondait pas. Vérifiez-les dans la liste des paiements.",
+    "applyResultResubmitted": "{count} domiciliations ont été annulées et renvoyées avec le nouveau loyer.",
+    "applyResultLeftAtOldRent": "{count} domiciliations étaient déjà à la banque et passent encore à l'ancien loyer. La différence est ajoutée pour ce mois comme paiement ouvert distinct.",
+    "applyResultNotBilled": "{count} mois de cette période datent de plus de six mois et ont déjà été payés à l'ancien loyer. La différence pour ces mois ne sera pas facturée automatiquement.",
+    "applyResultClose": "Fermer"
   },
   "communications": {
     "title": "Communications",
@@ -507,8 +527,8 @@
     "smsFriendlyTemplate": "Modele SMS rappel amical",
     "smsFormalTemplate": "Modele SMS rappel formel",
     "smsFinalTemplate": "Modele SMS troisieme rappel",
-    "smsTemplatesTitle": "Modeles SMS",
-    "smsTemplatesDescription": "Personnalisez les messages SMS envoyes a chaque niveau de rappel. Utilisez les espaces reserves : {{tenantName}}, {{amount}}, {{dueDate}}, {{propertyName}}.",
+    "smsTemplatesTitle": "Texte pour SMS et WhatsApp",
+    "smsTemplatesDescription": "Texte court par langue et par niveau de rappel. Laissez un champ vide pour utiliser le texte standard.",
     "settingsSaved": "Parametres enregistres avec succes",
     "settingsSaveError": "Echec de l enregistrement des parametres",
     "settingsReset": "Parametres reinitialises par defaut",
@@ -623,7 +643,11 @@
       "notLandlord": "Seul le propriétaire d'un bien peut connecter un compte GoCardless.",
       "instanceConfigured": "Cette installation encaisse avec son propre compte GoCardless (GOCARDLESS_ACCESS_TOKEN sur le serveur).",
       "revokedAtGoCardless": "GoCardless n'accepte plus l'accès de Rentular à votre compte. Reconnectez-le pour continuer à encaisser le loyer."
-    }
+    },
+    "resetTemplate": "Rétablir le texte standard",
+    "usingDefaultTemplate": "Texte standard",
+    "customTemplate": "Texte personnalisé",
+    "followUpLoadError": "Impossible de charger vos paramètres de rappel."
   },
   "landing": {
     "navFeatures": "Fonctionnalites",

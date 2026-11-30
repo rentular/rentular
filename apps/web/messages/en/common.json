@@ -163,7 +163,17 @@
     "filterPaidMonth": "Paid this month",
     "filterToReceive": "Still to receive this month",
     "clearFilter": "Clear filter",
-    "filterAll": "All"
+    "filterAll": "All",
+    "collectSepa": "Collect via SEPA",
+    "collectSepaConfirmTitle": "Collect this rent by direct debit?",
+    "collectSepaConfirmBody": "{tenant} will be debited {amount}. Expected charge date: {date}.",
+    "collectSepaChargeDateSoonest": "as soon as GoCardless allows",
+    "collectSepaConfirm": "Collect",
+    "collectSepaSuccess": "Direct debit submitted. Charge date: {date}.",
+    "collectSepaError": "The direct debit could not be submitted.",
+    "collectSepaNoMandate": "This contract has no active SEPA mandate.",
+    "collectSepaAlreadyInProgress": "A direct debit for this rent is already in progress.",
+    "collectSepaUncertain": "GoCardless did not confirm in time. The payment stays in progress and is checked again automatically. Do not submit it again."
   },
   "tenants": {
     "title": "Tenants",
@@ -310,7 +320,9 @@
     "walloniaPebLabel2022": "PEB label from November 2022 to October 2023",
     "walloniaPebLabel2022Description": "Walloon rule: the label in force then fixes the indexation base for the rest of the lease. Only fill this in if the label has changed since.",
     "walloniaPebSameAsProperty": "Same as the property's current label",
-    "walloniaPebNone": "No PEB certificate"
+    "walloniaPebNone": "No PEB certificate",
+    "sepaLeadDays": "SEPA lead time (days)",
+    "sepaLeadDaysHelp": "The direct debit is submitted this many days before the rent due date. GoCardless can move the charge to its earliest possible date, so with fewer than 3 days the tenant may be debited after the due date."
   },
   "indexation": {
     "title": "Rent Indexation",
@@ -378,7 +390,15 @@
     "newRentFromLabel": "New rent from",
     "backdatedNote": "Rent already paid for past months is not adjusted automatically yet.",
     "healthIndexOverdue": "The health index for {month} is not in Rentular yet (latest: {latest}). Indexations that need it wait until Statbel publishes it.",
-    "healthIndexMissing": "No health index values are available yet. Indexations wait until they are fetched from Statbel."
+    "healthIndexMissing": "No health index values are available yet. Indexations wait until they are fetched from Statbel.",
+    "paidMonthsNote": "Months in this range that are already paid keep their amount. The difference for each of those months is added as a separate open payment.",
+    "applyResultTitle": "Indexation applied",
+    "applyResultRaised": "{count} open payments now use the new rent.",
+    "applyResultSkipped": "{count} payments kept the old rent because their rent amount did not match. Check them in the payments list.",
+    "applyResultResubmitted": "{count} direct debits were cancelled and submitted again at the new rent.",
+    "applyResultLeftAtOldRent": "{count} direct debits were already with the bank and go through at the old rent. The difference is added as a separate open payment for that month.",
+    "applyResultNotBilled": "{count} months in this range are more than six months old and were already paid at the old rent. The difference for those months will not be billed automatically.",
+    "applyResultClose": "Close"
   },
   "communications": {
     "title": "Communications",
@@ -507,8 +527,8 @@
     "smsFriendlyTemplate": "SMS friendly reminder template",
     "smsFormalTemplate": "SMS formal reminder template",
     "smsFinalTemplate": "SMS third reminder template",
-    "smsTemplatesTitle": "SMS Templates",
-    "smsTemplatesDescription": "Customize the SMS messages sent at each reminder level. Use placeholders: {{tenantName}}, {{amount}}, {{dueDate}}, {{propertyName}}.",
+    "smsTemplatesTitle": "SMS and WhatsApp text",
+    "smsTemplatesDescription": "Short text per language and reminder level. Leave a field empty to use the standard text.",
     "settingsSaved": "Settings saved successfully",
     "settingsSaveError": "Failed to save settings",
     "settingsReset": "Settings reset to defaults",
@@ -623,7 +643,11 @@
       "notLandlord": "Only the owner of a property can connect a GoCardless account.",
       "instanceConfigured": "This installation collects with its own GoCardless account (GOCARDLESS_ACCESS_TOKEN on the server).",
       "revokedAtGoCardless": "GoCardless no longer accepts Rentular's access to your account. Connect again to keep collecting rent."
-    }
+    },
+    "resetTemplate": "Reset to default",
+    "usingDefaultTemplate": "Standard text",
+    "customTemplate": "Your own text",
+    "followUpLoadError": "Could not load your reminder settings."
   },
   "landing": {
     "navFeatures": "Features",
