@@ -41,6 +41,7 @@ import { setupWebhookCleanupSchedule } from "./services/webhookCleanup";
 import { setupBankStatementRetentionSchedule } from "./jobs/bankStatementRetentionWorker";
 import { setupHealthIndexSchedule } from "./jobs/healthIndexWorker";
 import { setupIndexationAlertSchedule } from "./jobs/indexationAlertWorker";
+import { setupSepaCollectionSchedule } from "./jobs/sepaCollectionWorker";
 import { emailQueue } from "./jobs/emailQueueWorker";
 import { smsQueue } from "./jobs/smsQueueWorker";
 import { importDiscoveryQueue } from "./jobs/importDiscoveryWorker";
@@ -226,6 +227,11 @@ setupHealthIndexSchedule().catch((err) =>
 );
 setupIndexationAlertSchedule().catch((err) =>
   console.error("Failed to setup indexation alert schedule:", err)
+);
+// Scheduling the daily SEPA run does not enable it: no debit is submitted
+// unless SEPA_AUTO_COLLECT is set.
+setupSepaCollectionSchedule().catch((err) =>
+  console.error("[SepaCollection] schedule setup failed:", err)
 );
 
 // Email queue is auto-started by importing the worker module
