@@ -39,6 +39,19 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 
+/**
+ * What the apply did, as the API reports it. The months beyond the remainder
+ * sweep's six-month lookback are never billed automatically, so that count is
+ * shown as a warning rather than a line of routine bookkeeping (D-37).
+ */
+interface ApplySchedule {
+  raisedRows: number;
+  skippedRows: number;
+  resubmitted: number;
+  leftAtOldRent: number;
+  unbilledMonths: number;
+}
+
 interface Property {
   id: string;
   name: string;
@@ -165,6 +178,7 @@ export default function IndexationPage() {
   const [emailBusy, setEmailBusy] = useState(false);
   const [sendNotification, setSendNotification] = useState(true);
   const [applying, setApplying] = useState(false);
+  const [applyResult, setApplyResult] = useState<ApplySchedule | null>(null);
   const [raiseByLease, setRaiseByLease] = useState<
     Record<string, { canApply: boolean; raiseAmount: number }>
   >({});
@@ -382,6 +396,18 @@ export default function IndexationPage() {
       if (res.ok) {
         toast.success(tc("toast.updated"));
         setPreviewLease(null);
+        // An API that does not report the schedule yet opens nothing, so a
+        // half-finished deploy just leaves the page as it was.
+        const schedule = json?.schedule;
+        if (schedule && typeof schedule === "object") {
+          setApplyResult({
+            raisedRows: Number(schedule.raisedRows) || 0,
+            skippedRows: Number(schedule.skippedRows) || 0,
+            resubmitted: Number(schedule.resubmitted) || 0,
+            leftAtOldRent: Number(schedule.leftAtOldRent) || 0,
+            unbilledMonths: Number(schedule.unbilledMonths) || 0,
+          });
+        }
         fetchData();
       } else {
         toast.error(json?.error || tc("toast.saveFailed"));
@@ -912,6 +938,9 @@ export default function IndexationPage() {
                       {effectiveDate && effectiveDate < calc.effectiveDate && (
                         <p className="text-xs text-muted-foreground">{t("backdatedNote")}</p>
                       )}
+                      {effectiveDate && effectiveDate < calc.effectiveDate && (
+                        <p className="text-xs text-muted-foreground">{t("paidMonthsNote")}</p>
+                      )}
                       <label className="block pt-2 text-sm font-medium">{t("customRentLabel")}</label>
                       <div className="flex items-center gap-2">
                         <span className="text-sm text-muted-foreground">&euro;</span>
@@ -1002,6 +1031,40 @@ export default function IndexationPage() {
             </DialogFooter>
           </DialogContent>
         )}
+      </Dialog>
+
+      {/* What the apply actually did to the open rent rows and the debits. */}
+      <Dialog open={!!applyResult} onOpenChange={(open) => !open && setApplyResult(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("applyResultTitle")}</DialogTitle>
+          </DialogHeader>
+          {applyResult && (
+            <div className="space-y-2 text-sm">
+              {applyResult.raisedRows > 0 && (
+                <p>{t("applyResultRaised", { count: applyResult.raisedRows })}</p>
+              )}
+              {applyResult.resubmitted > 0 && (
+                <p>{t("applyResultResubmitted", { count: applyResult.resubmitted })}</p>
+              )}
+              {applyResult.leftAtOldRent > 0 && (
+                <p>{t("applyResultLeftAtOldRent", { count: applyResult.leftAtOldRent })}</p>
+              )}
+              {applyResult.unbilledMonths > 0 && (
+                <p className="flex items-start gap-2 rounded-md border border-yellow-200 bg-yellow-50 px-3 py-2 text-xs text-yellow-800 dark:border-yellow-900 dark:bg-yellow-950 dark:text-yellow-200">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                  {t("applyResultNotBilled", { count: applyResult.unbilledMonths })}
+                </p>
+              )}
+              {applyResult.skippedRows > 0 && (
+                <p>{t("applyResultSkipped", { count: applyResult.skippedRows })}</p>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button onClick={() => setApplyResult(null)}>{t("applyResultClose")}</Button>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
     </div>
   );
