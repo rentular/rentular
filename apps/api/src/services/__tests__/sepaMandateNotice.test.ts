@@ -221,7 +221,7 @@ describe("buildMandateNoticeEmail", () => {
 
   it("leaves no placeholder unfilled in any language", () => {
     for (const locale of ["en", "nl", "fr", "de"]) {
-      for (const reason of ["missing", "dead", "unconfirmed"] as const) {
+      for (const reason of ["missing", "dead", "unconfirmed", "cancel_unclear"] as const) {
         const { subject, body } = buildMandateNoticeEmail(locale, { ...vars, reason });
         expect(subject).not.toContain("{");
         expect(body).not.toContain("{");
@@ -257,6 +257,78 @@ describe("buildMandateNoticeEmail", () => {
     expect(buildMandateNoticeEmail("de", { ...vars, reason: "unconfirmed" }).subject).toBe(
       "Lastschrift nicht bestätigt, bitte prüfen: Kerkstraat 12",
     );
+  });
+
+  // -------------------------------------------------------------------------
+  // cancel_unclear (plan 21, D-41): the one reason whose row is NOT chased
+  // -------------------------------------------------------------------------
+
+  const unclear = (locale: string) =>
+    buildMandateNoticeEmail(locale, { ...vars, reason: "cancel_unclear", url: "https://www.rentular.com/payments" });
+
+  it("returns the cancel_unclear copy in four languages", () => {
+    expect(unclear("en").subject).toBe("Direct debit cancelled, please check: Kerkstraat 12");
+    expect(unclear("en").body).toContain("was cancelled at GoCardless, and Rentular could not tell why");
+    expect(unclear("en").body).toContain("It will not be collected and no reminders are sent for it");
+    expect(unclear("en").body).toContain("If this rent is still owed, record it again in the payments list");
+
+    expect(unclear("nl").subject).toBe("Domiciliëring geannuleerd, graag nakijken: Kerkstraat 12");
+    expect(unclear("nl").body).toContain("is bij GoCardless geannuleerd, en Rentular kon niet vaststellen waarom");
+    expect(unclear("nl").body).toContain("Ze wordt niet geïnd en er worden geen herinneringen voor verstuurd");
+
+    expect(unclear("fr").subject).toBe("Domiciliation annulée, à vérifier : Kerkstraat 12");
+    expect(unclear("fr").body).toContain("a été annulée chez GoCardless, et Rentular n'a pas pu en déterminer la raison");
+    expect(unclear("fr").body).toContain("Il ne sera pas encaissé et aucun rappel n'est envoyé");
+
+    expect(unclear("de").subject).toBe("Lastschrift storniert, bitte prüfen: Kerkstraat 12");
+    expect(unclear("de").body).toContain("wurde bei GoCardless storniert, und Rentular konnte den Grund nicht feststellen");
+    expect(unclear("de").body).toContain("Sie wird nicht eingezogen und es werden keine Erinnerungen dafür versendet");
+  });
+
+  it("fills every placeholder of the cancel_unclear copy in every language", () => {
+    for (const locale of ["en", "nl", "fr", "de"]) {
+      const { subject, body } = unclear(locale);
+      for (const value of ["€ 1.045,00", "01/12/2026", "An Peeters", "Kerkstraat 12", "https://www.rentular.com/payments"]) {
+        expect(body, `${locale}: ${value}`).toContain(value);
+      }
+      expect(subject).toContain("Kerkstraat 12");
+      expect(body).toContain("Rentular");
+    }
+  });
+
+  it("never promises that the rent stays open, in any language", () => {
+    // The row this notice is about is left cancelled on purpose (D-41), so the
+    // mandate copy's closing sentence would be a lie: nothing collects it and
+    // no reminder is ever sent for it. Plan 16 flagged exactly this.
+    const staysOpen: Record<string, string> = {
+      en: "stays open and the usual payment reminders apply",
+      nl: "blijft deze huur openstaan en gelden de gewone betalingsherinneringen",
+      fr: "reste ouvert et les rappels de paiement habituels s'appliquent",
+      de: "bleibt diese Miete offen und es gelten die üblichen Zahlungserinnerungen",
+    };
+    for (const [locale, sentence] of Object.entries(staysOpen)) {
+      // The sentence really is in the mandate copy of that language, so this
+      // test fails if the lookup ever stops matching.
+      expect(buildMandateNoticeEmail(locale, { ...vars, reason: "missing" }).body).toContain(sentence);
+      expect(unclear(locale).body).not.toContain(sentence);
+    }
+  });
+
+  it("is its own copy, not the mandate or the unconfirmed one", () => {
+    const en = { ...vars, reason: "cancel_unclear" as const };
+    expect(buildMandateNoticeEmail("en", en).body).not.toBe(
+      buildMandateNoticeEmail("en", { ...vars, reason: "missing" }).body,
+    );
+    expect(buildMandateNoticeEmail("en", en).body).not.toBe(
+      buildMandateNoticeEmail("en", { ...vars, reason: "unconfirmed" }).body,
+    );
+  });
+
+  it("uses no dash characters that the project forbids", () => {
+    for (const locale of ["en", "nl", "fr", "de"]) {
+      const { subject, body } = unclear(locale);
+      expect(subject + body).not.toMatch(/[–—]/);
+    }
   });
 });
 
@@ -392,6 +464,57 @@ describe("sendMandateNotice: what gets queued", () => {
       kind: "sepa_debit_unconfirmed",
       reason: "unconfirmed",
     });
+  });
+
+  it("uses the sepa_debit_cancelled_unclear kind for an unreadable cancellation", async () => {
+    updateResults = [[{ affectedRows: 1 }]];
+    selectResults = standardReads();
+
+    await sendMandateNotice(db, input({ reason: "cancel_unclear" }));
+
+    const meta = queueEmail.mock.calls[0]![2] as unknown as {
+      metadata: Record<string, unknown>;
+    };
+    expect(meta.metadata).toMatchObject({
+      kind: "sepa_debit_cancelled_unclear",
+      trigger: "schedule",
+      leaseId: "lease-1",
+      paymentId: "pay-1",
+      reason: "cancel_unclear",
+    });
+  });
+
+  it("stamps a cancel_unclear notice before it queues it, like every other reason", async () => {
+    updateResults = [[{ affectedRows: 1 }]];
+    selectResults = standardReads();
+
+    const sent = await sendMandateNotice(db, input({ reason: "cancel_unclear" }));
+
+    expect(sent).toBe(true);
+    expect(order[0]).toBe("update");
+    expect(order.indexOf("update")).toBeLessThan(order.indexOf("queueEmail"));
+    expect(updates).toHaveLength(1);
+    const conds = leaves(updates[0]!.where);
+    expect(conds).toEqual(
+      expect.arrayContaining([
+        { op: "eq", col: "id", val: "pay-1" },
+        { op: "isNull", col: "landlord_mandate_notified_at" },
+      ]),
+    );
+    // The notice never touches the row's status: the webhook has already left
+    // it cancelled, and this function only ever writes the stamp.
+    for (const u of updates) expect(u.set).not.toHaveProperty("status");
+  });
+
+  it("sends a cancel_unclear notice to the payments page, where the row can be recorded again", async () => {
+    updateResults = [[{ affectedRows: 1 }]];
+    selectResults = standardReads("en");
+
+    await sendMandateNotice(db, input({ reason: "cancel_unclear" }));
+
+    const body = (queueEmail.mock.calls[0]![0] as unknown as { body: string }).body;
+    expect(body).toContain("/payments");
+    expect(body).not.toContain("/mandates");
   });
 
   it("carries strings only: no attachment and no Buffer", async () => {
