@@ -5,6 +5,14 @@ import { eq } from "drizzle-orm";
 import { getDb, users, paymentFollowUpSettings, smtpSettings } from "@rentular/db";
 import { getRequiredUserId } from "../lib/routeAuth";
 import { DEFAULT_EMAIL_TEMPLATES, DEFAULT_SMS_TEMPLATES, REMINDER_DEFAULTS, DEFAULT_INTEREST_RATE, DEFAULT_LANDLORD_REPORT_DAYS } from "@rentular/shared";
+import type { SupportedLanguage } from "@rentular/shared";
+import {
+  readTemplateDoc,
+  isLegacyCustomTemplate,
+  type EmailTemplateDoc,
+  type SmsTemplateDoc,
+  type ReminderLevel,
+} from "../services/paymentFollowUp";
 import { encrypt } from "../lib/encryption";
 import { createTransport } from "nodemailer";
 import { clearTransportCache } from "../lib/email";
@@ -13,7 +21,6 @@ import { toE164 } from "../lib/sms";
 const db = getDb();
 
 export const settingsRouter = new Hono();
-const defaultEmailTemplates = DEFAULT_EMAIL_TEMPLATES.en;
 
 // Update user locale preference (saved to user profile)
 settingsRouter.put(
@@ -149,36 +156,248 @@ settingsRouter.get("/profile", async (c) => {
   });
 });
 
+// === Payment follow-up settings (NTF-05, D-12 to D-16, D-32) ===
+//
+// Reminder schedule, late-payment interest and the landlord's own template
+// text. Templates live in two JSON documents keyed language then level and
+// hold overrides only: an absent or blank field means "use the built-in
+// default" (D-13), which is also exactly what "reset to default" leaves
+// behind (D-16). Days and interest are written whether or not the request
+// carries any template, so a reminder interval never depends on template
+// text (D-14). The nine flat template columns stay as a read path for text
+// written before the documents existed (R1-4).
+
+const TEMPLATE_LANGUAGES = ["nl", "fr", "de", "en"] as const;
+const REMINDER_LEVELS: readonly ReminderLevel[] = ["friendly", "formal", "final"];
+const TEMPLATE_FIELDS = ["subject", "body"] as const;
+
+type EmailLevels = NonNullable<EmailTemplateDoc["nl"]>;
+type SmsLevels = NonNullable<SmsTemplateDoc["nl"]>;
+
+const emailLevelSchema = z
+  .object({
+    // 500 is the friendly_subject column width, so an oversized subject is a
+    // 400 and never a truncated row (T-11.1-30). No min(1) anywhere: a blank
+    // field is a cleared override, not a validation error (D-13).
+    subject: z.string().max(500).optional(),
+    body: z.string().optional(),
+  })
+  .optional();
+
+const emailLanguageSchema = z
+  .object({
+    friendly: emailLevelSchema,
+    formal: emailLevelSchema,
+    final: emailLevelSchema,
+  })
+  .optional();
+
+const smsLevelSchema = z.string().max(1600).optional();
+
+const smsLanguageSchema = z
+  .object({
+    friendly: smsLevelSchema,
+    formal: smsLevelSchema,
+    final: smsLevelSchema,
+  })
+  .optional();
+
+/** templates: { [lang]?: { [level]?: { subject?, body? } } } */
+const emailTemplatesSchema = z.object({
+  nl: emailLanguageSchema,
+  fr: emailLanguageSchema,
+  de: emailLanguageSchema,
+  en: emailLanguageSchema,
+});
+
+/** smsTemplates: { [lang]?: { [level]?: string } } */
+const smsTemplatesSchema = z.object({
+  nl: smsLanguageSchema,
+  fr: smsLanguageSchema,
+  de: smsLanguageSchema,
+  en: smsLanguageSchema,
+});
+
+type EmailTemplatesInput = z.infer<typeof emailTemplatesSchema>;
+type SmsTemplatesInput = z.infer<typeof smsTemplatesSchema>;
+type FollowUpRow = typeof paymentFollowUpSettings.$inferSelect;
+type FollowUpWrite = Partial<typeof paymentFollowUpSettings.$inferInsert>;
+type TemplateDocuments = { email: EmailTemplateDoc; sms: SmsTemplateDoc };
+
+/**
+ * What is worth storing out of an e-mail document the page sent: trimmed text
+ * that is neither blank nor a copy of the built-in default for that language
+ * and level. Empty levels and empty languages are dropped, so a cleared field
+ * and a never-set field end up as the same stored state.
+ */
+function normaliseEmailDoc(input: EmailTemplatesInput): EmailTemplateDoc {
+  const doc: EmailTemplateDoc = {};
+  for (const lang of TEMPLATE_LANGUAGES) {
+    const langInput = input[lang];
+    if (!langInput) continue;
+    const levels: EmailLevels = {};
+    for (const level of REMINDER_LEVELS) {
+      const slot = langInput[level];
+      if (!slot) continue;
+      const kept: { subject?: string; body?: string } = {};
+      for (const field of TEMPLATE_FIELDS) {
+        const text = (slot[field] ?? "").trim();
+        if (!text) continue;
+        if (text === DEFAULT_EMAIL_TEMPLATES[lang][level][field].trim()) continue;
+        kept[field] = text;
+      }
+      if (Object.keys(kept).length > 0) levels[level] = kept;
+    }
+    if (Object.keys(levels).length > 0) doc[lang] = levels;
+  }
+  return doc;
+}
+
+/** The same for the short SMS and WhatsApp text (D-15). */
+function normaliseSmsDoc(input: SmsTemplatesInput): SmsTemplateDoc {
+  const doc: SmsTemplateDoc = {};
+  for (const lang of TEMPLATE_LANGUAGES) {
+    const langInput = input[lang];
+    if (!langInput) continue;
+    const levels: SmsLevels = {};
+    for (const level of REMINDER_LEVELS) {
+      const text = (langInput[level] ?? "").trim();
+      if (!text) continue;
+      if (text === DEFAULT_SMS_TEMPLATES[lang][level].trim()) continue;
+      levels[level] = text;
+    }
+    if (Object.keys(levels).length > 0) doc[lang] = levels;
+  }
+  return doc;
+}
+
+/** The language the landlord edits in: users.locale, else Dutch (D-31). */
+function ownerLanguage(locale: string | null | undefined): SupportedLanguage {
+  const code = (locale ?? "").slice(0, 2).toLowerCase();
+  return (TEMPLATE_LANGUAGES as readonly string[]).includes(code)
+    ? (code as SupportedLanguage)
+    : "nl";
+}
+
+/** The two flat e-mail columns of one level. */
+function flatEmailSlot(row: FollowUpRow, level: ReminderLevel) {
+  if (level === "friendly") return { subject: row.friendlySubject, body: row.friendlyBody };
+  if (level === "formal") return { subject: row.formalSubject, body: row.formalBody };
+  return { subject: row.finalSubject, body: row.finalBody };
+}
+
+/** The flat SMS column of one level. */
+function flatSmsValue(row: FollowUpRow, level: ReminderLevel): string | null {
+  if (level === "friendly") return row.smsFriendlyMessage;
+  if (level === "formal") return row.smsFormalMessage;
+  return row.smsFinalMessage;
+}
+
+/**
+ * The landlord's older single-slot text, read out of the flat columns and
+ * shown under their own language until the first save moves it into the
+ * document (R1-4). isLegacyCustomTemplate is what keeps an untouched row's
+ * English column defaults from being mistaken for a customisation.
+ */
+function legacyEmailDoc(row: FollowUpRow, lang: SupportedLanguage): EmailTemplateDoc {
+  const levels: EmailLevels = {};
+  for (const level of REMINDER_LEVELS) {
+    const flat = flatEmailSlot(row, level);
+    const kept: { subject?: string; body?: string } = {};
+    for (const field of TEMPLATE_FIELDS) {
+      const value = flat[field];
+      if (isLegacyCustomTemplate(value, level, field)) kept[field] = (value as string).trim();
+    }
+    if (Object.keys(kept).length > 0) levels[level] = kept;
+  }
+  return Object.keys(levels).length > 0 ? { [lang]: levels } : {};
+}
+
+function legacySmsDoc(row: FollowUpRow, lang: SupportedLanguage): SmsTemplateDoc {
+  const levels: SmsLevels = {};
+  for (const level of REMINDER_LEVELS) {
+    const value = flatSmsValue(row, level);
+    if (isLegacyCustomTemplate(value, level, "sms")) levels[level] = (value as string).trim();
+  }
+  return Object.keys(levels).length > 0 ? { [lang]: levels } : {};
+}
+
+function hasLegacyEmail(row: FollowUpRow): boolean {
+  return REMINDER_LEVELS.some((level) => {
+    const flat = flatEmailSlot(row, level);
+    return TEMPLATE_FIELDS.some((field) => isLegacyCustomTemplate(flat[field], level, field));
+  });
+}
+
+function hasLegacySms(row: FollowUpRow): boolean {
+  return REMINDER_LEVELS.some((level) =>
+    isLegacyCustomTemplate(flatSmsValue(row, level), level, "sms"),
+  );
+}
+
+/**
+ * The override documents of one row. readTemplateDoc is plan 09's guard: a
+ * MariaDB JSON column is a LONGTEXT, so mysql2 hands it back as a string
+ * (D-32), and anything that is not an object document reads as "no
+ * overrides". The landlord's locale is only read when a legacy flat value
+ * actually needs a language to sit under.
+ */
+async function storedTemplates(row: FollowUpRow | null, ownerId: string): Promise<TemplateDocuments> {
+  const email = readTemplateDoc<EmailTemplateDoc>(row?.emailTemplates);
+  const sms = readTemplateDoc<SmsTemplateDoc>(row?.smsTemplates);
+  if (!row) return { email, sms };
+  const needEmail = Object.keys(email).length === 0 && hasLegacyEmail(row);
+  const needSms = Object.keys(sms).length === 0 && hasLegacySms(row);
+  if (!needEmail && !needSms) return { email, sms };
+  const ownerRow = (
+    await db.select({ locale: users.locale }).from(users).where(eq(users.id, ownerId)).limit(1)
+  )[0];
+  const lang = ownerLanguage(ownerRow?.locale);
+  return {
+    email: needEmail ? legacyEmailDoc(row, lang) : email,
+    sms: needSms ? legacySmsDoc(row, lang) : sms,
+  };
+}
+
+/**
+ * The one response shape, used by the GET and by the PUT echo: the stored
+ * scalars, the override documents, and the real built-in defaults for all
+ * four languages so the editor keeps no copy of them (D-14).
+ */
+function followUpResponse(row: FollowUpRow | null, templates: TemplateDocuments) {
+  return {
+    enabled: row?.enabled ?? true,
+    friendlyReminderDays: row?.friendlyReminderDays ?? REMINDER_DEFAULTS.friendly,
+    formalReminderDays: row?.formalReminderDays ?? REMINDER_DEFAULTS.formal,
+    finalReminderDays: row?.finalReminderDays ?? REMINDER_DEFAULTS.final,
+    interestEnabled: row?.interestEnabled ?? false,
+    // The column is a decimal, which the driver returns as a string.
+    annualInterestRate: Number(row?.annualInterestRate ?? DEFAULT_INTEREST_RATE),
+    smsEnabled: row?.smsEnabled ?? false,
+    smsDueReminderEnabled: row?.smsDueReminderEnabled ?? false,
+    templates: templates.email,
+    smsTemplates: templates.sms,
+    defaults: { email: DEFAULT_EMAIL_TEMPLATES, sms: DEFAULT_SMS_TEMPLATES },
+  };
+}
+
 // Get payment follow-up settings for the current owner
 settingsRouter.get("/payment-follow-up", async (c) => {
+  // The owner is resolved before anything is read, and every read below is
+  // filtered on it; owner_id is unique on the table.
   const ownerId = getRequiredUserId(c);
-  const result = await db.select().from(paymentFollowUpSettings)
-    .where(eq(paymentFollowUpSettings.ownerId, ownerId));
-  if (result[0]) {
-    return c.json({ data: result[0] });
+  try {
+    const rows = await db
+      .select()
+      .from(paymentFollowUpSettings)
+      .where(eq(paymentFollowUpSettings.ownerId, ownerId))
+      .limit(1);
+    const row = rows[0] ?? null;
+    return c.json({ data: followUpResponse(row, await storedTemplates(row, ownerId)) });
+  } catch (err) {
+    console.error("[Settings] Follow-up read failed:", err);
+    return c.json({ error: "Could not read the payment follow-up settings" }, 500);
   }
-  // Return defaults if no settings exist yet
-  const defaultSmsTemplates = DEFAULT_SMS_TEMPLATES.en;
-  return c.json({
-    data: {
-      enabled: true,
-      friendlyReminderDays: REMINDER_DEFAULTS.friendly,
-      formalReminderDays: REMINDER_DEFAULTS.formal,
-      finalReminderDays: REMINDER_DEFAULTS.final,
-      interestEnabled: false,
-      annualInterestRate: DEFAULT_INTEREST_RATE,
-      friendlySubject: defaultEmailTemplates.friendly.subject,
-      friendlyBody: defaultEmailTemplates.friendly.body,
-      formalSubject: defaultEmailTemplates.formal.subject,
-      formalBody: defaultEmailTemplates.formal.body,
-      finalSubject: defaultEmailTemplates.final.subject,
-      finalBody: defaultEmailTemplates.final.body,
-      smsFriendlyMessage: defaultSmsTemplates.friendly,
-      smsFormalMessage: defaultSmsTemplates.formal,
-      smsFinalMessage: defaultSmsTemplates.final,
-      smsDueReminderEnabled: false,
-    },
-  });
 });
 
 // Update payment follow-up settings
@@ -186,81 +405,119 @@ settingsRouter.put(
   "/payment-follow-up",
   zValidator(
     "json",
-    z.object({
-      enabled: z.boolean(),
-      friendlyReminderDays: z.number().int().min(0).max(90),
-      formalReminderDays: z.number().int().min(0).max(90),
-      finalReminderDays: z.number().int().min(0).max(90),
-      interestEnabled: z.boolean(),
-      annualInterestRate: z.number().min(0).max(100),
-      friendlySubject: z.string().min(1).max(500),
-      friendlyBody: z.string().min(1),
-      formalSubject: z.string().min(1).max(500),
-      formalBody: z.string().min(1),
-      finalSubject: z.string().min(1).max(500),
-      finalBody: z.string().min(1),
-      smsFriendlyMessage: z.string().optional(),
-      smsFormalMessage: z.string().optional(),
-      smsFinalMessage: z.string().optional(),
-      smsDueReminderEnabled: z.boolean().optional(),
-    }).refine(
-      (data) =>
-        data.friendlyReminderDays <= data.formalReminderDays &&
-        data.formalReminderDays <= data.finalReminderDays,
-      {
-        message: "Reminder days must be in ascending order (friendly <= formal <= final)",
-      }
-    )
+    z
+      .object({
+        enabled: z.boolean(),
+        friendlyReminderDays: z.number().int().min(0).max(90),
+        formalReminderDays: z.number().int().min(0).max(90),
+        finalReminderDays: z.number().int().min(0).max(90),
+        interestEnabled: z.boolean(),
+        annualInterestRate: z.number().min(0).max(100),
+        smsDueReminderEnabled: z.boolean().optional(),
+        // Absent means "leave the stored document alone"; present means it is
+        // the whole truth for that channel.
+        templates: emailTemplatesSchema.optional(),
+        smsTemplates: smsTemplatesSchema.optional(),
+      })
+      .refine(
+        (data) =>
+          data.friendlyReminderDays <= data.formalReminderDays &&
+          data.formalReminderDays <= data.finalReminderDays,
+        {
+          message: "Reminder days must be in ascending order (friendly <= formal <= final)",
+        }
+      )
   ),
   async (c) => {
     const data = c.req.valid("json");
     const ownerId = getRequiredUserId(c);
-    const existing = await db.select().from(paymentFollowUpSettings)
-      .where(eq(paymentFollowUpSettings.ownerId, ownerId));
-    if (existing[0]) {
-      await db.update(paymentFollowUpSettings).set({
-        enabled: data.enabled,
-        friendlyReminderDays: data.friendlyReminderDays,
-        formalReminderDays: data.formalReminderDays,
-        finalReminderDays: data.finalReminderDays,
-        interestEnabled: data.interestEnabled,
-        annualInterestRate: String(data.annualInterestRate),
-        friendlySubject: data.friendlySubject,
-        friendlyBody: data.friendlyBody,
-        formalSubject: data.formalSubject,
-        formalBody: data.formalBody,
-        finalSubject: data.finalSubject,
-        finalBody: data.finalBody,
-        smsFriendlyMessage: data.smsFriendlyMessage || null,
-        smsFormalMessage: data.smsFormalMessage || null,
-        smsFinalMessage: data.smsFinalMessage || null,
-        smsDueReminderEnabled: data.smsDueReminderEnabled ?? false,
-      }).where(eq(paymentFollowUpSettings.ownerId, ownerId));
-    } else {
-      await db.insert(paymentFollowUpSettings).values({
-        id: crypto.randomUUID(),
-        ownerId,
-        enabled: data.enabled,
-        friendlyReminderDays: data.friendlyReminderDays,
-        formalReminderDays: data.formalReminderDays,
-        finalReminderDays: data.finalReminderDays,
-        interestEnabled: data.interestEnabled,
-        annualInterestRate: String(data.annualInterestRate),
-        friendlySubject: data.friendlySubject,
-        friendlyBody: data.friendlyBody,
-        formalSubject: data.formalSubject,
-        formalBody: data.formalBody,
-        finalSubject: data.finalSubject,
-        finalBody: data.finalBody,
-        smsFriendlyMessage: data.smsFriendlyMessage || null,
-        smsFormalMessage: data.smsFormalMessage || null,
-        smsFinalMessage: data.smsFinalMessage || null,
-        smsDueReminderEnabled: data.smsDueReminderEnabled ?? false,
-      });
+
+    // Field by field, never a spread of the request body, so a stray key in
+    // the body cannot reach a column it was not meant to (T-11.1-29).
+    const set: FollowUpWrite = {
+      enabled: data.enabled,
+      friendlyReminderDays: data.friendlyReminderDays,
+      formalReminderDays: data.formalReminderDays,
+      finalReminderDays: data.finalReminderDays,
+      interestEnabled: data.interestEnabled,
+      annualInterestRate: String(data.annualInterestRate),
+    };
+    if (data.smsDueReminderEnabled !== undefined) {
+      set.smsDueReminderEnabled = data.smsDueReminderEnabled;
     }
-    return c.json({ data, message: "Payment follow-up settings updated" });
+    if (data.templates !== undefined) {
+      const doc = normaliseEmailDoc(data.templates);
+      // Drizzle gets a plain object; the driver does the encoding.
+      set.emailTemplates = Object.keys(doc).length > 0 ? doc : null;
+      // The document just sent is now the whole truth for e-mail, so a
+      // leftover flat value cannot defeat "reset to default" (D-16).
+      set.friendlySubject = null;
+      set.friendlyBody = null;
+      set.formalSubject = null;
+      set.formalBody = null;
+      set.finalSubject = null;
+      set.finalBody = null;
+    }
+    if (data.smsTemplates !== undefined) {
+      const doc = normaliseSmsDoc(data.smsTemplates);
+      set.smsTemplates = Object.keys(doc).length > 0 ? doc : null;
+      set.smsFriendlyMessage = null;
+      set.smsFormalMessage = null;
+      set.smsFinalMessage = null;
+    }
+
+    try {
+      const existing =
+        (
+          await db
+            .select()
+            .from(paymentFollowUpSettings)
+            .where(eq(paymentFollowUpSettings.ownerId, ownerId))
+            .limit(1)
+        )[0] ?? null;
+      if (existing) {
+        await db
+          .update(paymentFollowUpSettings)
+          .set(set)
+          .where(eq(paymentFollowUpSettings.ownerId, ownerId));
+      } else {
+        // `set` was built field by field above; id and ownerId are the only
+        // keys added here, and ownerId comes from the session, not the body.
+        await db.insert(paymentFollowUpSettings).values({
+          id: crypto.randomUUID(),
+          ownerId,
+          ...set,
+        });
+      }
+
+      // A channel the request did not carry keeps whatever is stored, which is
+      // what the page needs back to leave the other tab's editor intact.
+      const current =
+        data.templates === undefined || data.smsTemplates === undefined
+          ? await storedTemplates(existing, ownerId)
+          : { email: {}, sms: {} };
+      const templates: TemplateDocuments = {
+        email:
+          data.templates !== undefined
+            ? ((set.emailTemplates as EmailTemplateDoc | null) ?? {})
+            : current.email,
+        sms:
+          data.smsTemplates !== undefined
+            ? ((set.smsTemplates as SmsTemplateDoc | null) ?? {})
+            : current.sms,
+      };
+      const saved = { ...(existing ?? {}), ...set } as FollowUpRow;
+      return c.json({
+        data: followUpResponse(saved, templates),
+        message: "Payment follow-up settings updated",
+      });
+    } catch (err) {
+      console.error("[Settings] Follow-up save failed:", err);
+      return c.json({ error: "Could not save the payment follow-up settings" }, 500);
+    }
   }
 );
+
 
 // Lightweight SMS settings: provider status + the due-date reminder toggle.
 settingsRouter.get("/sms", async (c) => {
