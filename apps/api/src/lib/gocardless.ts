@@ -281,8 +281,7 @@ export function conflictingResourceId(err: unknown): string | null {
  * True only when GoCardless positively refused the request and created
  * nothing, so the caller may safely put a claimed payment row back to
  * `pending`. False means "not proven", which leaves the row in `processing`
- * where the deterministic Idempotency-Key makes a later resubmit harmless
- * (invariant M2, risk R3-3).
+ * where the deterministic Idempotency-Key makes a later resubmit harmless.
  *
  * Asymmetric on purpose: a wrong true debits a tenant twice, a wrong false
  * only delays one collection by a day and surfaces as a stuck row.
@@ -312,8 +311,8 @@ export function isDefiniteFailure(err: unknown): boolean {
  * True when GoCardless refused to cancel a payment because it is no longer
  * `pending_submission`, i.e. it is already on its way to the bank. Read from
  * the error reason only: `message` is human prose, and a caller that cannot
- * read the reason must already treat the cancel as "did not happen" (R4-2),
- * so a missed detection takes the same branch.
+ * read the reason must already treat the cancel as "did not happen", so a
+ * missed detection takes the same branch.
  */
 export function isCancellationFailed(err: unknown): boolean {
   return reasonsOf(err).includes("cancellation_failed");

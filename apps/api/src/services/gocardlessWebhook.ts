@@ -36,8 +36,8 @@ export type OwnerScope = string | null;
  * row for a payment Rentular has never seen.
  *
  * A late cancelled or failed event can arrive for a GoCardless payment that
- * Rentular already replaced (an indexation resubmit, D-20), and the row it
- * belonged to is long gone. Creating a 0.00 row for it leaves a collectable
+ * Rentular already replaced after an indexation, and the row it belonged to
+ * is long gone. Creating a 0.00 row for it leaves a collectable
  * row on the lease that the daily SEPA job, or its automatic retry, could act
  * on later: a debit for an amount nobody decided. There is also nothing to
  * review in a cancellation of something we do not have.
@@ -215,9 +215,9 @@ async function handlePaymentEvent(
     try {
       await store.insertPayment({ leaseId: lease.id, status: internalStatus, gcPaymentId, dueDate: today() });
     } catch (err) {
-      // The unique index on payments.gocardless_payment_id (invariant M4) has
-      // done its job: the id is already attached to a row, so there is nothing
-      // to create and the event is fully handled.
+      // The unique index on payments.gocardless_payment_id has done its job:
+      // the id is already attached to a row, so there is nothing to create and
+      // the event is fully handled.
       if (!isDuplicateKeyError(err)) throw err;
       console.log(`[Webhook] Payment ${gcPaymentId} is already attached to a row; nothing created`);
       return;
