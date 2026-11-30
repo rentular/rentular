@@ -701,3 +701,96 @@ describe("POST /payments/collect, the retired lease-scoped endpoint", () => {
     expect(res.status).not.toBe(404);
   });
 });
+
+const REMAINDER_NOTE = "remaining amount after partial payment";
+
+describe("canCollectSepa, the one eligibility rule", () => {
+  async function fn() {
+    return (await import("../payments")).canCollectSepa;
+  }
+
+  it("is true for a pending row on a direct debit contract with a mandate", async () => {
+    expect((await fn())(PAYMENT, LEASE)).toBe(true);
+  });
+
+  it("is true for the same row once the debit has failed", async () => {
+    expect((await fn())({ ...PAYMENT, status: "failed" }, LEASE)).toBe(true);
+  });
+
+  it("is true for a remainder row: indexation arrears are rent like any other", async () => {
+    expect((await fn())({ ...PAYMENT, notes: REMAINDER_NOTE }, LEASE)).toBe(true);
+  });
+
+  for (const status of ["processing", "paid", "cancelled", "refunded"]) {
+    it(`is false for a ${status} row`, async () => {
+      expect((await fn())({ ...PAYMENT, status }, LEASE)).toBe(false);
+    });
+  }
+
+  it("is false for an ignored row", async () => {
+    expect((await fn())({ ...PAYMENT, isIgnored: true }, LEASE)).toBe(false);
+  });
+
+  it("is false for a deposit row", async () => {
+    expect((await fn())({ ...PAYMENT, notes: "auto-generated deposit" }, LEASE)).toBe(false);
+  });
+
+  it("is false for a zero or negative amount", async () => {
+    const f = await fn();
+    expect(f({ ...PAYMENT, amount: "0.00" }, LEASE)).toBe(false);
+    expect(f({ ...PAYMENT, amount: "-10.00" }, LEASE)).toBe(false);
+  });
+
+  it("is false when the contract is not collected by direct debit", async () => {
+    const f = await fn();
+    expect(f(PAYMENT, { ...LEASE, paymentMethod: "bank_transfer" })).toBe(false);
+    expect(f(PAYMENT, { ...LEASE, paymentMethod: "manual" })).toBe(false);
+  });
+
+  it("is false when the contract has no mandate", async () => {
+    const f = await fn();
+    expect(f(PAYMENT, { ...LEASE, gocardlessMandateId: null })).toBe(false);
+    expect(f(PAYMENT, { ...LEASE, gocardlessMandateId: "" })).toBe(false);
+  });
+});
+
+describe("GET /payments tells the page which rows it may collect", () => {
+  async function list(o: Overrides = {}) {
+    queueRow(o);
+    const app = await paymentsApp();
+    const res = await app.request("/payments");
+    return { res, body: await res.json() };
+  }
+
+  it("carries canCollectSepa on every row", async () => {
+    const { res, body } = await list();
+    expect(res.status).toBe(200);
+    expect(body.data).toHaveLength(1);
+    expect(body.data[0].canCollectSepa).toBe(true);
+  });
+
+  it("is false on a processing row, so the page renders no button for it", async () => {
+    const { body } = await list({ payment: { status: "processing" } });
+    expect(body.data[0].canCollectSepa).toBe(false);
+  });
+
+  it("is true on a pending remainder row", async () => {
+    const { body } = await list({ payment: { notes: REMAINDER_NOTE } });
+    expect(body.data[0].canCollectSepa).toBe(true);
+  });
+
+  it("is false without a mandate, and the mandate id never reaches the browser", async () => {
+    const { res, body } = await list({ lease: { gocardlessMandateId: null } });
+    expect(body.data[0].canCollectSepa).toBe(false);
+    expect(Object.keys(body.data[0])).not.toContain("gocardlessMandateId");
+    void res;
+  });
+
+  it("ships no lease column at all, so no mandate id can leak", async () => {
+    const { body } = await list();
+    const row = body.data[0];
+    expect(Object.keys(row)).not.toContain("gocardlessMandateId");
+    expect(Object.keys(row)).not.toContain("paymentMethod");
+    expect(JSON.stringify(row)).not.toContain("MD0001");
+  });
+});
