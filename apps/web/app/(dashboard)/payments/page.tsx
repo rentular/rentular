@@ -64,7 +64,7 @@ import {
   SelectContent,
   SelectItem,
 } from "@/components/ui/select";
-import { todayInZone, addDaysYmd, monthEndYmd } from "@/lib/dateLocale";
+import { todayInZone, addDaysYmd, monthEndYmd, formatDate } from "@/lib/dateLocale";
 import {
   MuteBadge,
   ReminderMuteDialog,
@@ -104,6 +104,23 @@ interface Payment {
   nextDueDate: string | null;
   /** The row was marked paid by hand: the mark, and whether it can be undone. */
   manualMark: ManualMarkInfo | null;
+  /**
+   * The server says this row may be collected by direct debit right now: a
+   * pending or failed row of a GoCardless contract with a usable mandate. A
+   * row already with the bank never carries it, so no second debit can be
+   * started by hand (D-08, D-10). Never recomputed here, and no mandate
+   * reaches the browser.
+   */
+  canCollectSepa?: boolean;
+}
+
+/** What the landlord is shown before authorising a debit (D-11). */
+interface CollectPreview {
+  amount: number;
+  tenantName: string;
+  /** null means GoCardless picks the earliest date it allows. */
+  chargeDate: string | null;
+  mandateUsable: boolean;
 }
 
 interface LeaseOption {
@@ -211,7 +228,7 @@ function LeaseSelect({
   );
 }
 
-type ModalType = "payment" | "cost" | "rent-free" | "deduction" | "ignore" | null;
+type ModalType = "payment" | "cost" | "rent-free" | "deduction" | "ignore" | "collectSepa" | null;
 
 function StatusBadge({ status, isIgnored }: { status: string; isIgnored: boolean }) {
   if (isIgnored) {
@@ -256,6 +273,13 @@ export default function PaymentsPage() {
   const [activeModal, setActiveModal] = useState<ModalType>(null);
   const [ignorePaymentId, setIgnorePaymentId] = useState<string | null>(null);
   const [ignoreReason, setIgnoreReason] = useState("");
+  const [collectFor, setCollectFor] = useState<Payment | null>(null);
+  const [collectPreview, setCollectPreview] = useState<CollectPreview | null>(null);
+  const [collectPreviewFailed, setCollectPreviewFailed] = useState(false);
+  const [collectSubmitting, setCollectSubmitting] = useState(false);
+  // Which dialog opening the running preview request belongs to, so a reply for
+  // a row the landlord already closed cannot land in an open dialog.
+  const collectRequestRef = useRef(0);
   const [isLoading, setIsLoading] = useState(true);
 
   // Form states
@@ -386,6 +410,7 @@ export default function PaymentsPage() {
             mute: info.mute,
             nextDueDate: info.nextDueDate,
             manualMark: (p.manualMark as ManualMarkInfo | null) ?? null,
+            canCollectSepa: p.canCollectSepa === true,
           } as Payment;
         })
       );
@@ -404,6 +429,10 @@ export default function PaymentsPage() {
     setActiveModal(null);
     setIgnorePaymentId(null);
     setIgnoreReason("");
+    setCollectFor(null);
+    setCollectPreview(null);
+    setCollectPreviewFailed(false);
+    setCollectSubmitting(false);
   };
 
   const handleRecordPayment = async (e: React.FormEvent) => {
@@ -598,9 +627,85 @@ export default function PaymentsPage() {
               {payment.mute ? tm("change") : tm("button")}
             </DropdownMenuItem>
           )}
+          {payment.canCollectSepa && (
+            <DropdownMenuItem onClick={() => openCollectSepa(payment)}>
+              {t("collectSepa")}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
     );
+
+  // The amount is the row's own amount and nothing else (D-09), shown the way
+  // the table shows it.
+  const formatAmount = (amount: number) => `€${amount.toFixed(2)}`;
+
+  const openCollectSepa = (payment: Payment) => {
+    const requestId = ++collectRequestRef.current;
+    setCollectFor(payment);
+    setCollectPreview(null);
+    setCollectPreviewFailed(false);
+    setCollectSubmitting(false);
+    setActiveModal("collectSepa");
+    void (async () => {
+      try {
+        const res = await fetch(`${apiUrl}/api/v1/payments/${payment.id}/collect/preview`, {
+          credentials: "include",
+        });
+        const json = await res.json().catch(() => null);
+        if (collectRequestRef.current !== requestId) return;
+        const data = res.ok ? json?.data : null;
+        if (!data) {
+          setCollectPreviewFailed(true);
+          return;
+        }
+        setCollectPreview({
+          amount: Number(data.amount),
+          tenantName: String(data.tenantName ?? payment.tenantName),
+          chargeDate: data.chargeDate ? String(data.chargeDate) : null,
+          mandateUsable: data.mandateUsable === true,
+        });
+      } catch {
+        if (collectRequestRef.current === requestId) setCollectPreviewFailed(true);
+      }
+    })();
+  };
+
+  const handleCollectSepa = async (paymentId: string) => {
+    setCollectSubmitting(true);
+    try {
+      // No body: the server takes the amount from the row, so nothing here can
+      // change what the tenant is debited (D-09).
+      const res = await fetch(`${apiUrl}/api/v1/payments/${paymentId}/collect`, {
+        method: "POST",
+        credentials: "include",
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok) {
+        const chargeDate = json?.data?.chargeDate ? String(json.data.chargeDate) : null;
+        toast.success(
+          t("collectSepaSuccess", {
+            date: chargeDate ? formatDate(chargeDate) : t("collectSepaChargeDateSoonest"),
+          }),
+        );
+      } else if (json?.code === "already_in_progress") {
+        toast.error(t("collectSepaAlreadyInProgress"));
+      } else if (json?.code === "no_mandate") {
+        toast.error(t("collectSepaNoMandate"));
+      } else if (json?.code === "submission_uncertain") {
+        // The debit may well have been taken. Saying "failed" here would invite
+        // a second submit for the same rent.
+        toast.warning(t("collectSepaUncertain"));
+      } else {
+        toast.error(t("collectSepaError"));
+      }
+    } catch {
+      toast.error(tc("toast.networkError") || "Network error");
+    } finally {
+      closeModal();
+      void fetchLeases();
+    }
+  };
 
   const handleUnignore = async (paymentId: string) => {
     try {
@@ -1063,6 +1168,57 @@ export default function PaymentsPage() {
               disabled={!ignoreReason.trim()}
             >
               {t("confirmIgnore")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Collect one row by direct debit. The landlord authorises a specific
+          debit, so tenant, amount and expected charge date are on screen
+          before the request goes out (D-11). */}
+      <AlertDialog
+        open={activeModal === "collectSepa"}
+        onOpenChange={(open) => !open && closeModal()}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("collectSepaConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {collectPreviewFailed ? (
+                t("collectSepaError")
+              ) : collectPreview === null ? (
+                // A span, not <Skeleton>, because the description is a <p>.
+                <span className="inline-block h-4 w-64 animate-pulse rounded-md bg-muted align-middle" />
+              ) : !collectPreview.mandateUsable ? (
+                t("collectSepaNoMandate")
+              ) : (
+                t("collectSepaConfirmBody", {
+                  tenant: collectPreview.tenantName,
+                  amount: formatAmount(collectPreview.amount),
+                  date: collectPreview.chargeDate
+                    ? formatDate(collectPreview.chargeDate)
+                    : t("collectSepaChargeDateSoonest"),
+                })
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={closeModal}>{t("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                // Keep the dialog open while the request runs, so the button
+                // stays visibly disabled instead of the dialog vanishing.
+                e.preventDefault();
+                if (collectFor) void handleCollectSepa(collectFor.id);
+              }}
+              disabled={
+                !collectFor ||
+                collectPreview === null ||
+                !collectPreview.mandateUsable ||
+                collectSubmitting
+              }
+            >
+              {t("collectSepaConfirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

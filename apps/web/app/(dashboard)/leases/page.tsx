@@ -79,6 +79,7 @@ interface Lease {
   monthlyRent: string;
   monthlyCharges: string;
   paymentDay?: number;
+  sepaLeadDays?: number;
   deposit?: string | null;
   baseRent?: string | null;
   indexationBaseMonth?: string | null;
@@ -131,6 +132,7 @@ export default function LeasesPage() {
   const [baseIndexLoading, setBaseIndexLoading] = useState(false);
   const [lastIndexationDateState, setLastIndexationDateState] = useState("");
   const [paymentDayState, setPaymentDayState] = useState("1");
+  const [sepaLeadDaysState, setSepaLeadDaysState] = useState("5");
   const [depositState, setDepositState] = useState("");
   // Region + dates drive the reference month, which is fully derived (read-only).
   const [regionState, setRegionState] = useState("flanders");
@@ -345,6 +347,7 @@ export default function LeasesPage() {
           (editingLease?.startDate ? new Date(editingLease.startDate).getDate() : 1)
       )
     );
+    setSepaLeadDaysState(String(editingLease?.sepaLeadDays ?? 5));
     // Deposit (waarborg): use the stored value, else default to 2x the monthly rent.
     const existingDeposit = Number(editingLease?.deposit ?? 0);
     const rentForDeposit = Number(editingLease?.monthlyRent ?? 0);
@@ -499,6 +502,14 @@ export default function LeasesPage() {
     }
   };
 
+  // Lead days accepted by the API: a whole number from 0 to 31. An empty or
+  // unreadable field falls back to the default of 5.
+  const clampLeadDays = (raw: string) => {
+    const n = Number(raw);
+    if (raw.trim() === "" || !Number.isFinite(n)) return 5;
+    return Math.min(31, Math.max(0, Math.trunc(n)));
+  };
+
   const toggleTenant = (tenantId: string) => {
     setSelectedTenants((prev) =>
       prev.includes(tenantId)
@@ -526,6 +537,9 @@ export default function LeasesPage() {
       indexationBaseIndex: baseIndex,
       lastIndexationDate: lastIndexationDateState || null,
       paymentDay: Math.min(28, Math.max(1, Number(paymentDayState) || 1)),
+      // Lead days only mean something for a direct debit. For any other method
+      // the field is left out, so the stored value (or the default 5) stays.
+      sepaLeadDays: paymentMethod === "gocardless" ? clampLeadDays(sepaLeadDaysState) : undefined,
       deposit: depositState === "" ? 0 : Number(depositState) || 0,
       paymentMethod,
       bankAccountId: paymentMethod === "bank_transfer" ? selectedBankAccountId : undefined,
@@ -1151,6 +1165,21 @@ export default function LeasesPage() {
                 />
                 <p className="mt-1 text-xs text-muted-foreground">{t("paymentDayHelp")}</p>
               </div>
+              {paymentMethod === "gocardless" && (
+                <div>
+                  <label className="mb-1 block text-sm font-medium">{t("sepaLeadDays")}</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="31"
+                    step="1"
+                    value={sepaLeadDaysState}
+                    onChange={(e) => setSepaLeadDaysState(e.target.value)}
+                    className={ic}
+                  />
+                  <p className="mt-1 text-xs text-muted-foreground">{t("sepaLeadDaysHelp")}</p>
+                </div>
+              )}
               <div>
                 <label className="mb-1 block text-sm font-medium">{t("deposit")}</label>
                 <div className="flex gap-1">

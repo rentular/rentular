@@ -80,6 +80,8 @@ const createLeaseSchema = z.object({
     .transform((v) => (v === "" ? null : v)),
   priorPaymentsSettled: z.boolean().optional().default(true),
   paymentDay: z.number().int().min(1).max(28).optional().default(1),
+  // Days before the due date that the direct debit is submitted (D-02).
+  sepaLeadDays: z.number().int().min(0).max(31).optional().default(5),
 });
 
 export const leasesRouter = new Hono();
@@ -231,6 +233,7 @@ leasesRouter.post("/",zValidator("json", createLeaseSchema), async (c) => {
     walloniaPebLabel2022: data.walloniaPebLabel2022 ?? null,
     priorPaymentsSettled: data.priorPaymentsSettled,
     paymentDay: data.paymentDay,
+    sepaLeadDays: data.sepaLeadDays,
   });
 
   // Insert tenant associations into junction table
@@ -323,6 +326,7 @@ leasesRouter.put("/:id", zValidator("json", createLeaseSchema.partial()), async 
   }
   if (data.priorPaymentsSettled !== undefined) updates.priorPaymentsSettled = data.priorPaymentsSettled;
   if (data.paymentDay !== undefined) updates.paymentDay = data.paymentDay;
+  if (data.sepaLeadDays !== undefined) updates.sepaLeadDays = data.sepaLeadDays;
 
   // Student leases are never indexed, whatever the request asked for.
   const effectiveType = leaseType || existing[0].type;
@@ -427,6 +431,7 @@ leasesRouter.get("/:id/balance", async (c) => {
       monthlyRent: leases.monthlyRent,
       monthlyCharges: leases.monthlyCharges,
       paymentDay: leases.paymentDay,
+      sepaLeadDays: leases.sepaLeadDays,
       startDate: leases.startDate,
       endDate: leases.endDate,
     })
