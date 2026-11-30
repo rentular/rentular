@@ -31,6 +31,37 @@ import { todayInZone } from "../lib/timezone";
 /** null: unscoped (self-hosted). A string: only this landlord's data. */
 export type OwnerScope = string | null;
 
+/**
+ * Only an action that means money is moving, or has moved, may create a review
+ * row for a payment Rentular has never seen.
+ *
+ * A late cancelled or failed event can arrive for a GoCardless payment that
+ * Rentular already replaced (an indexation resubmit, D-20), and the row it
+ * belonged to is long gone. Creating a 0.00 row for it leaves a collectable
+ * row on the lease that the daily SEPA job, or its automatic retry, could act
+ * on later: a debit for an amount nobody decided. There is also nothing to
+ * review in a cancellation of something we do not have.
+ */
+const AUTO_CREATE_ACTIONS: ReadonlySet<string> = new Set([
+  "created",
+  "submitted",
+  "confirmed",
+  "paid_out",
+  "charged_back",
+]);
+
+/**
+ * Mirrors isDuplicateKeyError in services/bankStatementImporter.ts (not
+ * imported across services for six lines). mysql2 surfaces ER_DUP_ENTRY both
+ * as `.code` and in the message; accept either.
+ */
+function isDuplicateKeyError(err: unknown): boolean {
+  if (!err) return false;
+  const e = err as { code?: string; message?: string };
+  if (e.code === "ER_DUP_ENTRY") return true;
+  return typeof e.message === "string" && e.message.includes("Duplicate entry");
+}
+
 export interface WebhookStore {
   eventSeen(eventId: string): Promise<boolean>;
   recordEvent(row: {
@@ -173,10 +204,24 @@ async function handlePaymentEvent(
   }
 
   // Auto-create unknown payment for review (D-12), on the landlord's own lease.
+  if (!AUTO_CREATE_ACTIONS.has(event.action)) {
+    console.log(`[Webhook] Ignoring ${event.action} for unknown payment ${gcPaymentId}: no row created`);
+    return;
+  }
+
   const mandateId = event.links?.mandate;
   const lease = mandateId ? await store.findLeaseForMandate(mandateId, owner) : null;
   if (lease) {
-    await store.insertPayment({ leaseId: lease.id, status: internalStatus, gcPaymentId, dueDate: today() });
+    try {
+      await store.insertPayment({ leaseId: lease.id, status: internalStatus, gcPaymentId, dueDate: today() });
+    } catch (err) {
+      // The unique index on payments.gocardless_payment_id (invariant M4) has
+      // done its job: the id is already attached to a row, so there is nothing
+      // to create and the event is fully handled.
+      if (!isDuplicateKeyError(err)) throw err;
+      console.log(`[Webhook] Payment ${gcPaymentId} is already attached to a row; nothing created`);
+      return;
+    }
     console.log(`[Webhook] Auto-created payment for ${gcPaymentId} on lease ${lease.id} (needs review)`);
   } else {
     console.log(
