@@ -39,3 +39,35 @@ Found during plan 14 task 2. Not fixed: the lines are outside the task's
 changes, and the fix would touch rows no part of this plan is responsible for.
 `formatDate` is now imported in that file for the collect dialog, so the change
 is a one-liner per call site whenever it is picked up.
+
+## From plan 15
+
+### 3. Three payment routes still load the row before the access filter
+
+`GET /payments/:id` (`apps/api/src/routes/payments.ts:941`),
+`POST /payments/:id/cancel` (`:1403`) and `GET /payments/manual-marks`
+(`:929`) still select by id alone and check the role afterwards. This is
+Pitfall 5 of the research: not a live hole, because every one of them returns
+404 or 403 before any field reaches the caller, but it is the shape the
+`bankAccounts.ts` IDOR grew out of, and the next person to add a field to one
+of those responses has nothing stopping them.
+
+`loadCollectableRow`, added by plan 15 at `:129`, is the replacement and is
+already used by collect, preview and retry. Converting the three above is a
+mechanical change plus their own route tests.
+
+Found during plan 15 task 1. Not fixed: the plan scopes the helper to the
+three collect-path handlers, and changing `/:id/cancel` also means deciding
+what to do about its `transitionPayment` read-then-write, which plan 21 is
+already touching for the mandate cascade (D-41, D-42). Doing half of that here
+would collide with it.
+
+### 4. `POST /payments/:id/cancel` cancels through a read-then-write
+
+Same file, `:1427`: the handler reads the status, calls GoCardless, then calls
+`transitionPayment`, which is the unlocked read-then-write D-26 names. Two
+cancels of one row can both pass the status check. The money consequence is
+much smaller than the collect's (a double cancel is idempotent at GoCardless
+and the row ends `cancelled` either way), which is why it is deferred rather
+than fixed, but it is the last caller of that pattern on a GoCardless path.
+Plan 21 owns the cancel path, so it belongs there.
