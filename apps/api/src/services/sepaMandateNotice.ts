@@ -4,8 +4,14 @@
  *
  * Both exist because the daily collection job refuses to debit in these
  * situations, and a refusal nobody is told about is rent that is never chased.
- * The payment row itself is never touched beyond the dedupe stamp: it stays
- * pending or failed, so the ordinary reminder ladder keeps running (D-04).
+ * The payment row itself is never touched beyond the dedupe stamp: whoever
+ * called decides the row's status, and for the mandate reasons it stays
+ * pending or failed so the ordinary reminder ladder keeps running (D-04).
+ *
+ * The third caller is the webhook's unreadable-cancellation branch (D-41),
+ * whose row is left cancelled and is NOT chased. That is the one case where
+ * this e-mail is the only thing standing between the landlord and rent that
+ * quietly stops existing, so its copy says exactly that.
  *
  * The one mechanism in this file is the order of two writes. The stamp on the
  * payment row is written BEFORE the e-mail is queued, so a queue failure costs
@@ -34,8 +40,15 @@ const LOG = "[SepaMandateNotice]";
  * apart afterwards. "unconfirmed" is a different situation entirely: a debit
  * was submitted, GoCardless never confirmed it, and Rentular has stopped
  * resubmitting, so only the landlord can find out whether money moved.
+ *
+ * "cancel_unclear" is the only reason whose row is not chased afterwards
+ * (D-41). GoCardless cancelled the debit without a cause Rentular can read,
+ * the row is therefore left cancelled rather than resumed, and nothing
+ * collects it or reminds anyone about it. Its copy has to say so, which is why
+ * it cannot share the mandate paragraphs: those end on the promise that the
+ * rent stays open and the usual reminders apply.
  */
-export type MandateNoticeReason = "missing" | "dead" | "unconfirmed";
+export type MandateNoticeReason = "missing" | "dead" | "unconfirmed" | "cancel_unclear";
 
 export type MandateNoticeVars = {
   name: string | null;
@@ -65,6 +78,7 @@ type NoticeCopy = {
   greeting: (name: string | null) => string;
   mandate: ReasonCopy;
   unconfirmed: ReasonCopy;
+  cancelUnclear: ReasonCopy;
 };
 
 const COPY: Record<"en" | "nl" | "fr" | "de", NoticeCopy> = {
@@ -84,6 +98,15 @@ const COPY: Record<"en" | "nl" | "fr" | "de", NoticeCopy> = {
       paragraphs: (v) => [
         `Rentular submitted a direct debit of ${v.amount} due on ${v.date} for ${v.tenant} at ${v.property}, but GoCardless never confirmed it. Rentular has stopped trying, so that the tenant cannot be debited twice.`,
         "Look up this payment in your GoCardless account. If it exists, mark the payment as paid in Rentular once the money arrives. If it does not exist, cancel the payment in Rentular and record the rent again:",
+        v.url,
+      ],
+    },
+    cancelUnclear: {
+      subject: (p) => `Direct debit cancelled, please check: ${p}`,
+      paragraphs: (v) => [
+        `The direct debit of ${v.amount} due on ${v.date} for ${v.tenant} at ${v.property} was cancelled at GoCardless, and Rentular could not tell why.`,
+        "The payment is now marked as cancelled. It will not be collected and no reminders are sent for it.",
+        "If this rent is still owed, record it again in the payments list:",
         v.url,
       ],
     },
@@ -107,6 +130,15 @@ const COPY: Record<"en" | "nl" | "fr" | "de", NoticeCopy> = {
         v.url,
       ],
     },
+    cancelUnclear: {
+      subject: (p) => `Domiciliëring geannuleerd, graag nakijken: ${p}`,
+      paragraphs: (v) => [
+        `De domiciliëring van ${v.amount} met vervaldag ${v.date} voor ${v.tenant} in ${v.property} is bij GoCardless geannuleerd, en Rentular kon niet vaststellen waarom.`,
+        "De betaling staat nu als geannuleerd. Ze wordt niet geïnd en er worden geen herinneringen voor verstuurd.",
+        "Is deze huur nog verschuldigd, registreer ze dan opnieuw in de betalingslijst:",
+        v.url,
+      ],
+    },
   },
   fr: {
     greeting: (n) => (n ? `Bonjour ${n},` : "Bonjour,"),
@@ -124,6 +156,15 @@ const COPY: Record<"en" | "nl" | "fr" | "de", NoticeCopy> = {
       paragraphs: (v) => [
         `Rentular a envoyé une domiciliation de ${v.amount} à échéance du ${v.date} pour ${v.tenant} à ${v.property}, mais GoCardless ne l'a jamais confirmée. Rentular n'essaie plus, afin que le locataire ne puisse pas être débité deux fois.`,
         "Recherchez ce paiement dans votre compte GoCardless. S'il existe, marquez le paiement comme payé dans Rentular dès réception. S'il n'existe pas, annulez le paiement dans Rentular et enregistrez à nouveau le loyer :",
+        v.url,
+      ],
+    },
+    cancelUnclear: {
+      subject: (p) => `Domiciliation annulée, à vérifier : ${p}`,
+      paragraphs: (v) => [
+        `La domiciliation de ${v.amount} à échéance du ${v.date} pour ${v.tenant} à ${v.property} a été annulée chez GoCardless, et Rentular n'a pas pu en déterminer la raison.`,
+        "Le paiement est maintenant marqué comme annulé. Il ne sera pas encaissé et aucun rappel n'est envoyé.",
+        "Si ce loyer est toujours dû, enregistrez-le à nouveau dans la liste des paiements :",
         v.url,
       ],
     },
@@ -147,6 +188,15 @@ const COPY: Record<"en" | "nl" | "fr" | "de", NoticeCopy> = {
         v.url,
       ],
     },
+    cancelUnclear: {
+      subject: (p) => `Lastschrift storniert, bitte prüfen: ${p}`,
+      paragraphs: (v) => [
+        `Die Lastschrift über ${v.amount} mit Fälligkeit am ${v.date} für ${v.tenant} in ${v.property} wurde bei GoCardless storniert, und Rentular konnte den Grund nicht feststellen.`,
+        "Die Zahlung ist jetzt als storniert markiert. Sie wird nicht eingezogen und es werden keine Erinnerungen dafür versendet.",
+        "Falls diese Miete noch geschuldet ist, erfassen Sie sie erneut in der Zahlungsliste:",
+        v.url,
+      ],
+    },
   },
 };
 
@@ -161,19 +211,36 @@ export function buildMandateNoticeEmail(
   const lang = (locale || "en").slice(0, 2) as keyof typeof COPY;
   const c = COPY[lang] || COPY.en;
   const reason = v.reason ?? "missing";
-  const r = reason === "unconfirmed" ? c.unconfirmed : c.mandate;
+  const r =
+    reason === "unconfirmed" ? c.unconfirmed
+    : reason === "cancel_unclear" ? c.cancelUnclear
+    : c.mandate;
   const body = `${c.greeting(v.name)}\n\n${r.paragraphs(v).join("\n\n")}\n\nRentular\n`;
   return { subject: r.subject(v.property), body };
 }
 
-/** Where the landlord is sent to put it right. */
+/**
+ * Where the landlord is sent to put it right. "cancel_unclear" goes to the
+ * payments list rather than the mandates page: the mandate may be perfectly
+ * fine, and what the landlord has to decide is whether this one row is still
+ * owed and should be recorded again.
+ */
 function noticeUrl(reason: MandateNoticeReason): string {
-  return reason === "unconfirmed" ? `${webBase()}/payments` : `${webBase()}/mandates`;
+  return reason === "unconfirmed" || reason === "cancel_unclear"
+    ? `${webBase()}/payments`
+    : `${webBase()}/mandates`;
 }
 
 /** Which communication kind this notice is logged under. */
 function noticeKind(reason: MandateNoticeReason): string {
-  return reason === "unconfirmed" ? "sepa_debit_unconfirmed" : "sepa_mandate_missing";
+  switch (reason) {
+    case "unconfirmed":
+      return "sepa_debit_unconfirmed";
+    case "cancel_unclear":
+      return "sepa_debit_cancelled_unclear";
+    default:
+      return "sepa_mandate_missing";
+  }
 }
 
 // ---------------------------------------------------------------------------

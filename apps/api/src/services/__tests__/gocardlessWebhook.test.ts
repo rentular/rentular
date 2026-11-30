@@ -411,36 +411,53 @@ describe("a cancelled debit: the instrument failed, not always the debt (D-41)",
     expect(stampClears).toEqual([]);
   });
 
-  it("releases nothing when the row no longer holds the cancelled payment", async () => {
-    // The conditional UPDATE's own WHERE: the row moved on under us, so the
-    // release does not apply and nothing else is written either.
-    payments.find((p) => p.id === "pa")!.gcId = "PM-OTHER";
-    payments.find((p) => p.id === "pa")!.status = "processing";
+  it("releases nothing when the row has moved on under the UPDATE", async () => {
+    // The contract of releaseCancelledDebit, which the real store implements as
+    // one UPDATE whose WHERE is exactly these three conditions. A concurrent
+    // writer that moved the row on, or re-pointed it at another GoCardless
+    // payment, wins: nothing is released and no counter moves.
+    const store = memoryStore();
+    payments = [
+      row({ id: "pa", ownerId: "landlord-a", leaseId: "lease-a", status: "processing", gcId: "PM1" }),
+    ];
+
+    expect(await store.releaseCancelledDebit("pa", "PM-OTHER")).toBe(false);
+    expect(await store.releaseCancelledDebit("other-row", "PM1")).toBe(false);
+    payments[0]!.status = "paid";
+    expect(await store.releaseCancelledDebit("pa", "PM1")).toBe(false);
+
+    expect(payments[0]).toMatchObject({ status: "paid", gcId: "PM1", sepaAttempt: 0 });
+
+    // The same call on a row that still satisfies all three does apply.
+    payments[0]!.status = "processing";
+    expect(await store.releaseCancelledDebit("pa", "PM1")).toBe(true);
+    expect(payments[0]).toMatchObject({ status: "pending", gcId: null, sepaAttempt: 1 });
+  });
+
+  it("logs, and writes nothing else, when the release does not apply", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    // findPayment still sees the row, but the release's WHERE will not match
+    // because the row holds a different GoCardless payment by then.
+    const store = memoryStore();
+    const real = store.releaseCancelledDebit;
+    store.releaseCancelledDebit = async (paymentId, gcPaymentId) => {
+      payments.find((p) => p.id === paymentId)!.gcId = "PM-OTHER";
+      return real(paymentId, gcPaymentId);
+    };
 
     const out = await processGoCardlessEvent(
-      event({
-        action: "cancelled",
-        links: { payment: "PM-OTHER", mandate: "MD1", organisation: "OR-A" },
-        details: withCause("mandate_cancelled"),
-      }),
-      withDeadCause(memoryStore()),
+      cancelEvent(withCause("mandate_cancelled")),
+      withDeadCause(store),
     );
-    expect(out).toBe("processed");
 
-    // Now the same event for a row that is no longer processing.
-    payments.find((p) => p.id === "pa")!.status = "paid";
-    releaseCalls = [];
-    await processGoCardlessEvent(
-      event({
-        id: "EV-2",
-        action: "cancelled",
-        links: { payment: "PM-OTHER", mandate: "MD1", organisation: "OR-A" },
-        details: withCause("mandate_cancelled"),
-      }),
-      withDeadCause(memoryStore()),
-    );
-    expect(payments.find((p) => p.id === "pa")!.status).toBe("paid");
-    expect(payments.find((p) => p.id === "pa")!.sepaAttempt).toBe(0);
+    expect(out).toBe("processed");
+    const pa = payments.find((p) => p.id === "pa")!;
+    expect(pa.status).toBe("processing");
+    expect(pa.sepaAttempt).toBe(0);
+    expect(order.filter((o) => o.startsWith("transition:"))).toEqual([]);
+    expect(notice).not.toHaveBeenCalled();
+    const lines = log.mock.calls.map((args) => String(args[0]));
+    expect(lines.some((l) => l.includes("PM1") && l.includes("nothing released"))).toBe(true);
   });
 
   it("a deliberate cancellation still ends as cancelled, and tells nobody", async () => {

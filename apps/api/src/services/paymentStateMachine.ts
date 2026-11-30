@@ -1,5 +1,5 @@
-import { eq, and, inArray } from "drizzle-orm";
-import { getDb, payments, leases } from "@rentular/db";
+import { eq } from "drizzle-orm";
+import { getDb, payments } from "@rentular/db";
 import { todayInZone } from "../lib/timezone";
 
 // Rentular internal payment statuses (must match payments.status enum)
@@ -46,7 +46,10 @@ export const GC_MANDATE_STATUS_MAP: Record<string, string> = {
   reinstated: "active",
 };
 
-// Mandate statuses that trigger cascade cancellation of pending payments (per D-13)
+// Mandate statuses that mean there is no instrument left to debit with, so the
+// lease is flagged and its mandate id cleared. They do NOT cancel the lease's
+// open payments: the rent is owed whichever way it was going to be paid
+// (D-39), and the webhook's mandate handler writes no payment status at all.
 export const MANDATE_TERMINAL_STATUSES = ["cancelled", "failed", "expired"];
 
 /**
@@ -93,40 +96,4 @@ export async function transitionPayment(
 
   console.log(`[StateMachine] Payment ${paymentId}: ${currentStatus} -> ${newStatus}`);
   return true;
-}
-
-/**
- * Cascade mandate cancellation: cancel all pending/processing payments for leases using this mandate (per D-13).
- * Returns the number of payments cancelled.
- */
-export async function cascadeMandateCancellation(mandateId: string): Promise<number> {
-  const db = getDb();
-
-  // Find leases using this mandate
-  const affectedLeases = await db
-    .select({ id: leases.id })
-    .from(leases)
-    .where(eq(leases.gocardlessMandateId, mandateId));
-
-  if (affectedLeases.length === 0) return 0;
-
-  const leaseIds = affectedLeases.map((l) => l.id);
-
-  // Cancel all pending/processing payments for those leases
-  const result = await db.update(payments)
-    .set({ status: "cancelled", updatedAt: new Date() })
-    .where(
-      and(
-        inArray(payments.leaseId, leaseIds),
-        inArray(payments.status, ["pending", "processing"]),
-      )
-    );
-
-  const count = (result as any)[0]?.affectedRows ?? 0;
-
-  if (count > 0) {
-    console.log(`[StateMachine] Mandate ${mandateId} cascade: cancelled ${count} pending/processing payments across ${leaseIds.length} lease(s)`);
-  }
-
-  return count;
 }
