@@ -1,8 +1,15 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb, leases, paymentAllocations, payments } from "@rentular/db";
 import { isDepositNote, isRemainderNote, REMAINDER_NOTE } from "./expectedPayments";
-import { dueDateForMonth, loadIndexRecords, monthSettlement, type MonthSettlement } from "./monthReceived";
-import { loadLeaseDeductions } from "./rentDeductions";
+import {
+  dueDateForMonth,
+  loadIndexRecords,
+  monthSettlement,
+  type IndexRecord,
+  type MonthSettlement,
+  type PaidRowLike,
+} from "./monthReceived";
+import { loadLeaseDeductions, type DeductionRow } from "./rentDeductions";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -95,6 +102,69 @@ export function sweepMonths(
 }
 
 /**
+ * The paid-but-short rent months of a back-dated indexation that lie beyond the
+ * sweep's reach (D-37).
+ *
+ * The sweep looks back REMAINDER_LOOKBACK_MONTHS months, but a commercial
+ * indexation may start up to about twelve months back, so months older than
+ * that get no remainder row: the difference is owed in the contract balance and
+ * is never billed, collected or chased. This function only counts those months,
+ * so the indexation apply result can tell the landlord how many there are. It
+ * writes nothing and changes no behaviour; per D-36 the lookback and the dating
+ * of remainder rows are deliberate and stay as they are.
+ *
+ * A month with nothing received is left out: its open row is raised to the new
+ * rent by the indexation apply, so it stays collectable. Counted months are the
+ * ones that received money, are still short, and no sweep will ever look at.
+ */
+export function unbilledArrearsMonths(input: {
+  lease: {
+    monthlyRent: string | number | null;
+    monthlyCharges: string | number | null;
+    paymentDay: number | null;
+    startDate: string | null;
+    endDate: string | null;
+  };
+  rows: PaidRowLike[];
+  allocations: Array<{ periodMonth: string; amount: string | number }>;
+  records: IndexRecord[];
+  deductions: DeductionRow[];
+  effectiveDate: string;
+  today: string;
+}): string[] {
+  const { lease } = input;
+  const start = lease.startDate ? String(lease.startDate).slice(0, 10) : undefined;
+  const effective = String(input.effectiveDate).slice(0, 10);
+  // The oldest month the sweep can reach, from the same constant and the same
+  // month arithmetic sweepMonths uses, so the two cannot drift apart.
+  const oldestSwept = shiftMonth(input.today.slice(0, 7), -REMAINDER_LOOKBACK_MONTHS);
+
+  const out: string[] = [];
+  let month = effective.slice(0, 7);
+  // One iteration per month, bounded so a bad effective date cannot spin.
+  for (let i = 0; i < 240 && month < oldestSwept; i++, month = shiftMonth(month, 1)) {
+    const due = dueDateForMonth(month, lease.paymentDay);
+    if (due < effective) continue;
+    if (start && due < start) continue;
+    const allocationSum = input.allocations
+      .filter((a) => a.periodMonth === month)
+      .reduce((s, a) => s + (Number(a.amount) || 0), 0);
+    const settlement = monthSettlement({
+      rows: input.rows,
+      allocationSum,
+      records: input.records,
+      monthlyRent: Number(lease.monthlyRent) || 0,
+      monthlyCharges: Number(lease.monthlyCharges) || 0,
+      deductions: input.deductions,
+      month,
+      paymentDay: lease.paymentDay,
+    });
+    if (settlement.received > 0 && !settlement.settled) out.push(month);
+  }
+  return out;
+}
+
+/**
  * Give every partly paid rent month of the active leases a pending row for
  * exactly the missing amount, so the overdue reminders pick it up like any
  * unpaid rent. Idempotent: an existing remainder row is updated, a stale one
@@ -103,8 +173,11 @@ export function sweepMonths(
 export async function sweepRemainderRows(
   db: Db,
   today: string,
-): Promise<{ inserted: number; updated: number; cancelled: number }> {
-  const counts = { inserted: 0, updated: 0, cancelled: 0 };
+): Promise<{ inserted: number; updated: number; cancelled: number; skipped: number }> {
+  // `skipped` counts rows that changed between the sweep's read and its write,
+  // so they were left as they are. The next sweep reads them again and decides
+  // afresh.
+  const counts = { inserted: 0, updated: 0, cancelled: 0, skipped: 0 };
   const active = await db
     .select({
       id: leases.id,
@@ -192,19 +265,56 @@ export async function sweepRemainderRows(
             console.log(`[Remainder] lease ${lease.id} ${month}: pending remainder of ${amount} added`);
           } else if (action.kind === "update") {
             const amount = String(action.amount);
-            await db
-              .update(payments)
-              .set({ amount, rentAmount: amount, updatedAt: new Date() })
-              .where(eq(payments.id, action.id));
-            counts.updated++;
-            console.log(`[Remainder] lease ${lease.id} ${month}: remainder ${action.id} set to ${amount}`);
+            const read = rows.find((r) => r.id === action.id);
+            // A remainder row is collectable, so this is a read-then-write on a
+            // row that any other writer may claim at any moment: the daily
+            // collection job or a manual Collect can move it to processing and
+            // submit a debit between the select above and this write. Rewriting
+            // the amount of a claimed row would make a later resume derive a
+            // different idempotency key from the new amount, which is a second
+            // debit against the tenant. The write therefore binds the state it
+            // decided on: this row, still pending, still the amount that was
+            // read. Nothing about when either job runs makes this safe.
+            const result = read
+              ? ((await db
+                  .update(payments)
+                  .set({ amount, rentAmount: amount, updatedAt: new Date() })
+                  .where(
+                    and(
+                      eq(payments.id, action.id),
+                      eq(payments.status, "pending"),
+                      eq(payments.amount, String(read.amount)),
+                    ),
+                  )) as Array<{ affectedRows?: number }>)
+              : [];
+            if ((result?.[0]?.affectedRows ?? 0) > 0) {
+              counts.updated++;
+              console.log(`[Remainder] lease ${lease.id} ${month}: remainder ${action.id} set to ${amount}`);
+            } else {
+              counts.skipped++;
+              console.log(
+                `[Remainder] lease ${lease.id} ${month}: remainder ${action.id} changed since it was read, left as it is`,
+              );
+            }
           } else {
-            await db
+            // Same reasoning as the update above: the row may have been claimed
+            // since it was read, so the write is conditional and its outcome is
+            // counted rather than assumed.
+            const result = (await db
               .update(payments)
               .set({ status: "cancelled", updatedAt: new Date() })
-              .where(and(eq(payments.id, action.id), eq(payments.status, "pending")));
-            counts.cancelled++;
-            console.log(`[Remainder] lease ${lease.id} ${month}: stale remainder ${action.id} cancelled`);
+              .where(and(eq(payments.id, action.id), eq(payments.status, "pending")))) as Array<{
+              affectedRows?: number;
+            }>;
+            if ((result?.[0]?.affectedRows ?? 0) > 0) {
+              counts.cancelled++;
+              console.log(`[Remainder] lease ${lease.id} ${month}: stale remainder ${action.id} cancelled`);
+            } else {
+              counts.skipped++;
+              console.log(
+                `[Remainder] lease ${lease.id} ${month}: remainder ${action.id} changed since it was read, left as it is`,
+              );
+            }
           }
         }
       }
