@@ -42,7 +42,24 @@
  * same command again with --apply.
  */
 
-import { leases } from "@rentular/db";
+import { fileURLToPath } from "node:url";
+import { and, eq, sql } from "drizzle-orm";
+import {
+  communications,
+  getDb,
+  leaseTenants,
+  leases,
+  properties,
+  smtpSettings,
+  tenants,
+  users,
+} from "@rentular/db";
+import { sendEmailLogged } from "../lib/communicationLog";
+
+type Db = ReturnType<typeof getDb>;
+
+const USAGE =
+  "Usage: pnpm --filter @rentular/api exec tsx src/scripts/fireAlarmReminder.ts [--owner <id> | --all-owners] [--apply]";
 
 /** Campaign tag written to communications.metadata and read back to skip. */
 export const CAMPAIGN = "fire-alarm-2026-12";
@@ -349,4 +366,338 @@ export function groupRecipients(rows: RecipientRow[]): {
   }));
 
   return { recipients, noEmail: noEmail.size };
+}
+
+/**
+ * The recipient read's column map.
+ *
+ * The lease columns come from LEASE_COLUMNS rather than being named again, so
+ * this file has exactly one place where lease columns are listed and no bare
+ * select can creep back in. See the note above LEASE_COLUMNS.
+ */
+const RECIPIENT_COLUMNS = {
+  tenantId: tenants.id,
+  ownerId: LEASE_COLUMNS.ownerId,
+  ownerEmail: users.email,
+  firstName: tenants.firstName,
+  lastName: tenants.lastName,
+  email: tenants.email,
+  language: tenants.language,
+  leaseId: LEASE_COLUMNS.id,
+  propertyId: properties.id,
+  street: properties.street,
+  streetNumber: properties.streetNumber,
+  box: properties.box,
+  postalCode: properties.postalCode,
+  city: properties.city,
+};
+
+/**
+ * The tenant id of an already sent message, dug out of the metadata json.
+ *
+ * communications has no tenant id column, so the campaign and the tenant both
+ * live in metadata. On MariaDB the json column can come back as a string, so
+ * the extraction happens in SQL rather than by reading row.metadata as an
+ * object.
+ */
+const SENT_TENANT_COLUMNS = {
+  tenantId: sql<string>`JSON_UNQUOTE(JSON_EXTRACT(${communications.metadata}, '$.tenantId'))`,
+};
+
+/** Owners that have their own SMTP settings. The fact only, nothing else. */
+const SMTP_OWNER_COLUMNS = {
+  ownerId: smtpSettings.ownerId,
+};
+
+type SendFn = (
+  options: Parameters<typeof sendEmailLogged>[0],
+  log: Parameters<typeof sendEmailLogged>[1],
+) => Promise<void>;
+
+export interface RunOptions extends Options {
+  db?: Db;
+  log?: (line: string) => void;
+  send?: SendFn;
+  sleep?: (ms: number) => Promise<void>;
+  delayMs?: number;
+}
+
+export interface RunResult {
+  recipients: number;
+  sent: number;
+  failed: number;
+  skippedNoEmail: number;
+  skippedAlreadySent: number;
+  byLanguage: Record<Language, number>;
+  byOwner: Record<string, number>;
+  /** Owners in the send set that mail through their own SMTP settings. */
+  ownersWithSmtp: number;
+  /** Owners in the send set whose mail leaves as the platform address. */
+  ownersWithoutSmtp: number;
+  /** Recipients whose landlord has no address to reply to. */
+  noReplyTo: number;
+  failedByCode: Record<string, number>;
+}
+
+/**
+ * A coarse label for a failed send.
+ *
+ * Never the error itself: an SMTP rejection repeats the recipient address and
+ * provider errors can carry credentials. The full text is already on the
+ * communications row, written by markCommunication, which is where to look.
+ */
+function coarseCode(err: unknown): string {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^[A-Z0-9_]+$/.test(code) ? code : "UNKNOWN";
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function run(opts: RunOptions): Promise<RunResult> {
+  const log = opts.log ?? ((line: string) => console.log(line));
+  const send = opts.send ?? sendEmailLogged;
+  const sleep = opts.sleep ?? wait;
+  // Mirrors MAX_EMAILS_PER_MINUTE and DELAY_BETWEEN_MS in
+  // jobs/emailQueueWorker.ts. That module cannot be imported here: importing
+  // it starts a BullMQ worker that retries Redis forever. sendEmail itself
+  // applies no limit of any kind, so without this the whole run would hit a
+  // landlord's relay at once.
+  const delayMs =
+    opts.delayMs ?? Math.ceil(60000 / (Number(process.env.EMAIL_RATE_LIMIT) || 30));
+
+  log(
+    opts.apply
+      ? "APPLY: emails will be sent"
+      : "DRY RUN: nothing will be sent",
+  );
+  log(`scope: ${opts.ownerId ? `owner ${opts.ownerId}` : "all owners"}`);
+
+  // After the two lines above on purpose: the mode and the scope are what the
+  // operator checks first, and they should be on screen even when opening the
+  // connection is what fails.
+  const db = opts.db ?? getDb();
+
+  // Read 1, the recipients. The owner equality inside the joins is the
+  // ownership check: a tenant or a property belonging to another landlord can
+  // never ride along on a lease, and the lease owner is the only owner whose
+  // SMTP settings and reply address are used. Email is deliberately not
+  // filtered in SQL, because the tenants without one have to be counted.
+  const recipientConditions = [
+    eq(LEASE_COLUMNS.status, "active"),
+    eq(tenants.isArchived, false),
+  ];
+  if (opts.ownerId) {
+    recipientConditions.push(eq(LEASE_COLUMNS.ownerId, opts.ownerId));
+  }
+  const rows = (await db
+    .select(RECIPIENT_COLUMNS)
+    .from(leaseTenants)
+    .innerJoin(leases, eq(LEASE_COLUMNS.id, leaseTenants.leaseId))
+    .innerJoin(
+      tenants,
+      and(
+        eq(tenants.id, leaseTenants.tenantId),
+        eq(tenants.ownerId, LEASE_COLUMNS.ownerId),
+      ),
+    )
+    .innerJoin(
+      properties,
+      and(
+        eq(properties.id, LEASE_COLUMNS.propertyId),
+        eq(properties.ownerId, LEASE_COLUMNS.ownerId),
+      ),
+    )
+    .innerJoin(users, eq(users.id, LEASE_COLUMNS.ownerId))
+    .where(and(...recipientConditions))) as unknown as RecipientRow[];
+
+  const { recipients, noEmail } = groupRecipients(rows);
+
+  // Read 2, who was already mailed under this campaign. Only a sent row
+  // counts: a row still queued or failed is retried on the next run.
+  const sentConditions = [
+    eq(communications.channel, "email"),
+    eq(communications.type, "other"),
+    eq(communications.status, "sent"),
+    sql`JSON_UNQUOTE(JSON_EXTRACT(${communications.metadata}, '$.campaign')) = ${CAMPAIGN}`,
+  ];
+  if (opts.ownerId) {
+    sentConditions.push(eq(communications.ownerId, opts.ownerId));
+  }
+  const sentRows = (await db
+    .select(SENT_TENANT_COLUMNS)
+    .from(communications)
+    .where(and(...sentConditions))) as unknown as Array<{
+    tenantId: string | null;
+  }>;
+  const alreadySent = new Set(
+    sentRows.map((r) => r.tenantId).filter((id): id is string => Boolean(id)),
+  );
+
+  const ordered = [...recipients].sort(
+    (a, b) =>
+      a.ownerId.localeCompare(b.ownerId) || a.tenantId.localeCompare(b.tenantId),
+  );
+  const toSend = ordered.filter((r) => !alreadySent.has(r.tenantId));
+  const skippedAlreadySent = ordered.length - toSend.length;
+
+  // Read 3, which of those landlords has its own SMTP settings. The operator
+  // needs to know before applying whether tomorrow's mail leaves as the
+  // landlord or as the platform address.
+  const smtpBase = db.select(SMTP_OWNER_COLUMNS).from(smtpSettings);
+  const smtpRows = (await (opts.ownerId
+    ? smtpBase.where(eq(smtpSettings.ownerId, opts.ownerId))
+    : smtpBase)) as unknown as Array<{ ownerId: string }>;
+  const ownSmtp = new Set(smtpRows.map((r) => r.ownerId));
+
+  const byLanguage: Record<Language, number> = { nl: 0, fr: 0, de: 0, en: 0 };
+  const byOwner: Record<string, number> = {};
+  for (const r of toSend) {
+    byLanguage[r.language]++;
+    byOwner[r.ownerId] = (byOwner[r.ownerId] ?? 0) + 1;
+  }
+
+  const ownersInRun = [...new Set(toSend.map((r) => r.ownerId))].sort();
+  const ownersWithSmtp = ownersInRun.filter((id) => ownSmtp.has(id)).length;
+  const noReplyTo = toSend.filter((r) => !r.ownerEmail).length;
+
+  const result: RunResult = {
+    recipients: recipients.length,
+    sent: 0,
+    failed: 0,
+    skippedNoEmail: noEmail,
+    skippedAlreadySent,
+    byLanguage,
+    byOwner,
+    ownersWithSmtp,
+    ownersWithoutSmtp: ownersInRun.length - ownersWithSmtp,
+    noReplyTo,
+    failedByCode: {},
+  };
+
+  log(`recipients: ${result.recipients}`);
+  log(
+    `to send by language: ${LANGUAGES.map((l) => `${l} ${byLanguage[l]}`).join(", ")}`,
+  );
+  log(
+    `to send by owner: ${
+      ownersInRun.length
+        ? ownersInRun.map((id) => `${id} ${byOwner[id]}`).join(", ")
+        : "none"
+    }`,
+  );
+  log(`skipped, no email: ${result.skippedNoEmail}`);
+  log(`skipped, already sent: ${result.skippedAlreadySent}`);
+  log(
+    `own smtp settings: ${
+      ownersInRun.length
+        ? ownersInRun.map((id) => `${id} ${ownSmtp.has(id) ? "yes" : "no"}`).join(", ")
+        : "none"
+    }`,
+  );
+  log(
+    `senders: ${result.ownersWithSmtp} with their own smtp settings, ` +
+      `${result.ownersWithoutSmtp} without, whose mail leaves as the platform address`,
+  );
+  log(`no reply-to: ${result.noReplyTo} (landlord has no address on file)`);
+
+  if (!opts.apply) {
+    log(`would send: ${toSend.length}`);
+    if (!opts.ownerId && !opts.allOwners) {
+      log("to send, run the same command again with --apply and --owner <id> or --all-owners");
+    }
+    return result;
+  }
+
+  const perMinute = Math.max(1, Math.round(60000 / delayMs));
+  const minutes = Math.ceil(((toSend.length - 1) * delayMs) / 60000);
+  log(
+    `pacing: 1 email every ${delayMs} ms (${perMinute} per minute), about ` +
+      `${minutes} ${minutes === 1 ? "minute" : "minutes"} in total`,
+  );
+
+  for (let i = 0; i < toSend.length; i++) {
+    const r = toSend[i];
+    // Between sends only, never after the last one.
+    if (i > 0) await sleep(delayMs);
+
+    const addresses = r.properties.map((p) => formatAddress(r.language, p));
+    const { subject, body } = buildMessage(r.language, r.firstName, addresses);
+
+    try {
+      await send(
+        {
+          to: r.email,
+          subject,
+          body,
+          ownerId: r.ownerId,
+          // The copy tells the tenant to contact their landlord, so a reply
+          // has to reach the landlord and not the platform's noreply address.
+          ...(r.ownerEmail ? { replyTo: r.ownerEmail } : {}),
+        },
+        {
+          ownerId: r.ownerId,
+          leaseId: r.leaseIds[0],
+          type: "other",
+          recipientName: `${r.firstName} ${r.lastName}`,
+          metadata: {
+            campaign: CAMPAIGN,
+            tenantId: r.tenantId,
+            leaseIds: r.leaseIds,
+            trigger: "manual",
+          },
+        },
+      );
+      result.sent++;
+    } catch (err) {
+      const code = coarseCode(err);
+      result.failed++;
+      result.failedByCode[code] = (result.failedByCode[code] ?? 0) + 1;
+      log(`send failed, owner ${r.ownerId}, error code ${code}`);
+    }
+  }
+
+  log(`sent: ${result.sent}`);
+  log(`failed: ${result.failed}`);
+  if (result.failed > 0) {
+    log(
+      `failed by code: ${Object.entries(result.failedByCode)
+        .map(([code, count]) => `${code} ${count}`)
+        .join(", ")}`,
+    );
+  }
+
+  return result;
+}
+
+export async function main(argv: string[]): Promise<number> {
+  const parsed = parseArgs(argv);
+  if (!parsed.ok) {
+    // Before getDb(), so a refused run never opens a connection.
+    console.log(parsed.error);
+    console.log(USAGE);
+    return 2;
+  }
+
+  const result = await run(parsed.options);
+  return result.failed > 0 ? 1 : 0;
+}
+
+// Only run main() when this module is the process entrypoint, so importing it
+// from the unit test never opens a database connection.
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  main(process.argv.slice(2))
+    .then((code) => process.exit(code))
+    .catch((err) => {
+      // The error itself stays out of the output for the same reason a failed
+      // send does: it can carry an address or a credential. The hint is a
+      // fixed string, because a run that dies before the first read is almost
+      // always the environment, and UNKNOWN on its own says too little.
+      console.error(`[FireAlarmReminder] failed, error code ${coarseCode(err)}`);
+      console.error(
+        "[FireAlarmReminder] if this died before any count, check that the API environment is in the shell (DB_HOST, DB_NAME, DB_USER, DB_PASSWORD)",
+      );
+      process.exit(1);
+    });
 }
