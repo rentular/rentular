@@ -203,8 +203,10 @@ import {
   type RecipientRow,
 } from "../fireAlarmReminder";
 
-const EN_DASH = "–";
-const EM_DASH = "—";
+// Built from code points on purpose: writing the characters themselves would
+// put them in this file, which the project rule and the plan's own grep forbid.
+const EN_DASH = String.fromCharCode(0x2013);
+const EM_DASH = String.fromCharCode(0x2014);
 
 /** One joined row as the recipient read returns it. */
 function row(over: Partial<RecipientRow> = {}): RecipientRow {
