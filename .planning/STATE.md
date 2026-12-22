@@ -104,6 +104,7 @@ Plans: 20 in 6 waves (numbered 01 to 21, no 08). Waves 1 to 4 autonomous; wave 5
 - Phase 12 added: Billing and plan limits aligned with the public pricing (Onbeperkt EUR 19/month excl. VAT, 3-property free limit, SMS on Onbeperkt only, bank tracking 5 euro per account)
 - Phase 11.2 inserted after Phase 11: Aangetekende ingebrekestelling genereren bij huurachterstal (URGENT)
 - Phase 13 added: Google sign-in inside the Android app via Custom Tabs and verified App Links (OAuth leg in a Custom Tab, single-use challenge-bound handoff code back through an App Link so NextAuth sets the WebView session cookie; canonical origin only, self-hosted keeps email and password)
+- Phase 14 added: Digital signing of the rental agreement and key receipt via holosign.co. Rentular generates both documents on the existing A4 letter engine (neither exists today) and sends them from one shared Rentular Holosign account, both owner decisions taken on 2026-12-22 over the alternatives of per-landlord API keys and landlord-uploaded PDFs. Carries three owner checkpoints: the $19 Unlimited plan before the first real lease (the free tier is 5 documents a month platform-wide), a DPA with Move47 LLC with the hosting location recorded, and approval of the lease clause text per language and region.
 
 ### Decisions
 

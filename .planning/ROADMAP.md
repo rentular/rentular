@@ -389,3 +389,21 @@ Plans:
 - [ ] 13-10-PLAN.md: version bump to 4, optional fingerprints, APK rebuilt on the Mac and published (checkpoints)
 - [ ] 13-11-PLAN.md: device verification of both paths, App Link approved (no tap) and denied (one tap) (checkpoints, gate for MOB-02)
 - [ ] 13-12-PLAN.md: fingerprints live, Android verifies the App Link by itself (checkpoints, MOB-05, not a gate)
+
+### Phase 14: Digital signing of the rental agreement and key receipt via holosign.co
+
+**Goal:** A landlord sends the rental agreement and the key receipt for signature from the lease page, the tenant signs in the browser from an emailed link without any account, and the completed certificate-stamped PDF comes back and is stored by Rentular against the lease. Nothing in the repo generates either document today, so the phase builds both on the existing A4 engine (`apps/api/src/lib/letterDocument.ts` rendered by `apps/api/src/lib/pdfLetter.ts`) and then sends them through holosign.co from one shared Rentular account.
+**Requirements**: SIG-01 (send the rental agreement and track status), SIG-02 (send the key receipt), SIG-03 (both documents generated from lease data in en/nl/fr/de, region-aware and type-aware), SIG-04 (signature fields derived from the renderer's own draw pass), SIG-05 (completed PDF stored by Rentular, and arrives even when a webhook is missed), SIG-06 (webhook deliveries authenticated over the raw body and deduplicated), SIG-07 (quota, rate-limit and not-ready failures named accurately to the landlord), SIG-08 (nothing claims a qualified electronic signature)
+**Success criteria:**
+1. From a lease, the landlord sends the rental agreement. The tenant receives an email, opens the link with no Rentular and no Holosign account, and signs; the landlord signs; the lease page then shows the request completed and offers the certificate-stamped PDF from Rentular's own storage, not from Holosign.
+2. The same flow works for the key receipt, independently of whether the agreement has been signed.
+3. The generated agreement renders in all four languages and for each region (flanders, wallonia, brussels) and lease type the app supports, with Belgian date and amount formatting, and with names outside Latin-1 intact (the embedded Liberation Sans and NFC normalisation the existing renderer already guarantees).
+4. Every signature field in a sent document sits where the renderer drew its anchor. A test asserts the Holosign field metadata is derived from the anchors the draw pass returned, and a coordinate expressed in points or pixels fails that test instead of reaching the API, where out-of-range values are accepted silently.
+5. A `completed` event that never reaches the receiver still completes the request within one reconciliation run, because Holosign's retry queue is currently drained by a once-daily cron. A forged, altered or stale `Holosign-Signature` changes nothing and is recorded as rejected.
+6. When the shared account's monthly send quota is exhausted the landlord sees a message naming the quota and the period rather than a generic failure, and no UI string, email or document footer anywhere claims a qualified electronic signature.
+**Owner checkpoints (each gates its own criterion, none blocks the code):** the shared Holosign account is on the $19/month Unlimited plan before the first real lease is sent (the free tier's 5 documents per month is platform-wide under a shared key, and an agreement plus a key receipt is 2 of them); a data processing agreement with Move47 LLC is signed and the document hosting location recorded, before any real tenant data flows; and the lease clause text is approved per language and per region.
+**Depends on:** Phase 10 (production deploy on the canonical origin, for the HTTPS webhook receiver)
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /bm:plan-phase 14 to break down)
