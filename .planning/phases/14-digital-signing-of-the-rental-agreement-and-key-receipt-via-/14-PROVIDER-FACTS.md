@@ -23,11 +23,16 @@ integration are on every plan. Document quota is the only metered difference, an
 spec says so explicitly: a quota refusal is "a metered quota on sends, never a paid-feature
 gate".
 
-Rentular sends from **one shared account**, so those 5 free documents are the whole
-platform's monthly allowance, and one lease plus one key receipt consumes 2 of them. The
-legal entity behind Holosign is **Move47 LLC** (from the JSON-LD on their site); the site
-footer says "Made in EU". Where documents are actually hosted is not stated anywhere
-public and has to be asked.
+**Superseded on 2026-12-22:** the original decision was one shared Rentular account, which
+would have made those 5 free documents the whole platform's monthly allowance. The owner
+reversed it the same day: Rentular will not pay for Holosign, so each landlord registers
+their own account and the 5 free documents a month are per landlord. A lease plus a key
+receipt is 2 of them, which is workable for a small landlord and is the landlord's own call
+to upgrade.
+
+The legal entity behind Holosign is **Move47 LLC** (from the JSON-LD on their site); the
+site footer says "Made in EU". Where documents are actually hosted is not stated anywhere
+public.
 
 ## Authentication
 
@@ -196,13 +201,22 @@ with FOD Financien within two months stays the landlord's obligation, already tr
 The owner knows Holosign's creator personally, so these can simply be asked
 (hello@holosign.co):
 
-1. Where are uploaded and completed documents stored, and in which jurisdiction? Needed for
-   the DPA and for the privacy statement.
-2. What is the retention policy for completed documents and their certificates?
-3. Is the daily-cron retry drain going to be replaced by the documented backoff, and when?
+1. **Is there a partner provisioning path or an OAuth flow, or could there be?** This is now
+   the most valuable question. The owner decided on 2026-12-22 that each landlord registers
+   their own Holosign account rather than Rentular paying for a shared one, and asked that
+   connecting it involve leaving Rentular as little as possible. The published API has no
+   OAuth and no account or key provisioning: a landlord must sign up on holosign.co and
+   generate a key by hand under Settings then API Key. With a provisioning path the whole
+   connect step could happen inside Rentular. Without one, the best achievable is a guided
+   panel, a deep link, a paste and a live validation.
+2. Where are uploaded and completed documents stored, and in which jurisdiction? No longer
+   needed for a Rentular DPA under the per-landlord model, but each landlord is the
+   controller of their own tenants' data and will be asked by their own tenants.
+3. What is the retention policy for completed documents and their certificates?
+4. Is the daily-cron retry drain going to be replaced by the documented backoff, and when?
    Our reconciler interval can relax if it is.
-4. Does `expiry_days` have a default, and what is it? The captured walkthrough showed
+5. Does `expiry_days` have a default, and what is it? The captured walkthrough showed
    `expires_at` at +14 days without the field being passed.
-5. Is there a sandbox or test environment distinct from production? The spec lists only one
+6. Is there a sandbox or test environment distinct from production? The spec lists only one
    server, `https://app.holosign.co`, described as Production, while the quickstart says its
    captured run was "against the test environment".

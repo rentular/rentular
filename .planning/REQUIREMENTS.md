@@ -72,12 +72,13 @@ Requirements for initial release. Each maps to roadmap phases.
 - [ ] **SIG-04**: Signature fields are placed from the anchors the PDF renderer returned for the pass that produced the bytes, never from hand-tuned coordinates (the API accepts out-of-range values silently)
 - [ ] **SIG-05**: The completed certificate-stamped PDF is stored by Rentular and reaches the lease even when a webhook delivery is missed, since Holosign's retry queue currently drains once a day
 - [ ] **SIG-06**: Webhook deliveries are verified as HMAC-SHA256 over the raw body joined to the signed timestamp, compared in constant time, replay-windowed and deduplicated; an unverified delivery changes nothing
-- [ ] **SIG-07**: Quota (402), rate-limit (429) and not-yet-ready (409) outcomes are named accurately to the landlord, branching on the error code and never on the message text
+- [ ] **SIG-07**: Quota (402), rate-limit (429) and not-yet-ready (409) outcomes are named accurately to the landlord, branching on the error code and never on the message text. A quota refusal names that landlord's own monthly allowance, five documents on Holosign's free plan
 - [ ] **SIG-08**: No UI string, email or document footer claims a qualified electronic signature. What Holosign produces is an advanced signature with a SHA-256 certificate and an audit trail
 - [ ] **SIG-09**: Clauses can be switched on per lease, and each optional clause shows the landlord its enforceability verdict for that lease's own region and type before it is included. A clause the regional statute voids in that configuration cannot be printed
 - [ ] **SIG-10**: A student lease is generated from its own document, with its own mandatory content, its own termination grounds and no tacit renewal, not a residential lease with a different heading
 - [ ] **SIG-11**: Clause text is selected per region (flanders, wallonia, brussels) and per lease type. No clause is shared across regions unless that sharing was reviewed and recorded
 - [ ] **SIG-12**: A landlord can attach an agreement they already have to any lease, new or existing, and send that for signature instead of a generated one, with the same tenant experience
+- [ ] **SIG-14**: A landlord connects their own Holosign account from Rentular Settings with as little leaving the site as Holosign's own signup allows. The key is validated against Holosign before it is stored, stored encrypted at rest, and a key revoked by regeneration is detected and surfaced as a reconnect prompt, not as a failed send
 - [ ] **SIG-13**: The inventory-expert clause names one entity for both the ingoing and the outgoing inventory, says who pays, and describes a binding third-party finding accurately rather than claiming it is beyond review
 
 ### Tenant Accounts (Phase 15)
