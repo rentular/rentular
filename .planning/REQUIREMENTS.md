@@ -90,6 +90,12 @@ Requirements for initial release. Each maps to roadmap phases.
 - [ ] **TEN-06**: A tenant session is never treated as a landlord session on any route in the API, including routes that predate tenant accounts
 - [ ] **TEN-07**: The tenant FAQ answers in nl, fr, de and en, names the region where an answer differs by region, and does not present itself as legal advice
 - [ ] **TEN-08**: "View as tenant" is read-only, audited per entry, scoped to the landlord's own current and past tenants, and renders the landlord's own data in the tenant's layout rather than minting a tenant session
+- [ ] **TEN-09**: The FAQ ships with the agreed starting set of answers, each one split into what the tenant does and what the landlord does: rodents and vermin, a water leak, smoke detectors, heating and boiler service, blocked drains, mould and ventilation, small repairs versus structural ones, who insures what, and what to do when something breaks outside office hours
+- [ ] **TEN-10**: FAQ answers may be written from the landlord's side and may emphasise the tenant's own duties wherever the law genuinely places them, but may never assert a duty the law does not impose. Tone leans, facts do not
+
+### Notifications (Phase 15 addition)
+
+- [ ] **NTF-08**: Tenants receive a recurring reminder to test their smoke detectors and replace a replaceable battery, in their own language, sent from their landlord's own SMTP, logged, and never sent twice for the same occurrence
 
 ### Smovin Import (Beta)
 
