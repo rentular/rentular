@@ -191,17 +191,22 @@ vi.mock("../../lib/communicationLog", () => ({
   sendEmailLogged: vi.fn(),
 }));
 
+import { sendEmailLogged } from "../../lib/communicationLog";
 import {
   CAMPAIGN,
   LEASE_COLUMNS,
   buildMessage,
   formatAddress,
   groupRecipients,
+  main,
   parseArgs,
   resolveLanguage,
+  run,
   type Language,
   type RecipientRow,
 } from "../fireAlarmReminder";
+
+const sendMock = vi.mocked(sendEmailLogged);
 
 // Built from code points on purpose: writing the characters themselves would
 // put them in this file, which the project rule and the plan's own grep forbid.
@@ -229,11 +234,49 @@ function row(over: Partial<RecipientRow> = {}): RecipientRow {
   };
 }
 
+/** Queue the three reads run() makes, in the order it makes them. */
+function setReads(
+  recipientRows: unknown[],
+  alreadySent: unknown[] = [],
+  smtpOwners: unknown[] = [],
+): void {
+  resultQueue = [recipientRows, alreadySent, smtpOwners];
+}
+
+/** A log sink plus the lines it collected. */
+function sink(): { log: (line: string) => void; lines: string[] } {
+  const lines: string[] = [];
+  return { log: (line: string) => void lines.push(line), lines };
+}
+
+/**
+ * The whole point of the output rules: nothing a tenant could be identified
+ * by, and no address, may reach a shared box or a pasted chat message.
+ */
+function expectNoPrivateData(lines: string[], rows: RecipientRow[]): void {
+  const text = lines.join("\n");
+  for (const r of rows) {
+    for (const value of [
+      r.firstName,
+      r.lastName,
+      (r.email ?? "").trim(),
+      (r.ownerEmail ?? "").trim(),
+      r.leaseId,
+      r.street,
+      r.city,
+    ]) {
+      if (value) expect(text).not.toContain(value);
+    }
+  }
+}
+
 beforeEach(() => {
   selects.length = 0;
   writes.length = 0;
   resultQueue = [];
   vi.clearAllMocks();
+  sendMock.mockReset();
+  sendMock.mockResolvedValue(undefined);
 });
 
 describe("parseArgs", () => {
@@ -459,5 +502,472 @@ describe("LEASE_COLUMNS", () => {
 describe("CAMPAIGN", () => {
   it("Test 18: is the dated campaign tag the skip read looks for", () => {
     expect(CAMPAIGN).toBe("fire-alarm-2026-12");
+  });
+});
+
+describe("run, dry run", () => {
+  it("Test 21: sends nothing, writes nothing, waits for nothing", async () => {
+    const rows = [
+      row(),
+      row({
+        tenantId: "tenant-2",
+        firstName: "Luc",
+        lastName: "Dejaeghere",
+        email: "luc@example.test",
+        language: "fr",
+        leaseId: "lease-2",
+        propertyId: "property-2",
+        street: "Zuidstraat",
+        streetNumber: "4",
+        postalCode: "8000",
+        city: "Brugge",
+      }),
+    ];
+    setReads(rows);
+    const { log, lines } = sink();
+    const send = vi.fn();
+    const sleep = vi.fn();
+
+    const result = await run({
+      apply: false,
+      allOwners: false,
+      db: fakeDb as never,
+      log,
+      send,
+      sleep,
+      delayMs: 10,
+    });
+
+    expect(send).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(sleep).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+    expect(lines[0].startsWith("DRY RUN")).toBe(true);
+    expect(result.recipients).toBe(2);
+    expect(result.sent).toBe(0);
+    expectNoPrivateData(lines, rows);
+  });
+
+  it("Test 22: closes with the hint that --apply needs a scope", async () => {
+    setReads([row()]);
+    const { log, lines } = sink();
+
+    await run({
+      apply: false,
+      allOwners: false,
+      db: fakeDb as never,
+      log,
+      send: vi.fn(),
+      sleep: vi.fn(),
+    });
+
+    const text = lines.join("\n");
+    expect(text).toContain("would send: 1");
+    expect(text).toContain("--all-owners");
+  });
+});
+
+describe("main", () => {
+  it("Test 23: refuses --apply without a scope and reads nothing", async () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const code = await main(["--apply"]);
+      expect(code).toBe(2);
+      expect(selects).toHaveLength(0);
+      expect(sendMock).not.toHaveBeenCalled();
+      const text = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(text).toContain("--owner");
+      expect(text).toContain("--all-owners");
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("Test 24: returns 1 when a send failed", async () => {
+    const previous = process.env.EMAIL_RATE_LIMIT;
+    // Keeps the real pacing sleep at 1ms rather than 2 seconds a message.
+    process.env.EMAIL_RATE_LIMIT = "60000";
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      setReads([row(), row({ tenantId: "tenant-2", email: "luc@example.test" })]);
+      sendMock.mockRejectedValueOnce(
+        Object.assign(new Error("550 mieke@example.test rejected"), {
+          code: "EENVELOPE",
+        }),
+      );
+
+      const code = await main(["--apply", "--all-owners"]);
+
+      expect(code).toBe(1);
+      expect(sendMock).toHaveBeenCalledTimes(2);
+    } finally {
+      logSpy.mockRestore();
+      if (previous === undefined) delete process.env.EMAIL_RATE_LIMIT;
+      else process.env.EMAIL_RATE_LIMIT = previous;
+    }
+  });
+
+  it("Test 25: returns 0 when every send worked", async () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      setReads([row()]);
+      const code = await main(["--apply", "--owner", "owner-1"]);
+      expect(code).toBe(0);
+      expect(sendMock).toHaveBeenCalledTimes(1);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+});
+
+describe("run, apply", () => {
+  it("Test 26: mails a tenant on two leases once, naming both addresses", async () => {
+    const rows = [
+      row(),
+      row({
+        leaseId: "lease-2",
+        propertyId: "property-2",
+        street: "Zuidstraat",
+        streetNumber: "4",
+        postalCode: "8000",
+        city: "Brugge",
+      }),
+    ];
+    setReads(rows);
+    const { log, lines } = sink();
+    const send = vi.fn().mockResolvedValue(undefined);
+
+    const result = await run({
+      apply: true,
+      ownerId: "owner-1",
+      allOwners: false,
+      db: fakeDb as never,
+      log,
+      send,
+      sleep: vi.fn(),
+      delayMs: 1,
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const [options, logInput] = send.mock.calls[0] as [
+      Record<string, unknown>,
+      Record<string, unknown>,
+    ];
+
+    expect(options.to).toBe("mieke@example.test");
+    expect(options.ownerId).toBe("owner-1");
+    // The landlord's own address, so a reply reaches the person the copy
+    // tells the tenant to contact.
+    expect(options.replyTo).toBe("landlord-1@example.test");
+    expect(options.html).toBeUndefined();
+    expect(options.cc).toBeUndefined();
+    expect(String(options.body)).toContain("Kerkstraat 12, 9000 Gent");
+    expect(String(options.body)).toContain("Zuidstraat 4, 8000 Brugge");
+
+    expect(logInput.type).toBe("other");
+    expect(logInput.ownerId).toBe("owner-1");
+    expect(["lease-1", "lease-2"]).toContain(logInput.leaseId);
+    expect(logInput.metadata).toEqual({
+      campaign: CAMPAIGN,
+      tenantId: "tenant-1",
+      leaseIds: ["lease-1", "lease-2"],
+      trigger: "manual",
+    });
+
+    expect(result.sent).toBe(1);
+    expect(result.failed).toBe(0);
+    expectNoPrivateData(lines, rows);
+  });
+
+  it("Test 27: never mails a tenant without an address and counts them", async () => {
+    const rows = [row({ email: null }), row({ tenantId: "tenant-2", email: "luc@example.test" })];
+    setReads(rows);
+    const { log, lines } = sink();
+    const send = vi.fn().mockResolvedValue(undefined);
+
+    const result = await run({
+      apply: true,
+      allOwners: true,
+      db: fakeDb as never,
+      log,
+      send,
+      sleep: vi.fn(),
+      delayMs: 1,
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((send.mock.calls[0][0] as { to: string }).to).toBe("luc@example.test");
+    expect(result.skippedNoEmail).toBe(1);
+    expect(lines.join("\n")).toContain("skipped, no email: 1");
+  });
+
+  it("Test 28: skips a tenant already mailed under this campaign", async () => {
+    const rows = [row(), row({ tenantId: "tenant-2", email: "luc@example.test" })];
+    setReads(rows, [{ tenantId: "tenant-1" }]);
+    const { log, lines } = sink();
+    const send = vi.fn().mockResolvedValue(undefined);
+
+    const result = await run({
+      apply: true,
+      allOwners: true,
+      db: fakeDb as never,
+      log,
+      send,
+      sleep: vi.fn(),
+      delayMs: 1,
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((send.mock.calls[0][0] as { to: string }).to).toBe("luc@example.test");
+    expect(result.skippedAlreadySent).toBe(1);
+    expect(lines.join("\n")).toContain("skipped, already sent: 1");
+
+    // Only a sent row counts: a queued or failed one is retried.
+    const skipRead = selects[1];
+    const where = JSON.stringify(skipRead.where);
+    expect(where).toContain("sent");
+    expect(where).toContain(CAMPAIGN);
+  });
+
+  it("Test 29: finishes the loop when one send fails, printing the code only", async () => {
+    const rows = [
+      row(),
+      row({ tenantId: "tenant-2", email: "luc@example.test" }),
+      row({ tenantId: "tenant-3", email: "hans@example.test" }),
+    ];
+    setReads(rows);
+    const { log, lines } = sink();
+    const rejection = Object.assign(
+      new Error("550 5.1.1 <luc@example.test>: recipient rejected"),
+      { code: "EENVELOPE" },
+    );
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(rejection)
+      .mockResolvedValueOnce(undefined);
+
+    const result = await run({
+      apply: true,
+      allOwners: true,
+      db: fakeDb as never,
+      log,
+      send,
+      sleep: vi.fn(),
+      delayMs: 1,
+    });
+
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(result.sent).toBe(2);
+    expect(result.failed).toBe(1);
+    expect(result.failedByCode).toEqual({ EENVELOPE: 1 });
+
+    const text = lines.join("\n");
+    expect(text).toContain("EENVELOPE");
+    expect(text).not.toContain(rejection.message);
+    expect(text).not.toContain("luc@example.test");
+    expect(text).not.toContain("550");
+    expectNoPrivateData(lines, rows);
+  });
+
+  it("Test 30: labels an error with no usable code as UNKNOWN", async () => {
+    setReads([row()]);
+    const { log } = sink();
+    const send = vi.fn().mockRejectedValue(new Error("mieke@example.test bounced"));
+
+    const result = await run({
+      apply: true,
+      allOwners: true,
+      db: fakeDb as never,
+      log,
+      send,
+      sleep: vi.fn(),
+      delayMs: 1,
+    });
+
+    expect(result.failedByCode).toEqual({ UNKNOWN: 1 });
+  });
+
+  it("Test 31: paces between sends and never after the last", async () => {
+    const previous = process.env.EMAIL_RATE_LIMIT;
+    process.env.EMAIL_RATE_LIMIT = "30";
+    try {
+      setReads([
+        row(),
+        row({ tenantId: "tenant-2", email: "luc@example.test" }),
+        row({ tenantId: "tenant-3", email: "hans@example.test" }),
+      ]);
+      const { log, lines } = sink();
+      const sleep = vi.fn().mockResolvedValue(undefined);
+
+      await run({
+        apply: true,
+        allOwners: true,
+        db: fakeDb as never,
+        log,
+        send: vi.fn().mockResolvedValue(undefined),
+        sleep,
+      });
+
+      expect(sleep).toHaveBeenCalledTimes(2);
+      // Mirrors DELAY_BETWEEN_MS in jobs/emailQueueWorker.ts: 60000 / 30.
+      expect(sleep.mock.calls.map((c) => c[0])).toEqual([2000, 2000]);
+      const pacing = lines.find((l) => l.startsWith("pacing:"));
+      expect(pacing).toBeDefined();
+      expect(pacing).toContain("30 per minute");
+    } finally {
+      if (previous === undefined) delete process.env.EMAIL_RATE_LIMIT;
+      else process.env.EMAIL_RATE_LIMIT = previous;
+    }
+  });
+});
+
+describe("run, scoping and reads", () => {
+  it("Test 32: scopes the recipient read to one owner when asked", async () => {
+    setReads([row()]);
+    await run({
+      apply: false,
+      ownerId: "u1",
+      allOwners: false,
+      db: fakeDb as never,
+      log: () => {},
+      send: vi.fn(),
+      sleep: vi.fn(),
+    });
+
+    const where = JSON.stringify(selects[0].where);
+    expect(where).toContain("leases.owner_id");
+    expect(where).toContain("u1");
+  });
+
+  it("Test 33: does not scope the recipient read under --all-owners", async () => {
+    setReads([row()]);
+    await run({
+      apply: false,
+      allOwners: true,
+      db: fakeDb as never,
+      log: () => {},
+      send: vi.fn(),
+      sleep: vi.fn(),
+    });
+
+    const where = JSON.stringify(selects[0].where);
+    expect(where).not.toContain("leases.owner_id");
+    expect(where).toContain("active");
+  });
+
+  it("Test 34: keeps a tenant and a property on their own lease's owner", async () => {
+    setReads([row()]);
+    await run({
+      apply: false,
+      allOwners: true,
+      db: fakeDb as never,
+      log: () => {},
+      send: vi.fn(),
+      sleep: vi.fn(),
+    });
+
+    const joins = JSON.stringify(selects[0].joins);
+    // tenants.owner_id = leases.owner_id and properties.owner_id = leases.owner_id
+    expect(joins).toContain("tenants.owner_id");
+    expect(joins).toContain("properties.owner_id");
+    expect(joins).toContain("leases.owner_id");
+  });
+
+  it("Test 35: never issues a bare select", async () => {
+    setReads([row()]);
+    await run({
+      apply: false,
+      allOwners: true,
+      db: fakeDb as never,
+      log: () => {},
+      send: vi.fn(),
+      sleep: vi.fn(),
+    });
+
+    expect(selects.length).toBeGreaterThan(0);
+    for (const call of selects) {
+      expect(call.columns).toBeDefined();
+      expect(Object.keys(call.columns as Record<string, unknown>).length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("run, sender report", () => {
+  it("Test 36: says per owner whether the mail leaves as the landlord", async () => {
+    setReads(
+      [
+        row(),
+        row({ tenantId: "tenant-2", ownerId: "owner-2", email: "luc@example.test" }),
+      ],
+      [],
+      [{ ownerId: "owner-1" }],
+    );
+    const { log, lines } = sink();
+
+    const result = await run({
+      apply: false,
+      allOwners: true,
+      db: fakeDb as never,
+      log,
+      send: vi.fn(),
+      sleep: vi.fn(),
+    });
+
+    expect(result.ownersWithSmtp).toBe(1);
+    expect(result.ownersWithoutSmtp).toBe(1);
+    const text = lines.join("\n");
+    expect(text).toContain("owner-1 yes");
+    expect(text).toContain("owner-2 no");
+    // The fact only. Never a host, a port or a username from smtp_settings.
+    expect(selects[2].columns).toEqual({ ownerId: "smtp_settings.owner_id" });
+  });
+
+  it("Test 37: still mails a landlord with no address on file, and counts it", async () => {
+    const rows = [row({ ownerEmail: null })];
+    setReads(rows);
+    const { log, lines } = sink();
+    const send = vi.fn().mockResolvedValue(undefined);
+
+    const result = await run({
+      apply: true,
+      allOwners: true,
+      db: fakeDb as never,
+      log,
+      send,
+      sleep: vi.fn(),
+      delayMs: 1,
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((send.mock.calls[0][0] as { replyTo?: string }).replyTo).toBeUndefined();
+    expect(result.noReplyTo).toBe(1);
+    expect(lines.join("\n")).toContain("no reply-to: 1");
+  });
+
+  it("Test 38: counts every language, zeros included, and keeps names out", async () => {
+    const rows = [
+      row(),
+      row({ tenantId: "tenant-2", language: "fr", email: "luc@example.test" }),
+    ];
+    setReads(rows);
+    const { log, lines } = sink();
+
+    const result = await run({
+      apply: false,
+      allOwners: true,
+      db: fakeDb as never,
+      log,
+      send: vi.fn(),
+      sleep: vi.fn(),
+    });
+
+    expect(result.byLanguage).toEqual({ nl: 1, fr: 1, de: 0, en: 0 });
+    expect(result.byOwner).toEqual({ "owner-1": 2 });
+    const text = lines.join("\n");
+    expect(text).toContain("nl 1");
+    expect(text).toContain("de 0");
+    expect(text).toContain("owner-1");
+    expectNoPrivateData(lines, rows);
   });
 });
