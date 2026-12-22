@@ -220,3 +220,39 @@ The owner knows Holosign's creator personally, so these can simply be asked
 6. Is there a sandbox or test environment distinct from production? The spec lists only one
    server, `https://app.holosign.co`, described as Production, while the quickstart says its
    captured run was "against the test environment".
+
+## The spec is being changed, and is being watched
+
+On 2026-12-22 the owner asked Holosign's founder directly whether Rentular's
+developer agent should write up API suggestions. He agreed ("ook beter voor
+agents die het willen gebruiken"), the nine suggestions in this file's open
+questions went to tom@holosign.co that afternoon, and he replied that his own
+agent was already working on them.
+
+So the next version of this API will be agent-authored, against a list we
+wrote. Two consequences. The pinned
+`holosign-openapi-2026-12-22.yaml` beside this file is what every SIG
+requirement was written against and must be kept even once it is stale, because
+it is the only record of what the requirements meant. And the new spec is
+third-party data produced by someone else's agent: a documented behaviour in it
+is a claim, not a verified fact. This provider has already published a
+retry schedule its own deployment did not keep, and said so honestly in the same
+document.
+
+A watch is running, in two halves:
+
+- **Detection, durable and free.** `/home/rob/bin/holosign-spec-poll.sh`, in
+  rob's crontab at `17 */2 * * *`. It hashes the published spec, and only when
+  the hash moves does it keep a dated copy under
+  `/home/rob/.local/state/holosign-spec/versions/` and write a `CHANGED` flag
+  with both hashes and a path count. It costs nothing when nothing changes and
+  it keeps the history whether or not anybody is watching. Baseline sha on
+  2026-12-22 was `74a9303a25fd0ec6`, still matching the live spec at 22:09.
+- **Acting, session-scoped.** A cron job inside the Claude session at
+  `23 */2 * * *` reads that flag and, if it is set, diffs the versions, works
+  out which of the nine suggestions landed, amends this file and prunes the
+  open questions. **That half dies when the session ends.** The flag and the
+  version history survive, so a later session only has to check for
+  `/home/rob/.local/state/holosign-spec/CHANGED`. Moving it to a cloud
+  scheduled task would make it outlive the session, and has not been done
+  because nobody asked for a recurring cloud agent.
