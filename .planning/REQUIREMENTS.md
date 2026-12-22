@@ -74,6 +74,22 @@ Requirements for initial release. Each maps to roadmap phases.
 - [ ] **SIG-06**: Webhook deliveries are verified as HMAC-SHA256 over the raw body joined to the signed timestamp, compared in constant time, replay-windowed and deduplicated; an unverified delivery changes nothing
 - [ ] **SIG-07**: Quota (402), rate-limit (429) and not-yet-ready (409) outcomes are named accurately to the landlord, branching on the error code and never on the message text
 - [ ] **SIG-08**: No UI string, email or document footer claims a qualified electronic signature. What Holosign produces is an advanced signature with a SHA-256 certificate and an audit trail
+- [ ] **SIG-09**: Clauses can be switched on per lease, and each optional clause shows the landlord its enforceability verdict for that lease's own region and type before it is included. A clause the regional statute voids in that configuration cannot be printed
+- [ ] **SIG-10**: A student lease is generated from its own document, with its own mandatory content, its own termination grounds and no tacit renewal, not a residential lease with a different heading
+- [ ] **SIG-11**: Clause text is selected per region (flanders, wallonia, brussels) and per lease type. No clause is shared across regions unless that sharing was reviewed and recorded
+- [ ] **SIG-12**: A landlord can attach an agreement they already have to any lease, new or existing, and send that for signature instead of a generated one, with the same tenant experience
+- [ ] **SIG-13**: The inventory-expert clause names one entity for both the ingoing and the outgoing inventory, says who pays, and describes a binding third-party finding accurately rather than claiming it is beyond review
+
+### Tenant Accounts (Phase 15)
+
+- [ ] **TEN-01**: A tenant creates their own account and is linked to the tenant record their landlord already holds, without the landlord ever seeing their password or session
+- [ ] **TEN-02**: A signed-in tenant sees their own lease, documents and payments, and nothing belonging to any other tenant, lease, property or landlord
+- [ ] **TEN-03**: The payment history and outstanding balance a tenant sees are computed from the same source as the landlord's arrears view and agree with it
+- [ ] **TEN-04**: A tenant can pay what they owe without transcribing a structured communication by hand
+- [ ] **TEN-05**: A tenant maintains their own contact details and the landlord sees the change; a tenant can change nothing belonging to the lease, the rent or the landlord
+- [ ] **TEN-06**: A tenant session is never treated as a landlord session on any route in the API, including routes that predate tenant accounts
+- [ ] **TEN-07**: The tenant FAQ answers in nl, fr, de and en, names the region where an answer differs by region, and does not present itself as legal advice
+- [ ] **TEN-08**: "View as tenant" is read-only, audited per entry, scoped to the landlord's own current and past tenants, and renders the landlord's own data in the tenant's layout rather than minting a tenant session
 
 ### Smovin Import (Beta)
 
@@ -280,4 +296,4 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ---
 *Requirements defined: 2026-03-22*
-*Last updated: 2026-12-22 after Phase 14 was added (SIG-* requirement family)*
+*Last updated: 2026-12-22 after Phases 14 and 15 were added (SIG-* and TEN-* requirement families)*
