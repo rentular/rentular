@@ -76,18 +76,35 @@ export function isSecureRequest(request: Request): boolean {
  * Whether a POST came from our own origin.
  *
  * A missing Origin header is accepted: a native HTTP client has no reason to
- * send one, and the WebView and the Android app are exactly that. An Origin of
- * "null" (an opaque origin, which is what a sandboxed frame or a data: document
- * sends) is refused outright. Anything else must match the host we were reached
- * on, preferring the proxy header because Caddy sits in front of PM2.
+ * send one, and the WebView and the Android app are exactly that. Anything else
+ * must match the host we were reached on, preferring the proxy header because
+ * Caddy sits in front of PM2.
+ *
+ * The opaque origin, the literal string "null", is the awkward case. It is what
+ * a sandboxed frame or a data: document sends, and it is also what a browser
+ * sends for ANY non-GET request whose referrer policy is no-referrer, because
+ * Fetch serialises the origin as "null" in that case. The confirm page carries
+ * Referrer-Policy: no-referrer, so our own confirm form post arrives exactly
+ * like that: observed in the browser tests of plan 13-08, where refusing it
+ * outright made the whole fallback leg unreachable.
+ *
+ * So an opaque origin is accepted only when Sec-Fetch-Site says the request
+ * came from this very origin. That header is computed by the browser and is a
+ * forbidden header name, so neither page script nor a form can set it: a
+ * cross-site post carries "cross-site" and is refused, and so is a request that
+ * sends no Sec-Fetch-Site at all. The sandboxed frame and data: document this
+ * check was written for are cross-site and stay refused.
  *
  * On the confirm route this pairs with the SameSite=Lax parked cookie, which a
- * cross-site POST does not carry at all.
+ * cross-site POST does not carry at all, so the two defences of D-32 are both
+ * still in place.
  */
 export function isSameOriginPost(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (origin === null) return true;
-  if (origin === "null") return false;
+  if (origin === "null") {
+    return request.headers.get("sec-fetch-site") === "same-origin";
+  }
 
   let originHost: string;
   try {
