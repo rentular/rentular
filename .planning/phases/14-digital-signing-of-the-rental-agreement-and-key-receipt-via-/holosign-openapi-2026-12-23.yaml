@@ -1,0 +1,2065 @@
+openapi: 3.1.0
+info:
+  title: Holosign API
+  version: "1.0.0"
+  description: |
+    The Holosign API lets you create and send documents for signature, check
+    signing status, and download completed PDFs — the same actions available
+    in the Holosign web app, driven from your own backend. Reusable
+    templates let you instantiate and send a pre-built document without
+    reconstructing its fields on every call. Signature lifecycle events can
+    be pushed to you in real time via webhooks (see the Webhooks section).
+
+    Every action here is available to every account on every plan —
+    document quota is the only metered difference between plans, and it is
+    called out explicitly on the two endpoints it applies to.
+
+    ## Authentication
+
+    Every request authenticates with a secret API key sent as a Bearer token:
+
+    ```
+    Authorization: Bearer hsk_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+    ```
+
+    Generate a key in the Holosign web app under **Settings → API Key**. The
+    key is 256 bits of randomness, shown to you **once** at creation and
+    stored on our side only as a one-way hash — it cannot be retrieved
+    later, only regenerated. Each owner (organization or solo account) has
+    at most **one active key of its own, plus one per connected platform**
+    (see Account requests): generating a new key of your own immediately
+    revokes your previous one and leaves platform keys active. A valid key
+    grants full access to every API action for its owner; there are no
+    per-action scopes. The one exception: a key collected through an account
+    request cannot call the account-request endpoints.
+
+    Every request is validated fresh against stored keys — there is no
+    caching — so a revocation takes effect on the very next request after
+    it happens, not after some propagation delay. A missing `Authorization`
+    header, a malformed one, and a well-formed header carrying an unknown or
+    revoked key all return the exact same `401 UNAUTHORIZED` body, with
+    nothing distinguishing the three cases. This is deliberate: do not rely
+    on any difference between them, because there isn't one.
+
+    ## Rate limits
+
+    Every endpoint belongs to one rate-limit bucket. All five buckets:
+
+    | Bucket | Limit | Window | Endpoints |
+    |---|---|---|---|
+    | `read` | 600 | 60s | Every `GET` — list/get documents, download, list/get templates, get an account request |
+    | `create` | 300 | 60s | `POST /api/v1/documents` |
+    | `instantiate` | 500 | 60s | `POST /api/v1/templates/{id}/documents` (also charged to `send` when `send` is true) |
+    | `mutate` | 60 | 60s | `POST /api/v1/documents/{id}/void`, `POST /api/v1/account-requests`, `POST /api/v1/account-requests/{id}/key` |
+    | `send` | 30/min **and** 500/day | 60s + 86400s | `POST /api/v1/documents/{id}/send`, and `POST /api/v1/templates/{id}/documents` when `send` is true |
+
+    `send` is the only bucket with **two simultaneous windows** — a per-minute
+    burst limit and a per-day cumulative limit — because every request there
+    causes a real email to a real recipient from the Holosign domain, and
+    sending reputation is a cumulative-volume concern, not just a burst
+    concern. When both windows are exceeded at once, the `Retry-After`
+    header reflects whichever window's reset is further away.
+
+    `send` is also the only bucket that **fails closed**: if the rate-limit
+    counter itself becomes unavailable, every other bucket (`read`,
+    `create`, `instantiate`, `mutate`) fails **open** and admits the
+    request — a counter outage should not take the whole API down over a
+    read. `send` refuses instead, because a rejected send is a retryable
+    inconvenience, while unmetered outbound email during an infrastructure
+    incident is a reputation risk that is slow to detect and slow to undo.
+    This asymmetry is a deliberate design property, not an inconsistency.
+
+    Every rate-limited response (`429`) carries a `Retry-After` header in
+    seconds.
+
+    ## Idempotency
+
+    Every mutating endpoint (create, send, void, instantiate) **requires**
+    an `Idempotency-Key` header. There are four possible outcomes:
+
+    1. **A fresh key** — the request proceeds normally.
+    2. **The same key, the same body, and a prior response already exists**
+       — the stored response is replayed byte-for-byte; no side effect runs
+       again.
+    3. **The same key with a different body** — `409 IDEMPOTENCY_CONFLICT`.
+    4. **The same key while an earlier request with it is still being
+       processed** — `409 IDEMPOTENCY_IN_PROGRESS`; retry later rather than
+       immediately.
+
+    The two account-request `POST` endpoints are the exception: they take no
+    `Idempotency-Key`. There is only one open request per platform and
+    recipient, so repeating a request cannot create a second one, and a key
+    can be collected only once.
+
+    The distinction that matters most in practice: an idempotency key
+    deduplicates a *request*, not a resource. It does not, by itself, stop
+    two *different* keys from both acting on the same resource. On
+    `POST /api/v1/documents/{id}/send` specifically, a document can still
+    only be sent once no matter which idempotency keys are used — a
+    separate guard on the document's own state, independent of this header,
+    is what actually prevents a second send.
+
+    ## Pagination
+
+    Both list endpoints (`GET /api/v1/documents`, `GET /api/v1/templates`)
+    share one cursor-paginated envelope: `{ "data": [...], "has_more":
+    boolean, "next_cursor": string | null }`. The `cursor` is opaque and
+    tiebroken, so rows sharing the same timestamp are never skipped or
+    repeated across pages — pass it back exactly as received and never
+    construct or parse it yourself; its internal fields are not part of the
+    contract and may change without notice. A `limit` outside its documented
+    bounds is rejected with `400`, never silently clamped. A malformed or
+    forged cursor is always a `400 INVALID_CURSOR`, never a `500`.
+
+    ## Errors
+
+    Every error response, from every endpoint, shares one envelope — there
+    are no per-endpoint exceptions:
+
+    ```
+    { "error": "human-readable message", "code": "MACHINE_READABLE_CODE" }
+    ```
+
+    Branch your error handling on `code`. Log `error` for a human to read
+    later, but never parse it or match against it in code — the message
+    text can change; the code is the stable contract.
+
+    Every request is scoped to the key's owner. A resource that does not
+    exist and one that belongs to a different owner both return `404` — the
+    API never reveals whether another owner's resource id exists, so a
+    `404` is never proof that an id was never issued.
+
+    All 19 codes the API can return, the HTTP status each arrives with, and
+    what causes it:
+
+    | Code | Status | Cause |
+    |---|---|---|
+    | `VALIDATION_ERROR` | 400 | The request body or query parameters failed validation — a missing required field, a wrong type, or a value outside the allowed range (an out-of-range `limit`, for example). |
+    | `INVALID_UPLOAD` | 400 | The uploaded file failed content validation — the bytes don't start with a valid PDF header. |
+    | `UNSUPPORTED_MEDIA_TYPE` | 415 | The request's `Content-Type` was neither `multipart/form-data` nor `application/json`. |
+    | `PAYLOAD_TOO_LARGE` | 413 | The uploaded file exceeded the size ceiling for the transport it was sent on. |
+    | `UNAUTHORIZED` | 401 | The `Authorization` header was missing or malformed, or the key it carries is unknown or has been revoked. These cases are deliberately indistinguishable in the response. |
+    | `FORBIDDEN` | 403 | The key is valid but may not do this: a key collected through an account request was used on an account-request endpoint, or your own account's email address is not confirmed. |
+    | `NOT_FOUND` | 404 | The id doesn't exist, or it exists but belongs to someone else — see Ownership above. |
+    | `INVALID_STATE` | 409 | The action can't be performed on the resource in its current state — voiding an already-completed document, or downloading one that isn't `completed`, for example. |
+    | `QUOTA_EXCEEDED` | 402 | The caller's plan quota for this operation is used up. This is a metered quota on sends, never a paid-feature gate. |
+    | `RATE_LIMITED` | 429 | Too many requests against a given bucket in the current window — see Rate limits above. Carries a `Retry-After` header. |
+    | `IDEMPOTENCY_KEY_REQUIRED` | 400 | A mutating request (create, send, void, instantiate) was made without the required `Idempotency-Key` header. |
+    | `IDEMPOTENCY_CONFLICT` | 409 | The idempotency key was reused with a request body that doesn't match the original request that used it. |
+    | `IDEMPOTENCY_IN_PROGRESS` | 409 | A concurrent request under the same idempotency key is still being processed. |
+    | `INVALID_FILE_URL` | 400 | The `file_url` supplied to create a document wasn't an acceptable URL for the server to fetch. |
+    | `FILE_FETCH_FAILED` | 400 | The server accepted the `file_url` but couldn't fetch it — a timeout, a non-2xx response, or a non-PDF result. |
+    | `INVALID_CURSOR` | 400 | The pagination cursor couldn't be decoded — see Pagination above. |
+    | `TEMPLATE_ROLE_MISSING` | 400 | One or more of the template's roles has no matching entry in `role_values`. The response names the missing role ids. |
+    | `MERGE_VALUE_MISSING` | 400 | A required merge field on the template has no value. The response names the missing keys. |
+    | `INTERNAL_ERROR` | 500 | An unexpected error on the server side. |
+  contact:
+    name: Holosign Support
+    email: hello@holosign.co
+    url: https://holosign.co
+
+servers:
+  - url: https://app.holosign.co
+    description: Production
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Webhooks
+    description: |
+      Holosign pushes signature-lifecycle events to a URL you configure in
+      Settings, in real time, as they happen. Five events exist: `sent`,
+      `viewed`, `signed`, `completed`, `voided` — one entry below per
+      event, each with its own `data` payload schema.
+
+
+      **Delivery.** Every delivery POSTs `Content-Type: application/json`
+      and a `Holosign-Signature` header of the form `t=<unix_ts>,v1=<hex_hmac_sha256>`.
+      The signature is `HMAC-SHA256(signing_secret, "<t>.<raw_request_body>")`,
+      hex-encoded, computed over the **raw** request body exactly as sent —
+      re-serializing the parsed JSON before verifying will never match, since
+      key order and whitespace are not guaranteed to round-trip identically.
+      Compare the computed and received signatures in constant time, not with
+      a standard string equality operator. Any `2xx` response acknowledges
+      receipt; anything else is treated as a failure.
+
+
+      **Retries.** A failed delivery (non-2xx or a network error) is retried
+      on a backoff schedule of 1, 5, 30, 120 and 720 minutes (5 attempts
+      total, the last gap 12 hours), after which the delivery is abandoned.
+      Be idempotent on the envelope's `id` field, since a retry may redeliver
+      an event you already processed. **Honest caveat:** the retry queue is
+      currently drained by a cron job that runs once daily in this
+      deployment, so every backoff step above currently collapses in
+      practice to "next daily run" rather than the finer-grained latency the
+      schedule describes — the schedule is the designed behavior, not
+      today's observed latency.
+
+
+      **Receiver URL.** Your webhook receiver URL must use HTTPS. There is
+      no supported non-HTTPS configuration.
+
+
+      **Verify the signature.** A receiver that verifies incorrectly rejects
+      every real delivery, silently, and looks indistinguishable from
+      Holosign's webhooks simply not working. Three things are
+      non-negotiable: the HMAC must be computed over the timestamp joined to
+      the raw request body (not a re-serialized copy); the comparison must
+      be constant-time; and because the timestamp itself is part of what's
+      signed, a receiver can additionally reject any delivery whose `t` is
+      outside an acceptable replay window. Verifying in Node.js — this exact
+      sample was run against a real captured delivery from this API and
+      returned `true`:
+
+      ```
+      import crypto from 'crypto'
+
+      function verify(rawBody, header, secret) {
+        const parts = Object.fromEntries(header.split(',').map(kv => kv.split('=')))
+        const expected = crypto
+          .createHmac('sha256', secret)
+          .update(`${parts.t}.${rawBody}`)
+          .digest('hex')
+
+        // Constant-time compare — never use === or String#includes here.
+        return crypto.timingSafeEqual(
+          Buffer.from(expected),
+          Buffer.from(parts.v1)
+        )
+      }
+
+      // Example receiver (Express-style), reading the RAW body before parsing:
+      app.post(
+        '/webhooks/holosign',
+        express.raw({ type: 'application/json' }),
+        (req, res) => {
+          const rawBody = req.body.toString('utf8')
+          const header = req.headers['holosign-signature']
+          const secret = process.env.HOLOSIGN_WEBHOOK_SECRET // whsec_YOUR_SIGNING_SECRET
+
+          if (!verify(rawBody, header, secret)) {
+            return res.status(400).send('invalid signature')
+          }
+
+          const event = JSON.parse(rawBody)
+          // ... handle event.type / event.data ...
+          res.status(200).send('ok')
+        }
+      )
+      ```
+
+
+      **Webhooks versus polling.** Webhooks are the primary way to learn
+      that an asynchronous send has completed. For integrators who can't
+      receive a webhook, polling `GET /api/v1/documents/{id}` until its
+      status leaves the in-flight state is the documented fallback — see
+      Rate limits above for how to back off correctly using `Retry-After`
+      if a poll loop hits a limit.
+  - name: Documents
+    description: Create, send, void, and read documents; download the completed PDF.
+  - name: Templates
+    description: Reusable signing templates — discover roles and merge fields, then instantiate a document.
+  - name: Account requests
+    description: |
+      Connect your platform to your users' own Holosign accounts. Any holder
+      of an API key can use this: there is no partner list and no sign-up
+      step.
+
+
+      **The flow.**
+
+      1. **Ask.** `POST /api/v1/account-requests` with your platform name and
+      the user's email address.
+
+      2. **The user approves by email.** Holosign emails them a link. The
+      page shows who is asking and what you get, with Approve and Decline
+      buttons. A user without a Holosign account gets a free one when they
+      approve.
+
+      3. **Poll.** `GET /api/v1/account-requests/{id}` until `status` is no
+      longer `pending`.
+
+      4. **Collect the key, once.** `POST /api/v1/account-requests/{id}/key`.
+
+      5. **Work as that user.** Use the key with the existing endpoints.
+
+
+      **What the recipient sees.** Your platform name and the email address
+      of your Holosign account (for an organization, the owner's) are shown
+      to the recipient, in the email and on the approval page.
+
+
+      **What you get.** An approved key can read, send and void all documents
+      of the account, or of the whole organization when an owner or admin of
+      an organization approves. There are no scopes. An ordinary member of an
+      organization cannot approve.
+
+
+      **Plans.** Each user has their own plan. A new account is on the Free
+      plan with 5 documents a month, and users upgrade their own account.
+      There is no billing through your platform.
+
+
+      **What your integration has to handle.**
+
+      - There is no webhook for approvals. Poll, no more than about once a
+      minute per request.
+
+      - `expires_at` is the approval deadline while a request is `pending`,
+      and the collection deadline after it is `approved`. Each is 7 days.
+
+      - The key is shown once and cannot be read again. If you lose it, send
+      a new request: the user approves again, and the new key replaces only
+      your earlier key for that account.
+
+      - There is one connection per platform and account. If two admins of an
+      organization approve, the newest collected key wins.
+
+      - A key can stop working at any time and then answers `401`, for
+      example after the user revokes your platform or joins another
+      organization. The way back is a new request.
+
+      - Repeating an open request is safe and returns the same request. It
+      does not send the recipient a second email.
+
+      - A declined request cannot be repeated for 30 days: you get the
+      declined request back and no email is sent.
+
+      - You can create 100 new requests a day, and at most 25 approval emails
+      a day are sent for your account. Emails are also limited per recipient
+      and overall. The response does not say whether an email was sent. If the
+      recipient got none, repeat the request a day later: an email that was
+      held back is sent then.
+
+      - Responses are the same whether or not an address already has a
+      Holosign account.
+
+paths:
+  /api/v1/documents:
+    post:
+      operationId: createDocument
+      summary: Create a document (draft)
+      description: >
+        Creates a new document as a `draft`. This endpoint never sends the
+        document — call `POST /api/v1/documents/{id}/send` separately once
+        the draft is ready. Two transports are supported, selected by
+        `Content-Type`: `multipart/form-data` for files up to 4,000,000
+        bytes, or `application/json` with a `file_url` for the server to
+        fetch itself, for files up to the shared 52,428,800-byte ceiling.
+        Any other `Content-Type` returns `415`.
+      tags:
+        - Documents
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - file
+                - metadata
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: >
+                    The PDF to send for signature, validated by its `%PDF-`
+                    magic bytes. Must not exceed 4,000,000 bytes (4MB) — use
+                    the `file_url` transport (`application/json`) for larger
+                    files.
+                metadata:
+                  type: string
+                  contentMediaType: application/json
+                  contentSchema:
+                    $ref: '#/components/schemas/CreateDocumentMetadata'
+                  description: >
+                    A JSON string (not a nested multipart part) matching the
+                    `CreateDocumentMetadata` schema. Example value:
+                    `{"name":"NDA","signers":[{"key":"s1","name":"Alice","email":"alice@example.com","order":0}],"fields":[]}`.
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDocumentByFileUrl'
+      responses:
+        '201':
+          description: Document created as a draft.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiDocument'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    get:
+      operationId: listDocuments
+      summary: List documents
+      description: >
+        Returns the caller's documents in reverse-chronological order,
+        cursor-paginated. This is a read, so it does not require an
+        `Idempotency-Key` header. Belongs to the `read` rate-limit bucket.
+      tags:
+        - Documents
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+          description: >
+            An opaque pagination token copied from a previous response's
+            `next_cursor`. Pass it back exactly as received — do not
+            construct or parse a cursor value yourself, its internal
+            fields are not part of the API contract and may change
+            without notice. A malformed or forged cursor returns `400
+            INVALID_CURSOR`, never a `500`.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+          description: >
+            Maximum number of items to return, 1-100. A value outside
+            this range is rejected with `400 VALIDATION_ERROR` — it is
+            never silently clamped to the nearest valid value.
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - draft
+              - sending
+              - sent
+              - send_failed
+              - partially_signed
+              - completed
+              - expired
+              - voided
+          description: Filter the list to documents with this status.
+      responses:
+        '200':
+          description: A page of the caller's documents.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/documents/{id}:
+    get:
+      operationId: getDocument
+      summary: Get a document
+      description: >
+        Returns the canonical `ApiDocument` representation — the same
+        shape every document-returning endpoint uses (create, send, void,
+        list, and this read). This is also the documented polling
+        fallback for the asynchronous send: after `POST
+        /api/v1/documents/{id}/send` returns `202`, poll this endpoint
+        until `status` leaves `sending`.
+
+
+        A missing id and an id belonging to a different owner both return
+        `404`, with no distinguishable difference between the two cases.
+        This is deliberate: the API never confirms whether a resource
+        exists under another owner, so a `404` here is not proof a
+        document never existed. Belongs to the `read` rate-limit bucket.
+      tags:
+        - Documents
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: The requested document.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiDocument'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/documents/{id}/download:
+    get:
+      operationId: downloadDocument
+      summary: Download the completed PDF
+      description: >
+        Returns the completed document's PDF bytes. Bytes are served only
+        once the document has reached the `completed` status — requesting
+        it any earlier returns `409`, not the payload. The response's
+        `Content-Disposition` header carries both an ASCII-folded
+        `filename` value (for older clients) and a UTF-8 `filename*`
+        value per RFC 6266, so a non-Latin1 document name survives the
+        round trip intact. Belongs to the `read` rate-limit bucket.
+      tags:
+        - Documents
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+      responses:
+        '200':
+          description: >
+            The completed document's PDF, with `Content-Disposition:
+            attachment` carrying an ASCII-folded `filename` and a UTF-8
+            `filename*` per RFC 6266.
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/documents/{id}/send:
+    post:
+      operationId: sendDocument
+      summary: Send a document
+      description: >
+        Sends a `draft` (or previously `send_failed`) document to its
+        signers. This call is **asynchronous**: it returns immediately
+        with `202`, and the document is already flipped to the
+        non-terminal `sending` status by the time the response is
+        written. The actual PDF preparation, signer email, and the
+        `sent` webhook fire afterward, in a continuation that runs after
+        this response has already been sent to the caller. No example
+        under this operation ever shows a terminal document status —
+        every example here is mid-flight by construction.
+
+
+        A caller learns the real outcome one of two ways: receiving the
+        `sent` webhook (the primary channel), or polling `GET
+        /api/v1/documents/{id}` until `status` leaves `sending` (the
+        documented fallback for a caller with no webhook receiver
+        configured).
+
+
+        Requires an `Idempotency-Key` header (see that parameter's
+        description for its request-level, not document-level, dedupe
+        semantics).
+
+
+        A free-tier caller whose monthly document-send allowance is
+        exhausted receives `402`. This is a metered quota on sends, not a
+        paid feature gate — every account on every plan can call this
+        API. Belongs to the `send` rate-limit bucket.
+      tags:
+        - Documents
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expiry_days:
+                  type: integer
+                  minimum: 0
+                  maximum: 365
+                  default: 14
+                  description: >
+                    Days until the signing link expires, counted from
+                    when the send actually completes.
+              example:
+                expiry_days: 14
+      responses:
+        '202':
+          description: >
+            Accepted. The document is now `sending` — this is never a
+            terminal status; see the description above for how to learn
+            the real outcome.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiDocument'
+              example:
+                id: 5f0e9c2a-6b3d-4e11-9a7c-2d4f8b1e3c90
+                name: NDA
+                status: sending
+                created_at: '2026-08-19T10:00:00.000Z'
+                sent_at: null
+                completed_at: null
+                expires_at: null
+                signers:
+                  - id: 8a1b6c3d-4e5f-4a2b-9c7d-1e2f3a4b5c6d
+                    name: Alice
+                    email: alice@example.com
+                    order: 0
+                    signed_at: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/PaymentRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/documents/{id}/void:
+    post:
+      operationId: voidDocument
+      summary: Void a document
+      description: >
+        Cancels a document, making it unsignable. Unlike send, void is
+        **fully synchronous**: it returns `200` with the voided document
+        immediately, with no intermediate status and no background
+        continuation — the response you get back already reflects the
+        final state. This asymmetry with send is deliberate, not an
+        inconsistency.
+
+
+        Requires an `Idempotency-Key` header (see that parameter's
+        description for its request-level, not document-level, dedupe
+        semantics). Belongs to the `mutate` rate-limit bucket.
+      tags:
+        - Documents
+      parameters:
+        - $ref: '#/components/parameters/DocumentId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: The voided document.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiDocument'
+              example:
+                id: 5f0e9c2a-6b3d-4e11-9a7c-2d4f8b1e3c90
+                name: NDA
+                status: voided
+                created_at: '2026-08-19T10:00:00.000Z'
+                sent_at: '2026-08-19T10:00:05.000Z'
+                completed_at: null
+                expires_at: '2026-09-02T10:00:05.000Z'
+                signers:
+                  - id: 8a1b6c3d-4e5f-4a2b-9c7d-1e2f3a4b5c6d
+                    name: Alice
+                    email: alice@example.com
+                    order: 0
+                    signed_at: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/PaymentRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/templates:
+    get:
+      operationId: listTemplates
+      summary: List templates
+      description: >
+        Returns the caller's templates in reverse-chronological order,
+        cursor-paginated, reusing the exact same cursor-page envelope as
+        `GET /api/v1/documents` — one `TemplatePage` shape whose `data` is an
+        array of `TemplateSummary` items. This is a read, so it does not
+        require an `Idempotency-Key` header. Belongs to the `read`
+        rate-limit bucket.
+
+
+        This list returns only a summary of each template (id, name,
+        creation timestamp, role count). To see the roles and merge fields
+        needed to instantiate a specific template, call
+        `GET /api/v1/templates/{id}`.
+      tags:
+        - Templates
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+          description: >
+            An opaque pagination token copied from a previous response's
+            `next_cursor`. Pass it back exactly as received — do not
+            construct or parse a cursor value yourself. A malformed or
+            forged cursor returns `400 INVALID_CURSOR`, never a `500`.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+          description: >
+            Maximum number of items to return, 1-100. A value outside
+            this range is rejected with `400 VALIDATION_ERROR` — it is
+            never silently clamped to the nearest valid value.
+      responses:
+        '200':
+          description: A page of the caller's templates.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplatePage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/templates/{id}:
+    get:
+      operationId: getTemplate
+      summary: Get a template (roles and merge fields)
+      description: >
+        The discovery call: returns the role ids and merge-field keys a
+        caller needs in order to instantiate this template with
+        `POST /api/v1/templates/{id}/documents` without guessing. Two
+        properties of `merge_fields` are not visible from the shape alone
+        and matter for building a correct request: it is deduplicated by
+        key, because a template may place the same merge key on more than
+        one page, and a key's `required` flag is `true` if ANY placement of
+        that key on the template is required.
+
+
+        A missing id and an id belonging to a different owner both return
+        `404`, with no distinguishable difference between the two cases —
+        the same no-existence-oracle property every other `/api/v1`
+        by-id endpoint has. Belongs to the `read` rate-limit bucket.
+      tags:
+        - Templates
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      responses:
+        '200':
+          description: The requested template's roles and merge fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/templates/{id}/documents:
+    post:
+      operationId: instantiateTemplate
+      summary: Instantiate a document from a template
+      description: >
+        Creates a document from this template, filling in each role's
+        signer and any merge-field values, and — unless `send` is
+        explicitly set to `false` — sends it.
+
+
+        **This is the opposite of `POST /api/v1/documents/{id}/send`: when
+        it sends, it sends synchronously.** Its only success response is
+        `201`, returned once the document has already been created and (if
+        `send` was true, the default) already dispatched — never `202`.
+        Do not carry the asynchronous mental model from the standalone
+        send operation over to this one; they behave differently on
+        purpose. A reader who wants the created-and-sent document's final
+        state can read the `201` response body directly, with no polling
+        or webhook wait required for the create-and-send outcome itself
+        (though the `sent` webhook still fires normally as part of the
+        underlying send).
+
+
+        Two failure codes exist only on this operation: `TEMPLATE_ROLE_MISSING`
+        (a role this template declares has no matching entry in
+        `role_values`, naming the missing role ids) and `MERGE_VALUE_MISSING`
+        (a merge field this template marks required has no non-empty value,
+        naming the missing keys). Call `GET /api/v1/templates/{id}` first to
+        learn which role ids and merge keys this template needs.
+
+
+        The `expiry_days` input takes effect on the send exactly as it
+        does for the standalone send operation — it is not ignored.
+        Requires an `Idempotency-Key` header (see that parameter's
+        description for its request-level, not document-level, dedupe
+        semantics). A free-tier caller whose monthly document-send
+        allowance is exhausted receives `402` when `send` is true — this is
+        a metered quota, never a paid-feature gate. Belongs to the
+        `instantiate` rate-limit bucket.
+
+
+        When `send` is true the request
+        is also charged to the `send` bucket (30 per minute and 500 per
+        day per API key, the same caps as
+        `POST /api/v1/documents/{id}/send`). A refusal returns
+        `429 RATE_LIMITED` with `Retry-After`, creates nothing, and the
+        same `Idempotency-Key` can be retried after the wait. Requests
+        with `send: false` never touch the `send` bucket.
+
+
+        `send: false` creates a draft
+        without checking the free-tier monthly allowance. The allowance is
+        enforced when the document is sent.
+      tags:
+        - Templates
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InstantiateTemplateBody'
+      responses:
+        '201':
+          description: >
+            The document was created (and, unless `send` was `false`,
+            already sent) from the template. Returns the same canonical
+            `ApiDocument` shape every other document-returning endpoint
+            uses.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiDocument'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '402':
+          $ref: '#/components/responses/PaymentRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/account-requests:
+    post:
+      operationId: createAccountRequest
+      summary: Ask a user to connect their account
+      description: >
+        Asks the owner of an email address to let your platform use their
+        Holosign account, and emails them an approval link. Your platform name
+        and the email address of your Holosign account are shown to the
+        recipient.
+
+
+        `201` means a new request was created. `200` means an earlier request
+        for this address is returned instead: an open one, or one declined in
+        the last 30 days. Neither the status code nor the body says whether an
+        email was sent or whether the address has an account.
+
+
+        Takes no `Idempotency-Key`. Belongs to the `mutate` rate-limit bucket.
+        Separately, a platform account can create 100 new requests a day. The
+        next one answers `429` with a `Retry-After` header.
+      tags:
+        - Account requests
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccountRequestBody'
+            example:
+              name: Acme
+              email: alice@example.com
+              return_url: https://example.com/holosign/done
+      responses:
+        '201':
+          description: A new request was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountRequest'
+              example:
+                id: 3c2b1a09-8f7e-4d6c-9b5a-4e3d2c1b0a99
+                email: alice@example.com
+                status: pending
+                expires_at: '2026-12-29T10:00:00.000Z'
+                key_collected: false
+        '200':
+          description: An existing request for this address, unchanged in its deadline.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/account-requests/{id}:
+    get:
+      operationId: getAccountRequest
+      summary: Poll an account request
+      description: >
+        Returns one of your own requests. Poll it no more than about once a
+        minute until `status` is no longer `pending`. There is no webhook.
+        Another platform's request id answers `404`, like an unknown one.
+        Belongs to the `read` rate-limit bucket.
+      tags:
+        - Account requests
+      parameters:
+        - $ref: '#/components/parameters/AccountRequestId'
+      responses:
+        '200':
+          description: The request.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/v1/account-requests/{id}/key:
+    post:
+      operationId: collectAccountRequestKey
+      summary: Collect the API key of an approved request
+      description: >
+        Returns the API key for the approved account. The key is in this
+        response and nowhere else, so store it before doing anything else.
+        It can be collected once, within 7 days of the approval. Collecting it
+        replaces your earlier key for the same account.
+
+
+        Takes no body and no `Idempotency-Key`. Belongs to the `mutate`
+        rate-limit bucket.
+      tags:
+        - Account requests
+      parameters:
+        - $ref: '#/components/parameters/AccountRequestId'
+      responses:
+        '201':
+          description: The API key. It is not shown again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountRequestKey'
+              example:
+                api_key: hsk_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: >
+            No key is available for this request: it is not approved, the key
+            was already collected, the collection deadline passed, or the
+            connection can no longer be used. The response does not say which.
+            Carries `INVALID_STATE`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+webhooks:
+  sent:
+    post:
+      operationId: webhookDocumentSent
+      summary: document.sent
+      description: >
+        Fires when a document finishes its asynchronous send — the same
+        event that lets a caller avoid polling `GET /api/v1/documents/{id}`
+        after `POST /api/v1/documents/{id}/send` returns `202`.
+      tags:
+        - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/WebhookDelivery'
+                - type: object
+                  properties:
+                    type:
+                      const: sent
+                    data:
+                      $ref: '#/components/schemas/WebhookSentData'
+      responses:
+        '200':
+          description: Return any 2xx to acknowledge receipt.
+
+  viewed:
+    post:
+      operationId: webhookDocumentViewed
+      summary: document.viewed
+      description: >
+        Fires on a signer's **first** page view of their signing link —
+        exactly once per signer, guarded by an atomic conditional update on
+        that signer's row. A page reload never re-fires it. This event
+        fires in production today, with the same delivery guarantees as
+        every other event in this section.
+      tags:
+        - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/WebhookDelivery'
+                - type: object
+                  properties:
+                    type:
+                      const: viewed
+                    data:
+                      $ref: '#/components/schemas/WebhookViewedData'
+      responses:
+        '200':
+          description: Return any 2xx to acknowledge receipt.
+
+  signed:
+    post:
+      operationId: webhookDocumentSigned
+      summary: document.signed
+      description: Fires when one signer completes their signing steps.
+      tags:
+        - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/WebhookDelivery'
+                - type: object
+                  properties:
+                    type:
+                      const: signed
+                    data:
+                      $ref: '#/components/schemas/WebhookSignedData'
+      responses:
+        '200':
+          description: Return any 2xx to acknowledge receipt.
+
+  completed:
+    post:
+      operationId: webhookDocumentCompleted
+      summary: document.completed
+      description: >
+        Fires once every signer has signed. Carries a document hash and the
+        full signer roster, uniquely among the five events.
+      tags:
+        - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/WebhookDelivery'
+                - type: object
+                  properties:
+                    type:
+                      const: completed
+                    data:
+                      $ref: '#/components/schemas/WebhookCompletedData'
+      responses:
+        '200':
+          description: Return any 2xx to acknowledge receipt.
+
+  voided:
+    post:
+      operationId: webhookDocumentVoided
+      summary: document.voided
+      description: Fires when a document is voided.
+      tags:
+        - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/WebhookDelivery'
+                - type: object
+                  properties:
+                    type:
+                      const: voided
+                    data:
+                      $ref: '#/components/schemas/WebhookVoidedData'
+      responses:
+        '200':
+          description: Return any 2xx to acknowledge receipt.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: >
+        A Holosign secret API key, prefixed `hsk_live_`. Sent as
+        `Authorization: Bearer hsk_live_...`. Generated once in Settings →
+        API Key; the full secret is shown only at creation time.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+      description: >
+        A unique value per logical operation (e.g. a UUID). Retrying with
+        the same key and the same request body replays the stored response
+        instead of repeating the side effect. Reusing the same key with a
+        different body returns `409 IDEMPOTENCY_CONFLICT`.
+
+
+        This key deduplicates a *request*, not a resource — it does not by
+        itself stop two DIFFERENT idempotency keys from both acting on the
+        same resource. On `POST /api/v1/documents/{id}/send` specifically,
+        the document can still only be sent once regardless of which
+        idempotency keys are used: a separate guard on the document's own
+        state, independent of this header, prevents a second send.
+
+    DocumentId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The document's id.
+
+    TemplateId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The template's id.
+
+    AccountRequestId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: The account request's id.
+
+  schemas:
+    ApiDocumentSigner:
+      type: object
+      required:
+        - id
+        - name
+        - email
+        - order
+        - signed_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        order:
+          type: integer
+          minimum: 0
+          description: Zero-based sequential signing order.
+        signed_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When this signer completed signing, or `null` if they have not yet.
+
+    ApiDocument:
+      type: object
+      description: >
+        The one canonical document representation returned by every
+        endpoint that creates, sends, voids, or reads a document. Every key
+        listed here is always present in the response, even when its value
+        is `null`.
+      required:
+        - id
+        - name
+        - status
+        - created_at
+        - sent_at
+        - completed_at
+        - expires_at
+        - signers
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          type: string
+          enum:
+            - draft
+            - sending
+            - sent
+            - send_failed
+            - partially_signed
+            - completed
+            - expired
+            - voided
+        created_at:
+          type: string
+          format: date-time
+        sent_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        completed_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        expires_at:
+          type:
+            - string
+            - "null"
+          format: date-time
+        signers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApiDocumentSigner'
+
+    DocumentPage:
+      type: object
+      description: >
+        The shared cursor-paginated list envelope. Every `/api/v1` list
+        endpoint returns this shape.
+      required:
+        - data
+        - has_more
+        - next_cursor
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApiDocument'
+        has_more:
+          type: boolean
+        next_cursor:
+          type:
+            - string
+            - "null"
+          description: >
+            An opaque, base64url-encoded pagination token, or `null` when
+            there is no next page. Pass it back unmodified as the next
+            request's `cursor` parameter. Its internal fields are an
+            implementation detail and must never be parsed or relied
+            upon.
+
+    ApiSigner:
+      type: object
+      required:
+        - key
+        - name
+        - email
+        - order
+      properties:
+        key:
+          type: string
+          minLength: 1
+          description: >
+            A request-local alias used to bind `fields[].signer_key` to this
+            signer. Not persisted — the server assigns each signer a real
+            `id` in the response.
+        name:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
+        order:
+          type: integer
+          minimum: 0
+          description: Zero-based sequential signing order. Must be unique per signer.
+
+    ApiField:
+      type: object
+      required:
+        - signer_key
+        - type
+        - page
+        - x
+        - y
+        - width
+        - height
+      properties:
+        signer_key:
+          type: string
+          description: Must match the `key` of one signer in the same request.
+        type:
+          type: string
+          enum:
+            - signature
+            - text
+            - date
+            - initials
+        page:
+          type: integer
+          minimum: 1
+        x:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: >
+            The field's left edge, as a percentage of the page's width
+            (0-100), **not** PDF points or pixels. `0` is the left edge of
+            the page and `100` is the right edge. A field must sit inside
+            the page: `x` and `y` at least 0, `width` and `height` greater
+            than 0, and `x + width` and `y + height` at most 100. A value
+            like `650`, or a field that runs past the page edge, returns
+            `400 VALIDATION_ERROR` with an issue naming the field.
+        y:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: >
+            The field's top edge, as a percentage of the page's height
+            (0-100), **not** PDF points or pixels, measured from the **top**
+            of the page (`0` is the top edge, `100` is the bottom edge).
+            Must be at least 0, and `y + height` must not exceed 100;
+            violations return `400 VALIDATION_ERROR` naming the field.
+        width:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 100
+          description: >
+            The field's width, as a percentage of the page's width (0-100).
+            Must be greater than 0, and `x + width` must not exceed 100;
+            violations return `400 VALIDATION_ERROR` naming the field.
+        height:
+          type: number
+          exclusiveMinimum: 0
+          maximum: 100
+          description: >
+            The field's height, as a percentage of the page's height
+            (0-100). Must be greater than 0, and `y + height` must not
+            exceed 100; violations return `400 VALIDATION_ERROR` naming the
+            field.
+        required:
+          type: boolean
+          default: true
+
+    CreateDocumentMetadata:
+      type: object
+      description: The JSON payload carried in the multipart `metadata` part.
+      required:
+        - name
+        - signers
+      properties:
+        name:
+          type: string
+          minLength: 1
+        signers:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ApiSigner'
+        fields:
+          type: array
+          default: []
+          items:
+            $ref: '#/components/schemas/ApiField'
+
+    CreateDocumentByFileUrl:
+      type: object
+      description: >
+        The `application/json` create transport. The server fetches
+        `file_url` itself; the fetched file must be a PDF and must not
+        exceed 52,428,800 bytes (50MB) total. `file_url` must be a public
+        HTTPS URL — requests to private or internal address ranges are
+        rejected.
+      required:
+        - name
+        - signers
+        - file_url
+      properties:
+        name:
+          type: string
+          minLength: 1
+        signers:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ApiSigner'
+        fields:
+          type: array
+          default: []
+          items:
+            $ref: '#/components/schemas/ApiField'
+        file_url:
+          type: string
+          format: uri
+          description: >
+            A public HTTPS URL serving a PDF, fetched server-side. Requests
+            to private or internal address ranges are rejected.
+
+    WebhookDelivery:
+      type: object
+      description: >
+        The fat, Stripe-style envelope every webhook delivery POSTs. The
+        `data` shape depends on `type` — see each event's own schema in the
+        Webhooks section.
+      required:
+        - id
+        - type
+        - created
+        - data
+      properties:
+        id:
+          type: string
+          description: The delivery's unique event id, e.g. `evt_9b1c3f2a-...`.
+        type:
+          type: string
+          enum:
+            - sent
+            - viewed
+            - signed
+            - completed
+            - voided
+        created:
+          type: integer
+          description: Unix timestamp (seconds) of when this delivery was created.
+        data:
+          type: object
+          description: Event-specific payload. See the per-event schema for this event's `type`.
+
+    WebhookSentData:
+      type: object
+      description: The `data` payload for the `sent` event.
+      required:
+        - document_id
+        - document_name
+        - status
+        - sent_at
+        - expires_at
+        - signer_count
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        document_name:
+          type: string
+        status:
+          type: string
+          const: sent
+        sent_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        signer_count:
+          type: integer
+          minimum: 0
+
+    WebhookViewedData:
+      type: object
+      description: >
+        The `data` payload for the `viewed` event — fired once per signer,
+        on their first page view.
+      required:
+        - document_id
+        - document_name
+        - status
+        - signer_id
+        - signer_name
+        - signer_email
+        - viewed_at
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        document_name:
+          type: string
+        status:
+          type: string
+          description: The document's status at the moment of this view.
+        signer_id:
+          type: string
+          format: uuid
+        signer_name:
+          type: string
+        signer_email:
+          type: string
+          format: email
+        viewed_at:
+          type: string
+          format: date-time
+
+    WebhookSignedData:
+      type: object
+      description: The `data` payload for the `signed` event.
+      required:
+        - document_id
+        - document_name
+        - signer_id
+        - signer_name
+        - signer_email
+        - signed_at
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        document_name:
+          type: string
+        signer_id:
+          type: string
+          format: uuid
+        signer_name:
+          type: string
+        signer_email:
+          type: string
+          format: email
+        signed_at:
+          type: string
+          format: date-time
+
+    WebhookCompletedData:
+      type: object
+      description: >
+        The `data` payload for the `completed` event — the only event that
+        carries a document hash and the full signer roster.
+      required:
+        - document_id
+        - document_name
+        - status
+        - completed_at
+        - document_hash
+        - signers
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        document_name:
+          type: string
+        status:
+          type: string
+          const: completed
+        completed_at:
+          type: string
+          format: date-time
+        document_hash:
+          type: string
+          description: SHA-256 hash of the completed document.
+        signers:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - name
+              - email
+              - signed_at
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+              email:
+                type: string
+                format: email
+              signed_at:
+                type: string
+                format: date-time
+
+    WebhookVoidedData:
+      type: object
+      description: The `data` payload for the `voided` event.
+      required:
+        - document_id
+        - document_name
+        - status
+        - voided_at
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        document_name:
+          type: string
+        status:
+          type: string
+          const: voided
+        voided_at:
+          type: string
+          format: date-time
+
+    TemplateSummary:
+      type: object
+      description: >
+        A summary of one template, as returned by the templates list. Does
+        not carry roles or merge fields — call `GET /api/v1/templates/{id}`
+        for those.
+      required:
+        - id
+        - name
+        - created_at
+        - role_count
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        role_count:
+          type: integer
+          minimum: 0
+
+    TemplatePage:
+      type: object
+      description: >
+        The same cursor-paginated list envelope `GET /api/v1/documents`
+        uses, reused verbatim for the templates collection.
+      required:
+        - data
+        - has_more
+        - next_cursor
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/TemplateSummary'
+        has_more:
+          type: boolean
+        next_cursor:
+          type:
+            - string
+            - "null"
+          description: >
+            An opaque, base64url-encoded pagination token, or `null` when
+            there is no next page. Pass it back unmodified as the next
+            request's `cursor` parameter.
+
+    TemplateRole:
+      type: object
+      description: >
+        A signing role this template defines. Every role must have a
+        matching entry in `role_values` when instantiating.
+      required:
+        - id
+        - label
+        - order
+      properties:
+        id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        order:
+          type: integer
+          minimum: 0
+          description: Zero-based sequential signing order.
+
+    TemplateMergeField:
+      type: object
+      description: >
+        One distinct merge-field key declared by this template. Deduplicated
+        by key: a template may place the same key on multiple pages, and this
+        array lists each key exactly once. `required` is `true` if ANY
+        placement of this key on the template is required.
+      required:
+        - key
+        - type
+        - required
+      properties:
+        key:
+          type: string
+        type:
+          type: string
+          enum:
+            - text
+            - number
+            - date
+        required:
+          type: boolean
+
+    TemplateDetail:
+      type: object
+      description: >
+        The discovery response: everything a caller needs to construct a
+        valid `POST /api/v1/templates/{id}/documents` request without
+        guessing.
+      required:
+        - id
+        - name
+        - created_at
+        - role_count
+        - roles
+        - merge_fields
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        role_count:
+          type: integer
+          minimum: 0
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/TemplateRole'
+        merge_fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/TemplateMergeField'
+
+    TemplateRoleValue:
+      type: object
+      description: The signer assigned to one of the template's roles.
+      required:
+        - role_id
+        - name
+        - email
+      properties:
+        role_id:
+          type: string
+          format: uuid
+          description: Must match the `id` of one role returned by `GET /api/v1/templates/{id}`.
+        name:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
+
+    InstantiateTemplateBody:
+      type: object
+      required:
+        - role_values
+      properties:
+        role_values:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/TemplateRoleValue'
+          description: >
+            One entry per role the template declares. A role with no
+            matching entry here returns `400 TEMPLATE_ROLE_MISSING`, naming
+            the missing role ids.
+        merge_values:
+          type: object
+          additionalProperties:
+            type: string
+          default: {}
+          description: >
+            Values for the template's merge fields, keyed by merge key. A
+            required merge field with no non-empty value here returns `400
+            MERGE_VALUE_MISSING`, naming the missing keys.
+        send:
+          type: boolean
+          default: true
+          description: >
+            When `true` (the default), the created document is sent
+            synchronously as part of this request — the `201` response
+            already reflects the sent document, unlike the asynchronous
+            standalone send. When `false`, the document is created and left
+            as a `draft`.
+        expiry_days:
+          type: integer
+          minimum: 0
+          maximum: 365
+          default: 14
+          description: >
+            Days until the signing link expires, counted from when the send
+            completes. Takes effect on the send exactly as it does for the
+            standalone send operation — this input is not ignored.
+
+    CreateAccountRequestBody:
+      type: object
+      required:
+        - name
+        - email
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: >
+            Your platform name, as the recipient will see it. Up to 60
+            characters are kept, and links and domain names are removed. A name
+            that is then empty, looks like "Holosign", or mixes alphabets within
+            a word is refused with `400`.
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: >
+            The address to ask. It is trimmed and lowercased.
+        return_url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: >
+            An `https` URL without a username or password. After approving,
+            the user sees a button back to it, labelled with its host name.
+            There is no automatic redirect, and nothing is added to the URL.
+
+    AccountRequest:
+      type: object
+      required:
+        - id
+        - email
+        - status
+        - expires_at
+        - key_collected
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        status:
+          type: string
+          enum:
+            - pending
+            - approved
+            - declined
+            - expired
+          description: >
+            `expired` covers both deadlines: the request was not approved in
+            time, or it was approved and the key was not collected in time.
+        expires_at:
+          type: string
+          format: date-time
+          description: >
+            The approval deadline while `pending`, and the key collection
+            deadline after approval. Each is 7 days.
+        key_collected:
+          type: boolean
+          description: Whether the key for this request has been collected.
+
+    AccountRequestKey:
+      type: object
+      required:
+        - api_key
+      properties:
+        api_key:
+          type: string
+          description: A Holosign API key for the approved account. Shown once.
+
+    ApiError:
+      type: object
+      required:
+        - error
+        - code
+      properties:
+        error:
+          type: string
+          description: Human-readable error message.
+        code:
+          type: string
+          description: Machine-readable error code.
+          enum:
+            - VALIDATION_ERROR
+            - INVALID_UPLOAD
+            - UNSUPPORTED_MEDIA_TYPE
+            - PAYLOAD_TOO_LARGE
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - INVALID_STATE
+            - QUOTA_EXCEEDED
+            - RATE_LIMITED
+            - IDEMPOTENCY_KEY_REQUIRED
+            - IDEMPOTENCY_CONFLICT
+            - IDEMPOTENCY_IN_PROGRESS
+            - INVALID_FILE_URL
+            - FILE_FETCH_FAILED
+            - INVALID_CURSOR
+            - TEMPLATE_ROLE_MISSING
+            - MERGE_VALUE_MISSING
+            - INTERNAL_ERROR
+
+  responses:
+    BadRequest:
+      description: >
+        A validation or malformed-request failure. Carries one of:
+        `VALIDATION_ERROR` (a request body or query parameter failed
+        validation), `INVALID_UPLOAD` (the uploaded file failed the
+        `%PDF-` magic-byte check), `IDEMPOTENCY_KEY_REQUIRED` (a
+        mutating request omitted the required `Idempotency-Key`
+        header), `INVALID_FILE_URL` or `FILE_FETCH_FAILED` (the
+        `file_url` create transport rejected or could not fetch the
+        remote file), `INVALID_CURSOR` (a malformed or forged
+        pagination cursor — decoding one never throws or returns
+        `500`, it always maps here), `TEMPLATE_ROLE_MISSING`, or
+        `MERGE_VALUE_MISSING` (template instantiation).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Unauthorized:
+      description: >
+        The `Authorization` header is missing, malformed, or the key is
+        unknown or revoked. Carries `UNAUTHORIZED`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Forbidden:
+      description: >
+        The key is valid but may not do this. A key collected through an
+        account request cannot call the account-request endpoints: use your
+        own API key. `POST /api/v1/account-requests` also answers this when
+        the email address of your own account is not confirmed. Carries
+        `FORBIDDEN`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    PaymentRequired:
+      description: >
+        A free-tier caller's monthly document allowance is exhausted.
+        This is a metered quota on document sends, never a paid-feature
+        gate — every API action is available on every plan. Carries
+        `QUOTA_EXCEEDED`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    NotFound:
+      description: >
+        No resource exists at this id belonging to the caller. A missing
+        id and an id belonging to a different owner are indistinguishable
+        by design — the API never confirms whether a resource exists
+        under another owner, so a `404` here is never proof a resource
+        never existed. Carries `NOT_FOUND`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Conflict:
+      description: >
+        Carries one of: `INVALID_STATE` (the resource is not in a state
+        the requested action can be performed on — for example, sending
+        a document that isn't `draft`/`send_failed`, or downloading one
+        that isn't `completed`), `IDEMPOTENCY_CONFLICT` (the
+        `Idempotency-Key` was already used with a different request
+        body), or `IDEMPOTENCY_IN_PROGRESS` (a request with this key is
+        already being processed).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    PayloadTooLarge:
+      description: >
+        The uploaded file exceeds the applicable size ceiling for its
+        transport. Carries `PAYLOAD_TOO_LARGE`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    UnsupportedMediaType:
+      description: >
+        The request `Content-Type` is neither `multipart/form-data` nor
+        `application/json`. Carries `UNSUPPORTED_MEDIA_TYPE`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    RateLimited:
+      description: >
+        Too many requests for the rate-limit bucket this operation
+        belongs to. Carries `RATE_LIMITED`. The response carries a
+        `Retry-After` header (seconds).
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          description: Seconds to wait before retrying.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    InternalError:
+      description: >
+        An unexpected error occurred. Carries `INTERNAL_ERROR`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
