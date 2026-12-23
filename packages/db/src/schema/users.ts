@@ -25,6 +25,10 @@ export const users = mysqlTable("users", {
   // alerts go by email.
   whatsappNumber: varchar("whatsapp_number", { length: 32 }),
   indexationAlertsEnabled: boolean("indexation_alerts_enabled").default(true).notNull(),
+  // Exempt from every plan limit and charge (owner accounts). A per-user flag,
+  // never a hardcoded id, so more accounts can be marked later. Set only by
+  // operator DDL on the server; no API route writes it.
+  billingExempt: boolean("billing_exempt").default(false).notNull(),
   // Landlord classification: selects the Ponto application (individual -> PPM,
   // company -> CPM). Null is treated as individual. VAT is optional (companies).
   landlordType: mysqlEnum("landlord_type", ["individual", "company"]),

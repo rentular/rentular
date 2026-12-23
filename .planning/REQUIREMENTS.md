@@ -156,6 +156,15 @@ Requirements for initial release. Each maps to roadmap phases.
 - [ ] **BANK-TOS**: Terms of Service includes Bank Account Connections clause disclosing separate Ibanity agreement; Privacy Policy lists Ibanity SA/NV as third-party processor with purpose, lawful basis, retention, data categories
 - [ ] **BANK-RETENTION**: BullMQ weekly cron (Sunday 03:00) hard-deletes bank_statements older than BANK_STATEMENTS_RETENTION_DAYS (default 2555 = 7 years per Belgian tax law)
 
+### Billing and plan limits (Phase 12)
+
+- [ ] **BILL-01**: One Onbeperkt Stripe plan (EUR 19/month excl. VAT), subscribe through Checkout, manage and cancel through the portal; Starter/Standard/Professional removed
+- [ ] **BILL-02**: Free hosted accounts are limited to 3 active properties; the 4th create returns a clear message with an upgrade link; nothing is deleted or hidden
+- [ ] **BILL-03**: SMS only on Onbeperkt and exempt accounts, fair-use 50 SMS per calendar month, clear message at the limit, fallback to WhatsApp then email; free accounts see SMS disabled
+- [ ] **BILL-04**: Bank tracking billed by Rentular at 5 euro per monitored account per month excl. VAT as a Stripe subscription item whose quantity follows the active monitored accounts
+- [ ] **BILL-05**: terms.bankConnectionsClause and bankConnections.pricingDisclosure rewritten in EN/NL/FR/DE with owner-approved wording
+- [ ] **BILL-06**: With billing not configured (no key or price ids) no limit or charge applies
+
 ## v2 Requirements
 
 Deferred to future release. Tracked but not in current roadmap.
@@ -287,6 +296,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 | MCP-01 | Phase 11: MCP Server & External API Access | Complete |
 | MCP-02 | Phase 11: MCP Server & External API Access | Complete |
 | MCP-03 | Phase 11: MCP Server & External API Access | Complete |
+| BILL-01 | Phase 12: Billing and plan limits aligned with the public pricing | Pending |
+| BILL-02 | Phase 12: Billing and plan limits aligned with the public pricing | Pending |
+| BILL-03 | Phase 12: Billing and plan limits aligned with the public pricing | Pending |
+| BILL-04 | Phase 12: Billing and plan limits aligned with the public pricing | Pending |
+| BILL-05 | Phase 12: Billing and plan limits aligned with the public pricing | Pending |
+| BILL-06 | Phase 12: Billing and plan limits aligned with the public pricing | Pending |
 
 **Phase 11 requirement family (MCP & API access):**
 - **API-01** , Personal Access Tokens: an `api_tokens` store (hashed token, userId, scopes, expiry, lastUsedAt) with mint/revoke.

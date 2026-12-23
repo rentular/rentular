@@ -22,3 +22,4 @@ export * from "./leaseReplyTokens";
 export * from "./enableBankingApps";
 export * from "./gocardlessConnections";
 export * from "./paymentManualMarks";
+export * from "./billing";
