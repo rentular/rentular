@@ -40,6 +40,7 @@ import { drizzleMarkStore, loadLeaseForMark, loadMarkViews } from "../services/m
 import { sendReminder, DEFAULT_SETTINGS } from "../services/paymentFollowUp";
 import { getLandlordNotificationRecipients } from "../lib/notificationRecipients";
 import { getLeaseEmailRecipients, mergeCc } from "../lib/leaseRecipients";
+import { getSmsAllowance, SmsNotAllowedError } from "../lib/billing";
 import { isSmsConfigured, normalizePhoneNumber } from "../lib/sms";
 import { isWhatsAppConfigured } from "../lib/whatsapp";
 import { sendWhatsAppLogged } from "../lib/communicationLog";
@@ -188,6 +189,8 @@ interface ReminderContext {
   ownerName: string;
   ownerEmail: string | null;
   cc: string; // landlord recipients to copy
+  /** The owner's plan allows an SMS right now (BILL-03). Read once, with the rest. */
+  smsAllowed: boolean;
 }
 
 /** Gather everything needed to send a reminder for a payment. */
@@ -255,6 +258,10 @@ async function loadReminderContext(
   const rec = await getLandlordNotificationRecipients(lease[0].propertyId, owner[0]?.email);
   const cc = mergeCc(rec.to, rec.cc, tenantRec.cc) ?? "";
 
+  // Asked here so the page builder stays synchronous and the SMS button is
+  // simply absent when the owner's plan cannot pay for one (T-12-27).
+  const smsAllowed = (await getSmsAllowance(ownerId)).allowed;
+
   return {
     tenantName: `${tenant.firstName} ${tenant.lastName}`.trim(),
     tenantEmail: tenantRec.to,
@@ -269,6 +276,7 @@ async function loadReminderContext(
     ownerName: owner[0]?.name || owner[0]?.email || "Your landlord",
     ownerEmail: owner[0]?.email || null,
     cc,
+    smsAllowed,
   };
 }
 
@@ -331,7 +339,7 @@ function remindDetailHtml(lang: string, ctx: ReminderContext, token: string, tes
   // are not in test phase.
   if (!testPhase && ctx.tenantPhone) {
     const buttons: string[] = [];
-    if (isSmsConfigured()) {
+    if (isSmsConfigured() && ctx.smsAllowed !== false) {
       buttons.push(
         `<a href="${base}/api/v1/landlord-action/${token}?channel=sms" style="display:inline-block;margin:.25rem;background:#111;color:#fff;padding:.6rem 1.1rem;border-radius:8px;text-decoration:none">${esc(t.sms)}</a>`,
       );
@@ -346,12 +354,57 @@ function remindDetailHtml(lang: string, ctx: ReminderContext, token: string, tes
   return html;
 }
 
-function smsResultHtml(lang: string, result: "sent" | "nophone" | "notconfigured", phone?: string): string {
-  const L: Record<string, Record<string, string>> = {
-    en: { sent: `An SMS reminder was sent to the tenant (${phone}).`, nophone: "The tenant has no phone number, so no SMS was sent.", notconfigured: "SMS is not set up yet. Configure an SMS provider first." },
-    nl: { sent: `Er is een SMS-herinnering naar de huurder gestuurd (${phone}).`, nophone: "De huurder heeft geen telefoonnummer, dus er is geen SMS verstuurd.", notconfigured: "SMS is nog niet ingesteld. Configureer eerst een SMS-provider." },
-    fr: { sent: `Un rappel SMS a été envoyé au locataire (${phone}).`, nophone: "Le locataire n'a pas de numéro de téléphone, aucun SMS envoyé.", notconfigured: "Le SMS n'est pas encore configuré." },
-    de: { sent: `Eine SMS-Erinnerung wurde an den Mieter gesendet (${phone}).`, nophone: "Der Mieter hat keine Telefonnummer, es wurde keine SMS gesendet.", notconfigured: "SMS ist noch nicht eingerichtet." },
+/**
+ * What the SMS button did. The two fallback results mean the SMS itself was
+ * refused (free plan, or the monthly fair-use ceiling reached) and the reminder
+ * went out on another channel instead, which the landlord is told about rather
+ * than left guessing (BILL-03, D-17, T-12-26).
+ */
+type SmsReminderResult =
+  | "sent"
+  | "nophone"
+  | "notconfigured"
+  | "fallback_whatsapp"
+  | "fallback_email";
+
+function smsResultHtml(lang: string, result: SmsReminderResult, phone?: string): string {
+  const L: Record<string, Record<SmsReminderResult, string>> = {
+    en: {
+      sent: `An SMS reminder was sent to the tenant (${phone}).`,
+      nophone: "The tenant has no phone number, so no SMS was sent.",
+      notconfigured: "SMS is not set up yet. Configure an SMS provider first.",
+      fallback_whatsapp:
+        "SMS is not included in your plan or the monthly limit of 50 is reached. The reminder was sent by WhatsApp instead.",
+      fallback_email:
+        "SMS is not included in your plan or the monthly limit of 50 is reached. The reminder was sent by email instead.",
+    },
+    nl: {
+      sent: `Er is een SMS-herinnering naar de huurder gestuurd (${phone}).`,
+      nophone: "De huurder heeft geen telefoonnummer, dus er is geen SMS verstuurd.",
+      notconfigured: "SMS is nog niet ingesteld. Configureer eerst een SMS-provider.",
+      fallback_whatsapp:
+        "Sms zit niet in uw plan of de maandlimiet van 50 is bereikt. De herinnering is via WhatsApp verstuurd.",
+      fallback_email:
+        "Sms zit niet in uw plan of de maandlimiet van 50 is bereikt. De herinnering is per e-mail verstuurd.",
+    },
+    fr: {
+      sent: `Un rappel SMS a été envoyé au locataire (${phone}).`,
+      nophone: "Le locataire n'a pas de numéro de téléphone, aucun SMS envoyé.",
+      notconfigured: "Le SMS n'est pas encore configuré.",
+      fallback_whatsapp:
+        "Le SMS n'est pas inclus dans votre formule ou la limite mensuelle de 50 est atteinte. Le rappel a été envoyé par WhatsApp.",
+      fallback_email:
+        "Le SMS n'est pas inclus dans votre formule ou la limite mensuelle de 50 est atteinte. Le rappel a été envoyé par e-mail.",
+    },
+    de: {
+      sent: `Eine SMS-Erinnerung wurde an den Mieter gesendet (${phone}).`,
+      nophone: "Der Mieter hat keine Telefonnummer, es wurde keine SMS gesendet.",
+      notconfigured: "SMS ist noch nicht eingerichtet.",
+      fallback_whatsapp:
+        "SMS ist in Ihrem Tarif nicht enthalten oder das Monatslimit von 50 ist erreicht. Die Erinnerung wurde per WhatsApp gesendet.",
+      fallback_email:
+        "SMS ist in Ihrem Tarif nicht enthalten oder das Monatslimit von 50 ist erreicht. Die Erinnerung wurde per E-Mail gesendet.",
+    },
   };
   const t = L[lang] || L.en!;
   return `<p>${esc(t[result])}</p>`;
@@ -403,11 +456,75 @@ function waResultHtml(lang: string, result: "sent" | "nophone" | "notconfigured"
   return `<p>${esc(t[result])}</p>`;
 }
 
+/**
+ * Email the friendly reminder, the same send the default branch of the remind
+ * action does. Extracted so a refused SMS has a real last resort rather than a
+ * page that says nothing happened. Returns whether the test phase redirected it
+ * to the landlord.
+ */
+async function sendEmailReminder(
+  ctx: ReminderContext,
+  leaseId: string,
+  paymentId: string,
+): Promise<boolean> {
+  const testPhase = isTestPhase();
+  await sendReminder(
+    {
+      paymentId,
+      leaseId,
+      amount: ctx.amount,
+      dueDate: ctx.dueDate,
+      daysPastDue: ctx.daysPastDue,
+      tenantName: ctx.tenantName,
+      tenantEmail: ctx.tenantEmail,
+      tenantPhone: ctx.tenantPhone,
+      tenantLanguage: ctx.tenantLanguage,
+      propertyName: ctx.propertyName,
+      ownerName: ctx.ownerName,
+      isIgnored: false,
+      remindersSent: [],
+      latePaymentFeeEnabled: false,
+      latePaymentFeeAmount: 15,
+      latePaymentFeeEnforcement: "soft",
+    },
+    "friendly",
+    DEFAULT_SETTINGS,
+    ctx.ownerId,
+    ctx.ownerEmail || undefined,
+    testPhase ? undefined : ctx.cc || undefined,
+    { trigger: "magic_link" },
+  );
+  return testPhase;
+}
+
+/**
+ * The SMS was refused: WhatsApp first, email second, so the tenant is reminded
+ * either way (D-17). A bridge that is configured but broken still ends in an
+ * email rather than in nothing.
+ */
+async function smsFallbackReminder(
+  ctx: ReminderContext,
+  leaseId: string,
+  paymentId: string,
+): Promise<"fallback_whatsapp" | "fallback_email"> {
+  try {
+    if ((await sendWhatsAppReminder(ctx, leaseId, paymentId)) === "sent") {
+      return "fallback_whatsapp";
+    }
+  } catch (err) {
+    console.error(
+      `[LandlordActions] WhatsApp fallback failed for owner ${ctx.ownerId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  await sendEmailReminder(ctx, leaseId, paymentId);
+  return "fallback_email";
+}
+
 async function sendSmsReminder(
   ctx: ReminderContext,
   leaseId: string,
   paymentId: string,
-): Promise<"sent" | "nophone" | "notconfigured"> {
+): Promise<SmsReminderResult> {
   if (!isSmsConfigured()) return "notconfigured";
   if (!ctx.tenantPhone) return "nophone";
   const lang = ctx.tenantLanguage || "nl";
@@ -420,11 +537,30 @@ async function sendSmsReminder(
     daysPastDue: String(ctx.daysPastDue),
     ownerName: ctx.ownerName,
   });
-  await queueSms(
-    { to: normalizePhoneNumber(ctx.tenantPhone), body },
-    undefined,
-    magicLinkLog(ctx, leaseId, paymentId),
-  );
+
+  // Re-checked here and not only when the button was drawn: the link lives for
+  // weeks and the plan or the monthly count can have moved since (T-12-27).
+  const allowance = await getSmsAllowance(ctx.ownerId);
+  if (!allowance.allowed) {
+    console.log(
+      `[LandlordActions] SMS not allowed (${allowance.reason}) for owner ${ctx.ownerId}, ${allowance.used}/${allowance.limit} used; falling back`,
+    );
+    return smsFallbackReminder(ctx, leaseId, paymentId);
+  }
+
+  try {
+    await queueSms(
+      { to: normalizePhoneNumber(ctx.tenantPhone), body },
+      undefined,
+      magicLinkLog(ctx, leaseId, paymentId),
+    );
+  } catch (err) {
+    if (!(err instanceof SmsNotAllowedError)) throw err;
+    console.log(
+      `[LandlordActions] SMS not allowed (${err.reason}) for owner ${ctx.ownerId} at queue time, ${err.used}/${err.limit} used; falling back`,
+    );
+    return smsFallbackReminder(ctx, leaseId, paymentId);
+  }
   return "sent";
 }
 
@@ -621,7 +757,11 @@ landlordActionsRouter.get("/:token", async (c) => {
 
       if (channel === "sms") {
         const result = await sendSmsReminder(ctx, rows[0].leaseId, paymentId);
+        // Recorded as the channel it really went out on, never as an SMS that
+        // was refused (T-12-26).
         if (result === "sent") await recordReminder("sms");
+        else if (result === "fallback_whatsapp") await recordReminder("whatsapp");
+        else if (result === "fallback_email") await recordReminder("email");
         return renderHtml(c, lang, smsResultHtml(lang, result, ctx.tenantPhone || undefined));
       }
 
@@ -631,33 +771,7 @@ landlordActionsRouter.get("/:token", async (c) => {
         return renderHtml(c, lang, waResultHtml(lang, result, ctx.tenantPhone || undefined));
       }
 
-      const testPhase = isTestPhase();
-      await sendReminder(
-        {
-          paymentId,
-          leaseId: rows[0].leaseId,
-          amount: ctx.amount,
-          dueDate: ctx.dueDate,
-          daysPastDue: ctx.daysPastDue,
-          tenantName: ctx.tenantName,
-          tenantEmail: ctx.tenantEmail,
-          tenantPhone: ctx.tenantPhone,
-          tenantLanguage: ctx.tenantLanguage,
-          propertyName: ctx.propertyName,
-          ownerName: ctx.ownerName,
-          isIgnored: false,
-          remindersSent: [],
-          latePaymentFeeEnabled: false,
-          latePaymentFeeAmount: 15,
-          latePaymentFeeEnforcement: "soft",
-        },
-        "friendly",
-        DEFAULT_SETTINGS,
-        rows[0].ownerId,
-        ctx.ownerEmail || undefined,
-        testPhase ? undefined : ctx.cc || undefined,
-        { trigger: "magic_link" },
-      );
+      const testPhase = await sendEmailReminder(ctx, rows[0].leaseId, paymentId);
       await recordReminder("email");
       return renderHtml(c, lang, remindDetailHtml(lang, ctx, token, testPhase));
     }
