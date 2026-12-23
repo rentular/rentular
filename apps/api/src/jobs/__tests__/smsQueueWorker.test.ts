@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const { mockAdd, mockInsert, mockUpdate, mockValues, mockSet, mockWhere } = vi.hoisted(() => {
+const { mockAdd, mockInsert, mockUpdate, mockValues, mockSet, mockWhere, getSmsAllowance } = vi.hoisted(() => {
   return {
     mockAdd: vi.fn().mockResolvedValue({ id: "sms-job-456" }),
     mockInsert: vi.fn(),
@@ -8,6 +8,7 @@ const { mockAdd, mockInsert, mockUpdate, mockValues, mockSet, mockWhere } = vi.h
     mockValues: vi.fn().mockResolvedValue([]),
     mockSet: vi.fn(),
     mockWhere: vi.fn().mockResolvedValue([]),
+    getSmsAllowance: vi.fn().mockResolvedValue({ allowed: true, reason: null, used: 0, limit: 50 }),
   };
 });
 
@@ -20,8 +21,17 @@ vi.mock("bullmq", () => {
     on = vi.fn();
     constructor(..._args: unknown[]) {}
   }
-  return { Queue: MockQueue, Worker: MockWorker };
+  class UnrecoverableError extends Error {}
+  return { Queue: MockQueue, Worker: MockWorker, UnrecoverableError };
 });
+
+// The plan gate lives in queueSms now (BILL-03). These tests are about the
+// logging and queueing behaviour, so the allowance always says yes here; the
+// gate itself is covered in smsGate.test.ts.
+vi.mock("../../lib/billing", () => ({
+  getSmsAllowance,
+  SmsNotAllowedError: class SmsNotAllowedError extends Error {},
+}));
 
 vi.mock("@rentular/db", () => ({
   getDb: vi.fn(() => ({
@@ -97,12 +107,18 @@ describe("queueSms with CommunicationMeta (NTF-06)", () => {
     );
   });
 
-  it("should work without meta (backward compatible)", async () => {
+  // meta is no longer optional: the plan gate needs the landlord the SMS is
+  // billed to, so there is no unlogged, ungated way to queue one.
+  it("should return the queue job id", async () => {
     const { queueSms } = await import("../smsQueueWorker");
 
-    const jobId = await queueSms({ to: "+32471000000", body: "Hello" });
+    const jobId = await queueSms({ to: "+32471000000", body: "Hello" }, undefined, {
+      ownerId: "owner-1",
+      type: "other",
+      recipientName: "Jan",
+    });
     expect(jobId).toBe("sms-job-456");
-    expect(mockInsert).not.toHaveBeenCalled();
+    expect(mockInsert).toHaveBeenCalled();
   });
 
   it("should update externalId after job is queued", async () => {
