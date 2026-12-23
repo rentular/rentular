@@ -66,3 +66,41 @@ describe("bankConnectionSync call site: runSync must persist the OGM outcome", (
     expect(code).not.toMatch(/inArray\(\s*bankStatements\.externalTransactionId/);
   });
 });
+
+/**
+ * Phase 12 Plan 08: the same kind of guard for the billing hook. An expired
+ * consent must stop being billed, and the one place that knows a consent just
+ * expired is the token refresh catch block. Driving that block from a unit test
+ * means faking the provider, the encryption triplet and the database, so this
+ * guards the call site instead and says so.
+ */
+describe("bankConnectionSync call site: an expired consent stops being billed", () => {
+  it("calls syncBankTrackingQuantity exactly once, for the connection's owner, with a catch", () => {
+    expect(countOf(/syncBankTrackingQuantity\s*\(/g)).toBe(1);
+    expect(code).toMatch(
+      /await\s+syncBankTrackingQuantity\(conn\.ownerId\)\.catch\(/,
+    );
+  });
+
+  it("imports it from the one module allowed to write money state", () => {
+    expect(code).toMatch(
+      /import\s*\{\s*syncBankTrackingQuantity\s*\}\s*from\s*"\.\.\/lib\/billingStripe"/,
+    );
+  });
+
+  it("makes the call inside the expiry branch, after the expired write and before the throw", () => {
+    const expiredWriteAt = code.indexOf('status: "expired"');
+    const callAt = code.search(/await\s+syncBankTrackingQuantity\(/);
+    const throwAt = code.indexOf("token refresh failed; marked expired");
+
+    expect(expiredWriteAt).toBeGreaterThan(-1);
+    expect(callAt).toBeGreaterThan(expiredWriteAt);
+    expect(throwAt).toBeGreaterThan(callAt);
+  });
+
+  it("does not bill for an id taken from anywhere but the loaded row", () => {
+    // The owner has to come off the connection row the caller already proved
+    // access to, never off a parameter a request could set.
+    expect(code).not.toMatch(/syncBankTrackingQuantity\((?!conn\.ownerId\))/);
+  });
+});
