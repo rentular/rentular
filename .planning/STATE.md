@@ -4,12 +4,12 @@ milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
 stopped_at: "Phase 11.2 planned: 9 plans in 5 waves, plan-checker passed"
-last_updated: "2026-12-23T02:22:07.235Z"
+last_updated: "2026-12-23T17:01:42.596Z"
 progress:
   total_phases: 18
   completed_phases: 11
   total_plans: 104
-  completed_plans: 77
+  completed_plans: 87
   percent: 61
 ---
 
@@ -20,12 +20,12 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-22)
 
 **Core value:** Landlords can automatically collect rent via SEPA direct debit and track all their properties in one affordable, multilingual platform.
-**Current focus:** Phase 12: billing-and-plan-limits-aligned-with-the-public-pricing
+**Current focus:** Phase 13
 
 ## Current Position
 
-Phase: 12 (billing-and-plan-limits-aligned-with-the-public-pricing) — EXECUTING
-Plan: 1 of 12
+Phase: 13 — EXECUTING
+Plan: 1 of ?
 Next: the operator runs plan 18 (rollout on m1), then plan 19 (production UAT and enablement)
 
 All four autonomous waves are merged. 18 of 20 plans done; 11.1-18 and 11.1-19 are
