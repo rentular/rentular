@@ -9,6 +9,8 @@ import { loadConfig, type ProjectName } from "./lib/config";
 import { Report, TestFailure } from "./lib/report";
 import type { TestCase, TestContext } from "./lib/testing";
 import { authTests } from "./suites/auth";
+import { appHandoffTests } from "./suites/appHandoff";
+import { appHandoffGatingTests } from "./suites/appHandoffGating";
 import { onboardingTests } from "./suites/onboarding";
 import { dashboardSweepTests } from "./suites/dashboardSweep";
 import { smokeTests } from "./suites/smoke";
@@ -21,7 +23,14 @@ const PROJECTS: Record<ProjectName, { engine: "chromium" | "webkit"; options: Br
   "webkit-mobile": { engine: "webkit", options: { ...devices["iPhone 13"] } },
 };
 
-const ALL_TESTS: TestCase[] = [...authTests, ...onboardingTests, ...dashboardSweepTests, ...smokeTests];
+const ALL_TESTS: TestCase[] = [
+  ...authTests,
+  ...appHandoffTests,
+  ...appHandoffGatingTests,
+  ...onboardingTests,
+  ...dashboardSweepTests,
+  ...smokeTests,
+];
 
 function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);

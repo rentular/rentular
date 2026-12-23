@@ -27,6 +27,11 @@ x-app-env: &app-env
   AUTH_SECRET: ${E2E_AUTH_SECRET:?run e2e/run-compose.sh}
   AUTH_URL: http://rentular.test:8080
   AUTH_TRUST_HOST: "true"
+  # Registers the Google provider so /api/app-handoff/start accepts it and the
+  # login page has one configured social provider to show. Literal placeholders,
+  # not credentials: no real client could ever carry these values.
+  AUTH_GOOGLE_ID: e2e-not-a-real-client
+  AUTH_GOOGLE_SECRET: e2e-not-a-real-secret
   WEB_URL: http://rentular.test:8080
   ALLOWED_ORIGINS: http://rentular.test:8080
   APP_TIMEZONE: Europe/Brussels
