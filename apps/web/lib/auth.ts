@@ -8,11 +8,26 @@ import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import bcrypt from "bcrypt";
 import { eq } from "drizzle-orm";
 import { getDb, users, accounts, sessions, verificationTokens } from "@rentular/db";
+import {
+  APP_HANDOFF_PROVIDER_ID,
+  consumeHandoff,
+} from "@rentular/shared/appHandoff";
+import { appHandoffStore } from "./appHandoffStore";
 
 const db = getDb();
 const providers: Provider[] = [];
 
+/**
+ * Which social providers are actually configured in this deployment, as plain
+ * data. The app handoff validates the requested provider against this list, so
+ * an unconfigured provider is unreachable rather than a button that fails
+ * (D-15, D-29, MOB-07). It is kept beside the three pushes below so the two can
+ * never drift apart.
+ */
+export const socialProviderIds: string[] = [];
+
 if (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET) {
+  socialProviderIds.push("google");
   providers.push(
     Google({
       clientId: process.env.AUTH_GOOGLE_ID,
@@ -23,6 +38,7 @@ if (process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET) {
 }
 
 if (process.env.AUTH_FACEBOOK_ID && process.env.AUTH_FACEBOOK_SECRET) {
+  socialProviderIds.push("facebook");
   providers.push(
     Facebook({
       clientId: process.env.AUTH_FACEBOOK_ID,
@@ -33,6 +49,7 @@ if (process.env.AUTH_FACEBOOK_ID && process.env.AUTH_FACEBOOK_SECRET) {
 }
 
 if (process.env.AUTH_TWITTER_ID && process.env.AUTH_TWITTER_SECRET) {
+  socialProviderIds.push("twitter");
   providers.push(
     Twitter({
       clientId: process.env.AUTH_TWITTER_ID,
@@ -74,6 +91,70 @@ providers.push(
         email: user.email,
         image: user.image,
       };
+    },
+  })
+);
+
+// The app handoff. A session established in a Chrome Custom Tab lives in
+// Chrome's cookie jar, not the Android WebView's (D-03), so the WebView trades
+// a single-use code plus the verifier only it holds for a session of its own.
+// Letting NextAuth mint that session, rather than hand-forging a JWT or a
+// cookie, is what makes the handoff resolve to the very same users row as an
+// email and password login: the jwt callback below keys identity on the email
+// whichever provider got here (D-06, MOB-03).
+//
+// It is registered unconditionally and is not a visible way in: pages.signIn
+// points at /login, which draws a fixed list of three social buttons, so this
+// provider can never be rendered. GET /api/auth/providers does list the id,
+// which is a provider id and not a credential.
+providers.push(
+  Credentials({
+    id: APP_HANDOFF_PROVIDER_ID,
+    name: "App handoff",
+    // Documentation only. next-auth does not validate these, and the real
+    // shape gate is isHex64 inside consumeHandoff.
+    credentials: {
+      code: { label: "Code", type: "text" },
+      verifier: { label: "Verifier", type: "text" },
+    },
+    async authorize(credentials) {
+      try {
+        const userId = await consumeHandoff(
+          appHandoffStore,
+          { code: credentials?.code, verifier: credentials?.verifier },
+          new Date(),
+        );
+        if (!userId) return null;
+
+        const result = await db
+          .select({
+            id: users.id,
+            name: users.name,
+            email: users.email,
+            image: users.image,
+          })
+          .from(users)
+          .where(eq(users.id, userId))
+          .limit(1);
+
+        const user = result[0];
+        if (!user) return null;
+
+        return {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          image: user.image,
+        };
+      } catch (err) {
+        // The error name and nothing else. @auth/core hands a thrown error to
+        // logger.error, so anything interpolated here reaches the log, and on
+        // this path the arguments are bearer credentials for a full session
+        // (D-11, MOB-04). Refuse rather than rethrow for the same reason.
+        const reason = err instanceof Error ? err.name : "UnknownError";
+        console.error("[AppHandoff] authorize error:", reason);
+        return null;
+      }
     },
   })
 );
