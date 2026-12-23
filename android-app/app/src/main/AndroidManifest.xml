@@ -31,5 +31,38 @@
             android:name=".ServerSetupActivity"
             android:windowSoftInputMode="adjustResize"
             android:exported="false" />
+
+        <!--
+            The return leg of a social sign-in. Unlike every other activity here
+            this one is exported, because it has to receive a link opened by the
+            browser. That is safe only because of the filter below: Android
+            routes a verified App Link to this app alone, and the trampoline
+            itself accepts a code only while the app holds a fresh pending
+            handoff of its own.
+
+            Only www.rentular.com is declared. The apex redirects to www, and an
+            apex entry would make Android verify nothing at all (D-26). No
+            custom scheme either (D-08): any app on the device can claim one,
+            and the code is a bearer credential for a whole session.
+
+            No taskAffinity, so the activity joins the app's existing task and
+            FLAG_ACTIVITY_CLEAR_TOP can clear the browser tab above MainActivity.
+        -->
+        <activity
+            android:name=".HandoffActivity"
+            android:exported="true"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="www.rentular.com"
+                    android:path="/app/auth/handoff" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

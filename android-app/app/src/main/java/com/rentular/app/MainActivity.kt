@@ -21,10 +21,12 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 
 /**
@@ -50,6 +52,16 @@ class MainActivity : AppCompatActivity() {
 
     /** The server the WebView belongs to, for example https://www.rentular.com. */
     private lateinit var origin: String
+
+    /** The WebView's own user agent, before this app adds its tokens to it. */
+    private lateinit var baseUserAgent: String
+
+    /**
+     * A finished handoff waiting for the WebView to be ready for it, as code and
+     * verifier. In memory only: this pair is never written to an Intent, a
+     * Bundle, the saved instance state or SharedPreferences (D-23, D-25).
+     */
+    private var pendingExchange: Pair<String, String>? = null
 
     private var gateRunning = false
     private var gateAllowed = false
@@ -121,6 +133,8 @@ class MainActivity : AppCompatActivity() {
             setAcceptThirdPartyCookies(webView, true)
         }
 
+        baseUserAgent = webView.settings.userAgentString
+
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -129,12 +143,12 @@ class MainActivity : AppCompatActivity() {
             useWideViewPort = true
             setSupportMultipleWindows(false)
             mediaPlaybackRequiresUserGesture = false
-            userAgentString = "$userAgentString RentularApp/${BuildConfig.VERSION_NAME}"
             // Honour the server's cache headers (short for live data), and never
             // fall back to the cache when the network is available, so the app
             // shows current figures rather than a stale snapshot.
             cacheMode = WebSettings.LOAD_DEFAULT
         }
+        applyUserAgent()
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
@@ -145,6 +159,14 @@ class MainActivity : AppCompatActivity() {
                 val scheme = url.scheme ?: ""
                 if (scheme == "mailto" || scheme == "tel" || scheme == "intent" || scheme == "sms") {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, url)) }
+                    return true
+                }
+                // A social sign-in belongs in a browser tab, never in the
+                // WebView, which Google refuses to sign in (D-01.1, D-04). On a
+                // self-hosted origin this returns null and nothing changes.
+                val provider = Handoff.handoffProvider(origin, url.toString())
+                if (provider != null) {
+                    startHandoff(provider)
                     return true
                 }
                 // Keep the chosen server inside the app; send everything else to
@@ -225,6 +247,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         runGate(keepWebVisible = false)
+
+        val launchIntent = intent
+        if (launchIntent != null && launchIntent.action == ACTION_HANDOFF_RETURN) {
+            // The link arrived while no MainActivity existed, after the process
+            // was killed with the tab open. The exchange runs once the gate opens.
+            handleHandoffReturn(launchIntent)
+        } else {
+            // Finish a handoff that was still running when the process died
+            // (research F10).
+            resumeHandoff()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -234,6 +267,13 @@ class MainActivity : AppCompatActivity() {
             openServerSetup()
             return
         }
+        // Both handoff intents return early, so a server-change check cannot
+        // race the exchange that is about to run.
+        if (intent.action == ACTION_HANDOFF_RETURN) {
+            handleHandoffReturn(intent)
+            return
+        }
+        if (intent.action == ACTION_HANDOFF_FOREGROUND) return
         reloadIfServerChanged()
     }
 
@@ -249,6 +289,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         if (!::webView.isInitialized) return
         if (reloadIfServerChanged()) return
+        resumeHandoff()
         if (gateRunning) return
 
         val now = System.currentTimeMillis()
@@ -265,12 +306,21 @@ class MainActivity : AppCompatActivity() {
         CookieManager.getInstance().flush()
     }
 
+    override fun onDestroy() {
+        HandoffClient.stop()
+        super.onDestroy()
+    }
+
     /** Switches to a newly chosen server. Returns true when the server changed. */
     private fun reloadIfServerChanged(): Boolean {
         if (!::webView.isInitialized) return false
         val stored = ServerPrefs.origin(this) ?: return false
         if (stored == origin) return false
         origin = stored
+        // The user agent carries a token that depends on the origin, so it has
+        // to be rebuilt here as well. Without this the old server's token
+        // survives the switch and the login page shows the wrong buttons.
+        applyUserAgent()
         webLoaded = false
         pendingWebState = null
         gateAllowed = false
@@ -278,6 +328,126 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("about:blank")
         runGate(keepWebVisible = false)
         return true
+    }
+
+    /**
+     * Builds the WebView user agent for the server in use. The only place it is
+     * built, so a server switch recomputes the whole thing instead of leaving
+     * the previous server's token behind (see [Handoff.userAgent]).
+     */
+    private fun applyUserAgent() {
+        webView.settings.userAgentString =
+            Handoff.userAgent(baseUserAgent, BuildConfig.VERSION_NAME, origin)
+    }
+
+    /**
+     * Opens the browser leg of a social sign-in and starts watching for its
+     * result. Both happen at once (D-32): the verified App Link is the normal
+     * path, and the poll below is what completes the sign-in on a phone where
+     * the link cannot deliver, without the user having to retry anything.
+     */
+    private fun startHandoff(provider: String) {
+        if (!ServerUrl.isCanonical(origin)) return
+
+        val verifier = Handoff.newVerifier()
+        val startedAtMs = System.currentTimeMillis()
+        ServerPrefs.savePendingHandoff(this, Handoff.Pending(verifier, provider, startedAtMs))
+
+        // Launch first and catch the failure, rather than asking the package
+        // manager up front: from Android 11 on that needs a queries element and
+        // answers "no browser" on phones that have one (research F1).
+        val tab = CustomTabsIntent.Builder().setShowTitle(true).build()
+        val launched = runCatching {
+            tab.launchUrl(this, Uri.parse(Handoff.startUrl(provider, Handoff.challengeFor(verifier))))
+        }.isSuccess
+        if (!launched) {
+            // No browser at all on this device. Say so once and leave the
+            // WebView on the login page with nothing left pending.
+            ServerPrefs.clearPendingHandoff(this)
+            Toast.makeText(this, R.string.handoff_no_browser, Toast.LENGTH_LONG).show()
+            return
+        }
+
+        HandoffClient.startPolling(verifier, startedAtMs) { onHandoffCode(it) }
+    }
+
+    /**
+     * Where both paths meet, with the code the App Link brought in or the code a
+     * poll returned. Whichever arrives first clears the pending handoff, so the
+     * second one finds nothing and the two paths can never both exchange.
+     */
+    private fun onHandoffCode(code: String) {
+        val pending = ServerPrefs.pendingHandoff(this) ?: return
+        ServerPrefs.clearPendingHandoff(this)
+        HandoffClient.stop()
+        // The server was switched while the tab was open.
+        if (!ServerUrl.isCanonical(origin)) return
+
+        // Brings the app forward and, while the tab sits in this task, takes the
+        // tab off it. If the system declines, the exchange below still runs and
+        // the user comes back on their own.
+        runCatching {
+            startActivity(
+                Intent(this, MainActivity::class.java).apply {
+                    action = ACTION_HANDOFF_FOREGROUND
+                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+            )
+        }
+
+        postExchange(code, pending.verifier)
+    }
+
+    /**
+     * Sends the code and the verifier to the server as a POST body, never as a
+     * URL (D-25), so neither reaches the WebView history or an access log. When
+     * the WebView is not ready yet the pair waits in memory and [openWebApp]
+     * sends it as soon as the gate opens.
+     */
+    private fun postExchange(code: String, verifier: String) {
+        if (!gateAllowed || !webLoaded) {
+            pendingExchange = code to verifier
+            return
+        }
+        // Keeps the POST out of the back stack, so going back cannot re-post it.
+        clearHistoryOnNextPage = true
+        webView.postUrl(Handoff.exchangeUrl(), Handoff.exchangeBody(code, verifier).toByteArray(Charsets.UTF_8))
+    }
+
+    /**
+     * Picks a handoff back up after the app was away: backgrounded, or killed
+     * outright while the tab was open (research F2, F10). A handoff that is too
+     * old, or one left over from another server, is dropped without a word: a
+     * user who cancelled or wandered off asked for nothing (research F4).
+     */
+    private fun resumeHandoff() {
+        val pending = ServerPrefs.pendingHandoff(this) ?: return
+        if (!Handoff.isPendingFresh(pending.startedAtMs, System.currentTimeMillis()) ||
+            !ServerUrl.isCanonical(origin)
+        ) {
+            ServerPrefs.clearPendingHandoff(this)
+            HandoffClient.stop()
+            return
+        }
+        if (!HandoffClient.isPolling) {
+            HandoffClient.startPolling(pending.verifier, pending.startedAtMs) { onHandoffCode(it) }
+        }
+        HandoffClient.pollNow()
+    }
+
+    /**
+     * Takes the code [HandoffActivity] forwarded. When the link arrived without
+     * one the poll takes over at once, which is the fallback path.
+     */
+    private fun handleHandoffReturn(intent: Intent) {
+        val received = intent.getStringExtra(EXTRA_HANDOFF_CODE)
+        // Do not let it linger in the activity's intent.
+        intent.removeExtra(EXTRA_HANDOFF_CODE)
+        if (received != null && Handoff.isHex64(received)) {
+            onHandoffCode(received)
+        } else {
+            resumeHandoff()
+        }
     }
 
     /**
@@ -335,12 +505,24 @@ class MainActivity : AppCompatActivity() {
         gatePanel.visibility = View.GONE
         swipe.visibility = View.VISIBLE
 
+        if (!webLoaded && ServerPrefs.consumeWebViewClear(this)) {
+            webView.clearCache(true)
+            webView.clearHistory()
+            clearHistoryOnNextPage = true
+        }
+
+        // A handoff that finished before the gate opened completes here, in
+        // place of the home page load or the saved-state restore.
+        val exchange = pendingExchange
+        pendingExchange = null
+        if (exchange != null) {
+            pendingWebState = null
+            webLoaded = true
+            postExchange(exchange.first, exchange.second)
+            return
+        }
+
         if (!webLoaded) {
-            if (ServerPrefs.consumeWebViewClear(this)) {
-                webView.clearCache(true)
-                webView.clearHistory()
-                clearHistoryOnNextPage = true
-            }
             val state = pendingWebState
             pendingWebState = null
             if (state == null || webView.restoreState(state) == null) {
@@ -404,6 +586,16 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val ACTION_CHANGE_SERVER = "com.rentular.app.CHANGE_SERVER"
+
+        /** [HandoffActivity] forwarding a verified App Link, with or without a code. */
+        const val ACTION_HANDOFF_RETURN = "com.rentular.app.HANDOFF_RETURN"
+
+        /** This activity bringing itself forward to clear the browser tab. */
+        const val ACTION_HANDOFF_FOREGROUND = "com.rentular.app.HANDOFF_FOREGROUND"
+
+        /** Carries the handoff code inside this app's own process and nowhere else. */
+        const val EXTRA_HANDOFF_CODE = "com.rentular.app.extra.HANDOFF_CODE"
+
         private const val STATE_ORIGIN = "rentular_origin"
         // Check versions again when resuming after this long (1 hour).
         private const val GATE_RECHECK_MS = 60L * 60L * 1000L
