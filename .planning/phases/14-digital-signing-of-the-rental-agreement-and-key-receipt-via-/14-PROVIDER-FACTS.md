@@ -369,8 +369,23 @@ than a form submission; there is no webhook, so something has to poll; the 30 da
 decline lock needs saying out loud in the UI; and the 25 emails a day ceiling is a
 platform-wide onboarding limit that belongs in the operations notes.
 
-This is a requirement rewrite and an owner decision, so it has not been made here.
-SIG-14 as written in `.planning/REQUIREMENTS.md` still describes the paste flow.
+**Done on 2026-12-23, at the owner's instruction.** SIG-14 was rewritten around the new flow
+and the three obligations above became their own requirements, because cramming an
+asynchronous seven day approval, a reconnect trigger and a thirty day decline lock into one
+bullet would have buried all three:
+
+- **SIG-14** is now the connect itself: the landlord never sees, generates or pastes a key,
+  and the key Rentular collects is encrypted at rest, never logged and never sent to a client.
+- **SIG-15** is the reconnect trigger, including the part that is new and easy to get
+  backwards: a landlord regenerating their own key by hand must *not* trigger it any more.
+- **SIG-16** is the connection as durable polled state, with the warning not to read the
+  collection call's single 409 as if it told you which of four things went wrong.
+- **SIG-17** is the two things that will generate support tickets: the thirty day decline
+  lock, named before the landlord can decline, and a missing approval email treated as a
+  retry rather than an error.
+
+The ROADMAP phase 14 entry was updated to match, including success criterion 9, which
+described the paste panel.
 
 ## A contradiction in the provider's own material, found while scoring suggestion 2
 
@@ -396,9 +411,11 @@ catches values outside 0 to 100: a plausible wrong number inside the range, 50 w
 12 was meant, passes validation and puts the signature box across the middle of the
 page. Deriving anchors from the same `pdfLetter.ts` draw pass that produced the bytes
 is what prevents that, and no amount of provider-side validation substitutes for it.
-SIG-04's parenthetical, "the API accepts out-of-range values silently", is
-contradicted by our own pinned baseline and should be reworded. That is a
-requirements edit and has been left for the owner.
+SIG-04's parenthetical, "the API accepts out-of-range values silently", was contradicted by
+our own pinned baseline and was reworded on 2026-12-23. It now says that provider-side
+validation cannot be relied on either way, and gives the reason that survives the
+contradiction: a wrong coordinate inside 0 to 100 passes every check the API makes.
+Success criterion 4 in the ROADMAP carried the same claim and was corrected with it.
 
 ## Open questions for the provider
 
