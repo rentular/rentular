@@ -377,14 +377,14 @@ Plans:
 **Plans:** 12 plans
 
 Plans:
-- [ ] 13-01-PLAN.md: shared handoff logic (hashing, claim, consume, rate limiter) with tests, plus the Drizzle result and Next cookie checks
-- [ ] 13-02-PLAN.md: app_handoff_codes table, hand-written DDL and the parity test
-- [ ] 13-03-PLAN.md: Handoff.kt, the plain Kotlin helpers, with JVM tests
-- [ ] 13-04-PLAN.md: assetlinks.json (no fingerprints yet), its shape test and the serving probes
-- [ ] 13-05-PLAN.md: web server leg (start, return, confirm, claim, exchange routes, store, app-handoff provider)
-- [ ] 13-06-PLAN.md: login page gating, fallback confirm page at the App Link URL, middleware entry, strings in four languages, FR and DE auth strings repaired
-- [ ] 13-07-PLAN.md: Android wiring (Custom Tab, App Link code delivery, fallback claim poll, postUrl exchange, user agent fix)
-- [ ] 13-08-PLAN.md: Playwright suites for the web half, gating and the password regression
+- [x] 13-01-PLAN.md: shared handoff logic (hashing, claim, consume, rate limiter) with tests, plus the Drizzle result and Next cookie checks
+- [x] 13-02-PLAN.md: app_handoff_codes table, hand-written DDL and the parity test
+- [x] 13-03-PLAN.md: Handoff.kt, the plain Kotlin helpers, with JVM tests
+- [x] 13-04-PLAN.md: assetlinks.json (no fingerprints yet), its shape test and the serving probes
+- [x] 13-05-PLAN.md: web server leg (start, return, confirm, claim, exchange routes, store, app-handoff provider)
+- [x] 13-06-PLAN.md: login page gating, fallback confirm page at the App Link URL, middleware entry, strings in four languages, FR and DE auth strings repaired
+- [x] 13-07-PLAN.md: Android wiring (Custom Tab, App Link code delivery, fallback claim poll, postUrl exchange, user agent fix)
+- [x] 13-08-PLAN.md: Playwright suites for the web half, gating and the password regression
 - [ ] 13-09-PLAN.md: operator applies the DDL and deploys, then production smoke (checkpoint)
 - [ ] 13-10-PLAN.md: version bump to 4, optional fingerprints, APK rebuilt on the Mac and published (checkpoints)
 - [ ] 13-11-PLAN.md: device verification of both paths, App Link approved (no tap) and denied (one tap) (checkpoints, gate for MOB-02)
