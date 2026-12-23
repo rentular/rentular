@@ -285,6 +285,20 @@ export async function getSmsAllowance(
   };
 }
 
+/**
+ * Why an SMS was refused, in the one wording the queue worker, the HTTP routes
+ * and the communications log all use. One source, so a landlord reading the
+ * log sees the same sentence the browser was given.
+ *
+ * It lives here rather than next to the queue because the routes need it and
+ * importing the queue module opens a Redis connection.
+ */
+export function smsBlockedMessage(reason: "plan" | "limit"): string {
+  return reason === "limit"
+    ? `SMS fair-use limit reached (${SMS_FAIR_USE_LIMIT} per month)`
+    : "SMS requires the Onbeperkt plan";
+}
+
 /** Thrown instead of queueing an SMS the account may not send. */
 export class SmsNotAllowedError extends Error {
   readonly reason: "plan" | "limit";
