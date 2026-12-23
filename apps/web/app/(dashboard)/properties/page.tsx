@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
+import Link from "next/link";
 import { Building2, Plus, MapPin, Pencil, Trash2, ChevronUp, ChevronDown, Users } from "lucide-react";
 import { toast } from "sonner";
 import BelgianCityInput from "@/components/BelgianCityInput";
@@ -38,6 +39,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import LocaleDateInput from "@/components/LocaleDateInput";
 import { epcBadgeClass } from "@/lib/epc";
+import { useBillingStatus } from "@/lib/useBillingStatus";
 
 interface Property {
   id: string;
@@ -64,12 +66,16 @@ export default function PropertiesPage() {
   const td = useTranslations("dashboard");
   const tt = useTranslations("toast");
   const tm = useTranslations("managers");
+  const tb = useTranslations("billing");
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Property | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [error, setError] = useState("");
+  // Set only when the API refuses a create for the plan limit, so the dialog can
+  // offer the upgrade link next to the message instead of a bare error.
+  const [errorUpgradeUrl, setErrorUpgradeUrl] = useState("");
   const [properties, setProperties] = useState<Property[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -88,6 +94,16 @@ export default function PropertiesPage() {
   };
 
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+
+  const { status: billing, refresh: refreshBilling } = useBillingStatus(apiUrl);
+
+  // The server is the authority on the limit (the 402 below). This only decides
+  // whether to explain the limit before the landlord fills in a whole form.
+  const atLimit =
+    !!billing &&
+    !billing.unlimited &&
+    billing.propertyLimit !== null &&
+    billing.propertyCount >= billing.propertyLimit;
 
   const fetchProperties = useCallback(async () => {
     try {
@@ -112,12 +128,14 @@ export default function PropertiesPage() {
   const openAdd = () => {
     setEditing(null);
     setError("");
+    setErrorUpgradeUrl("");
     setShowModal(true);
   };
 
   const openEdit = (p: Property) => {
     setEditing(p);
     setError("");
+    setErrorUpgradeUrl("");
     setShowModal(true);
   };
 
@@ -125,6 +143,7 @@ export default function PropertiesPage() {
     setShowModal(false);
     setEditing(null);
     setError("");
+    setErrorUpgradeUrl("");
   };
 
   const handleDelete = async (id: string) => {
@@ -152,6 +171,7 @@ export default function PropertiesPage() {
     e.preventDefault();
     setSaving(true);
     setError("");
+    setErrorUpgradeUrl("");
     const form = e.currentTarget;
     const data = Object.fromEntries(new FormData(form));
     try {
@@ -172,11 +192,29 @@ export default function PropertiesPage() {
         } else {
           setProperties((prev) => [...prev, json.data]);
           toast.success(tt("created"));
+          // The count the limit notice reads lives on the server, so re-read it
+          // rather than incrementing a local copy.
+          refreshBilling();
         }
         closeModal();
       } else {
         const errJson = await res.json().catch(() => null);
-        setError(errJson?.error || `Error ${res.status}`);
+        if (res.status === 402 && errJson?.code === "PROPERTY_LIMIT") {
+          // Say the same thing the server said, in the landlord's language.
+          setError(tb("propertyLimitBody"));
+          // Only an in-app path is accepted here: this value becomes an href, and
+          // a relative path cannot turn into an off-site or javascript: link.
+          const upgradeUrl =
+            typeof errJson?.upgradeUrl === "string" &&
+            errJson.upgradeUrl.startsWith("/") &&
+            !errJson.upgradeUrl.startsWith("//")
+              ? errJson.upgradeUrl
+              : "/settings?tab=billing";
+          setErrorUpgradeUrl(upgradeUrl);
+          refreshBilling();
+        } else {
+          setError(errJson?.error || `Error ${res.status}`);
+        }
         toast.error(tt("saveFailed"));
       }
     } catch {
@@ -259,11 +297,25 @@ export default function PropertiesPage() {
           <h1 className="text-2xl font-bold">{t("title")}</h1>
           <p className="text-muted-foreground">{t("subtitle")}</p>
         </div>
-        <Button onClick={openAdd}>
+        <Button onClick={openAdd} disabled={atLimit} title={atLimit ? tb("propertyLimitBody") : undefined}>
           <Plus className="h-4 w-4" />
           {t("addProperty")}
         </Button>
       </div>
+
+      {/* The limit is explained where the landlord would act on it. Existing
+          properties stay visible and editable. */}
+      {atLimit && (
+        <Card className="border-amber-300 bg-amber-50">
+          <CardContent className="p-5">
+            <p className="font-semibold">{tb("propertyLimitTitle")}</p>
+            <p className="mt-1 text-sm text-muted-foreground">{tb("propertyLimitBody")}</p>
+            <Button asChild variant="outline" className="mt-3">
+              <Link href="/settings?tab=billing">{tb("propertyLimitCta")}</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Loading skeletons */}
       {loading ? (
@@ -314,7 +366,12 @@ export default function PropertiesPage() {
           <Building2 className="mx-auto h-12 w-12 text-muted-foreground" />
           <p className="mt-4 text-lg font-semibold">{td("emptyPropertiesTitle")}</p>
           <p className="mt-2 text-sm text-muted-foreground">{td("emptyPropertiesDesc")}</p>
-          <Button className="mt-4" onClick={openAdd}>
+          <Button
+            className="mt-4"
+            onClick={openAdd}
+            disabled={atLimit}
+            title={atLimit ? tb("propertyLimitBody") : undefined}
+          >
             {td("addFirstProperty")}
           </Button>
         </Card>
@@ -508,7 +565,14 @@ export default function PropertiesPage() {
           </DialogHeader>
 
           {error && (
-            <div className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</div>
+            <div className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              {error}
+              {errorUpgradeUrl && (
+                <Link href={errorUpgradeUrl} className="ml-2 font-medium underline">
+                  {tb("propertyLimitCta")}
+                </Link>
+              )}
+            </div>
           )}
 
           <form className="space-y-4" onSubmit={handleSubmit} key={editing?.id || "new"}>

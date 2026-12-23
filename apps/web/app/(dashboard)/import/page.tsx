@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
+import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Info, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -57,6 +58,8 @@ interface ImportedCounts {
   leases: number;
   payments: number;
   skipped: number;
+  /** Properties the import left out because the free plan was already full. */
+  skippedPlanLimit?: number;
 }
 
 interface DiscoveredProperty {
@@ -82,6 +85,7 @@ interface ImportSession {
 
 export default function ImportPage() {
   const t = useTranslations("import");
+  const tb = useTranslations("billing");
   const queryClient = useQueryClient();
 
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -120,7 +124,7 @@ export default function ImportPage() {
   });
 
   const rawSession: ImportSession | null = statusData?.data || null;
-  // API may return JSON columns as strings — parse them
+  // API may return JSON columns as strings, parse them
   const session = rawSession ? {
     ...rawSession,
     discoveredData: typeof rawSession.discoveredData === "string"
@@ -154,7 +158,7 @@ export default function ImportPage() {
     }
   }, [logMessages]);
 
-  // Initialize selected indices ONCE when discovered data first arrives — select ALL by default
+  // Initialize selected indices ONCE when discovered data first arrives, select ALL by default
   const [selectionInitialized, setSelectionInitialized] = useState(false);
   useEffect(() => {
     if (!selectionInitialized && session?.status === "discovered" && Array.isArray(session?.discoveredData) && session.discoveredData.length > 0) {
@@ -679,6 +683,17 @@ export default function ImportPage() {
               {session.importedCounts.skipped > 0 && (
                 <p className="text-sm text-muted-foreground mt-4">
                   {t("skippedSummary", { count: session.importedCounts.skipped })}
+                </p>
+              )}
+
+              {(session.importedCounts.skippedPlanLimit ?? 0) > 0 && (
+                <p className="text-sm text-muted-foreground mt-2">
+                  {tb("importSkippedPlanLimit", {
+                    count: session.importedCounts.skippedPlanLimit ?? 0,
+                  })}{" "}
+                  <Link href="/settings?tab=billing" className="font-medium underline">
+                    {tb("propertyLimitCta")}
+                  </Link>
                 </p>
               )}
 

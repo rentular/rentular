@@ -20,6 +20,7 @@ import { BankConnectionStatusBadge } from "@/components/BankConnectionStatusBadg
 import { BankReauthBanner } from "@/components/BankReauthBanner";
 import { EnableBankingEntryCard } from "@/components/enableBanking/EnableBankingEntry";
 import { formatDateTime } from "@/lib/dateLocale";
+import { useBillingStatus } from "@/lib/useBillingStatus";
 
 interface BankConnection {
   id: string;
@@ -52,8 +53,16 @@ function relativeTime(dateStr: string | null): string {
 
 export default function BankConnectionsPage() {
   const t = useTranslations("bankConnections");
+  const tb = useTranslations("billing");
   const router = useRouter();
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+
+  const { status: billing } = useBillingStatus(apiUrl);
+
+  // Nothing is charged on a self-hosted install or an exempt account, so the
+  // paid-extra notice only appears where it is actually true.
+  const needsBilling =
+    !!billing && billing.enabled && !billing.exempt && !billing.hasLiveSubscription;
 
   const [connections, setConnections] = useState<BankConnection[]>([]);
   const [loading, setLoading] = useState(true);
@@ -164,6 +173,11 @@ export default function BankConnectionsPage() {
             <p className="text-sm text-muted-foreground mb-3 max-w-md">
               {t("pricingDisclosure")}
             </p>
+            {needsBilling && (
+              <p className="text-sm text-muted-foreground mb-3 max-w-md">
+                {tb("bankTrackingPaywallBody")}
+              </p>
+            )}
             <p className="text-sm text-muted-foreground mb-3 max-w-md">
               {t("tosNotice")}
             </p>
