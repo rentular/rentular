@@ -14,9 +14,14 @@
  *
  * The bullmq mock captures the processor the module hands to Worker, so no
  * real worker is started and no Redis connection is opened.
+ *
+ * The last block covers the three HTTP paths that could otherwise walk around
+ * the gate: the provider test SMS, a custom message and a resend.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { Hono } from "hono";
+import type { PropertyManagerRole } from "@rentular/shared";
 
 const {
   mockAdd,
@@ -64,12 +69,32 @@ vi.mock("bullmq", () => {
   return { Queue: MockQueue, Worker: MockWorker, UnrecoverableError };
 });
 
+/** Rows the next db.select() calls resolve to, in order. */
+const selectQueue: unknown[][] = [];
+
+/** A select builder that swallows from/where/limit/orderBy and resolves to the next queued rows. */
+function selectChain(): unknown {
+  const target = function () {};
+  return new Proxy(target, {
+    get(_t, prop: string) {
+      if (prop === "then") {
+        const rows = Promise.resolve(selectQueue.shift() ?? []);
+        return rows.then.bind(rows);
+      }
+      return () => selectChain();
+    },
+  });
+}
+
 vi.mock("@rentular/db", () => ({
   getDb: vi.fn(() => ({
+    select: () => selectChain(),
     insert: mockInsert.mockReturnValue({ values: mockValues }),
     update: mockUpdate.mockReturnValue({ set: mockSet.mockReturnValue({ where: mockWhere }) }),
   })),
   communications: { id: "id" },
+  leases: { id: "id", propertyId: "property_id" },
+  leaseTenants: { leaseId: "lease_id" },
   bankConnections: {},
   billingAccounts: {},
   properties: {},
@@ -89,6 +114,34 @@ vi.mock("../../lib/billing", async (importOriginal) => {
   return { ...actual, getSmsAllowance };
 });
 
+// The email queue opens a Redis connection the moment it is imported, and
+// communications.ts imports it for the email branch.
+vi.mock("../../jobs/emailQueueWorker", () => ({ queueEmail: vi.fn() }));
+
+const getUserPropertyRole = vi.fn();
+const ROLE_LEVEL: Record<string, number> = {
+  viewer: 1,
+  accountant: 2,
+  manager: 3,
+  co_owner: 4,
+  owner: 5,
+};
+function hasMinimumRole(role: PropertyManagerRole, min: PropertyManagerRole): boolean {
+  return (ROLE_LEVEL[role] ?? 0) >= (ROLE_LEVEL[min] ?? Infinity);
+}
+vi.mock("../../lib/propertyAccess", () => ({
+  getAccessiblePropertyIds: vi.fn(async () => ["prop-1"]),
+  getAccessiblePropertyIdsForRole: vi.fn(async () => ["prop-1"]),
+  getUserPropertyRole,
+  hasMinimumRole,
+  requirePropertyAccess: vi.fn(),
+  canAccessDomain: vi.fn(() => true),
+  ROLE_LEVEL,
+}));
+
+const getLeaseEmailRecipients = vi.fn();
+vi.mock("../../lib/leaseRecipients", () => ({ getLeaseEmailRecipients, mergeCc: vi.fn() }));
+
 const META = {
   ownerId: "owner-1",
   leaseId: "lease-1",
@@ -104,6 +157,9 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   workerRef.processor = null;
+  selectQueue.length = 0;
+  getUserPropertyRole.mockReset();
+  getLeaseEmailRecipients.mockReset();
   mockAdd.mockResolvedValue({ id: "sms-job-1" });
   mockValues.mockResolvedValue([]);
   mockWhere.mockResolvedValue([]);
@@ -237,5 +293,176 @@ describe("SMS worker re-check before the provider call (BILL-03)", () => {
 
     expect(getSmsAllowance).not.toHaveBeenCalled();
     expect(mockSendSms).toHaveBeenCalledTimes(1);
+  });
+});
+
+// --- the HTTP paths that could walk around the queue ---------------------
+
+async function mount(which: "sms" | "communications", userId = "user-A") {
+  const app = new Hono();
+  app.use("*", async (c, next) => {
+    c.set("userId", userId);
+    c.set("tokenScope", null);
+    c.set("tokenId", null);
+    await next();
+  });
+  if (which === "sms") {
+    const { smsRouter } = await import("../../routes/sms");
+    app.route("/sms", smsRouter);
+  } else {
+    const { communicationsRouter } = await import("../../routes/communications");
+    app.route("/communications", communicationsRouter);
+  }
+  return app;
+}
+
+function post(app: Hono, path: string, body: unknown) {
+  return app.request(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("POST /sms/test", () => {
+  it("refuses a free account with 402 and sends nothing", async () => {
+    getSmsAllowance.mockResolvedValue(PLAN_BLOCKED);
+    const app = await mount("sms");
+
+    const res = await post(app, "/sms/test", { to: "+32471000000" });
+
+    expect(res.status).toBe(402);
+    expect(await res.json()).toMatchObject({
+      code: "SMS_PLAN",
+      used: 0,
+      limit: 50,
+      upgradeUrl: "/settings?tab=billing",
+    });
+    expect(mockSendSms).not.toHaveBeenCalled();
+  });
+
+  it("refuses at the ceiling with SMS_LIMIT", async () => {
+    getSmsAllowance.mockResolvedValue(LIMIT_BLOCKED);
+    const app = await mount("sms");
+
+    const res = await post(app, "/sms/test", { to: "+32471000000" });
+
+    expect(res.status).toBe(402);
+    expect(await res.json()).toMatchObject({ code: "SMS_LIMIT", used: 50 });
+    expect(mockSendSms).not.toHaveBeenCalled();
+  });
+
+  it("sends and logs the test SMS so it counts against the ceiling", async () => {
+    const app = await mount("sms");
+
+    const res = await post(app, "/sms/test", { to: "+32471000000" });
+
+    expect(res.status).toBe(200);
+    expect(mockSendSms).toHaveBeenCalledTimes(1);
+    expect(mockValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ownerId: "user-A",
+        channel: "sms",
+        type: "other",
+        recipientPhone: "+32471000000",
+        status: "sent",
+        externalId: "sms-ext-1",
+      }),
+    );
+  });
+});
+
+describe("POST /communications/send and /:id/resend", () => {
+  const TENANT = {
+    primary: {
+      tenantId: "tenant-1",
+      firstName: "Jan",
+      lastName: "Peeters",
+      email: "jan@example.com",
+      phone: "+32471000000",
+    },
+    to: "jan@example.com",
+    cc: undefined,
+  };
+
+  it("answers 402 SMS_LIMIT when a custom SMS hits the ceiling", async () => {
+    getSmsAllowance.mockResolvedValue(LIMIT_BLOCKED);
+    getUserPropertyRole.mockResolvedValue("manager");
+    getLeaseEmailRecipients.mockResolvedValue(TENANT);
+    selectQueue.push([{ id: "lease-1", propertyId: "prop-1", ownerId: "owner-1" }]);
+    const app = await mount("communications");
+
+    const res = await post(app, "/communications/send", {
+      leaseId: "11111111-1111-1111-1111-111111111111",
+      channel: "sms",
+      body: "Please pay",
+    });
+
+    expect(res.status).toBe(402);
+    expect(await res.json()).toMatchObject({ code: "SMS_LIMIT", used: 50, limit: 50 });
+    expect(mockAdd).not.toHaveBeenCalled();
+  });
+
+  it("bills the gate to the lease owner, not the manager sending the message", async () => {
+    getUserPropertyRole.mockResolvedValue("manager");
+    getLeaseEmailRecipients.mockResolvedValue(TENANT);
+    selectQueue.push([{ id: "lease-1", propertyId: "prop-1", ownerId: "owner-1" }]);
+    const app = await mount("communications", "manager-B");
+
+    const res = await post(app, "/communications/send", {
+      leaseId: "11111111-1111-1111-1111-111111111111",
+      channel: "sms",
+      body: "Please pay",
+    });
+
+    expect(res.status).toBe(201);
+    expect(getSmsAllowance).toHaveBeenCalledWith("owner-1");
+  });
+
+  it("leaves the email channel alone when SMS is blocked", async () => {
+    getSmsAllowance.mockResolvedValue(PLAN_BLOCKED);
+    getUserPropertyRole.mockResolvedValue("manager");
+    getLeaseEmailRecipients.mockResolvedValue(TENANT);
+    selectQueue.push([{ id: "lease-1", propertyId: "prop-1", ownerId: "owner-1" }]);
+    const app = await mount("communications");
+
+    const res = await post(app, "/communications/send", {
+      leaseId: "11111111-1111-1111-1111-111111111111",
+      channel: "email",
+      subject: "Rent",
+      body: "Please pay",
+    });
+
+    expect(res.status).toBe(201);
+  });
+
+  it("answers 402 SMS_PLAN when a failed SMS is resent from a free account", async () => {
+    getSmsAllowance.mockResolvedValue(PLAN_BLOCKED);
+    getUserPropertyRole.mockResolvedValue("manager");
+    // the original row, then the lease its property check reads
+    selectQueue.push([
+      {
+        id: "comm-1",
+        ownerId: "owner-1",
+        leaseId: "lease-1",
+        channel: "sms",
+        type: "payment_reminder_friendly",
+        status: "failed",
+        recipientName: "Jan Peeters",
+        recipientPhone: "+32471000000",
+        recipientEmail: null,
+        subject: null,
+        body: "Please pay",
+        metadata: null,
+      },
+    ]);
+    selectQueue.push([{ propertyId: "prop-1" }]);
+    const app = await mount("communications");
+
+    const res = await app.request("/communications/comm-1/resend", { method: "POST" });
+
+    expect(res.status).toBe(402);
+    expect(await res.json()).toMatchObject({ code: "SMS_PLAN" });
+    expect(mockAdd).not.toHaveBeenCalled();
   });
 });
