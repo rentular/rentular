@@ -45,6 +45,8 @@ import {
   getFinancialInstitution,
 } from "../lib/pontoConnect";
 import { encrypt, decrypt } from "../lib/encryption";
+import { isBillingEnabled, getBillingState } from "../lib/billing";
+import { createCheckoutSession, syncBankTrackingQuantity } from "../lib/billingStripe";
 import { syncBankConnection } from "../services/bankConnectionSync";
 import {
   enableBankingRouter,
@@ -129,6 +131,66 @@ async function resolveModel(ownerId: string): Promise<PontoModelT> {
   return rows[0]?.landlordType === "company" ? "cpm" : "ppm";
 }
 
+// The language the Stripe Checkout page opens in. Only read on the paywall
+// branch, so the common case stays at one query.
+async function resolveLocale(ownerId: string): Promise<string> {
+  const db = getDb();
+  const rows = await db
+    .select({ locale: users.locale })
+    .from(users)
+    .where(eq(users.id, ownerId))
+    .limit(1);
+  return rows[0]?.locale || "en";
+}
+
+/**
+ * Bank tracking is a paid item on both plans (D-06, 5 euro per monitored
+ * account per month, D-07). A landlord with no running subscription is sent
+ * through Checkout before any consent starts, so monitoring never begins for
+ * free (T-12-29). Returns a response to send, or null to carry on.
+ *
+ * The caller's own id is used throughout: the account holder pays for their own
+ * connections, never an acting property manager's.
+ */
+async function bankTrackingPaywall(userId: string) {
+  if (!isBillingEnabled()) return null;
+
+  const state = await getBillingState(userId);
+  if (state.exempt || state.hasLiveSubscription) return null;
+
+  const locale = await resolveLocale(userId);
+  try {
+    const { url } = await createCheckoutSession(userId, "bank_tracking", locale);
+    return {
+      body: {
+        error: "Bank tracking needs billing set up first",
+        code: "BANK_TRACKING_CHECKOUT" as const,
+        url,
+      },
+      status: 402 as const,
+    };
+  } catch (err) {
+    console.error(
+      "[BankConnections] bank tracking checkout failed:",
+      (err as Error).message,
+    );
+    return { body: { error: "Billing provider error" }, status: 502 as const };
+  }
+}
+
+// Both lifecycle hooks below call syncBankTrackingQuantity with the account
+// holder's id (D-08). The quantity it pushes is an absolute count read from the
+// database, so two callbacks landing at once converge instead of billing twice.
+// Failures are logged and swallowed: a Stripe outage must not break a bank
+// connection or trap a landlord in a disconnect (T-12-31), and the daily
+// billingReconcileWorker converges whatever the call could not.
+function logSyncFailure(e: unknown): void {
+  console.error(
+    "[BankConnections] quantity sync failed:",
+    (e as Error).message,
+  );
+}
+
 // ===========================================================================
 // GET /options: which providers this landlord may connect with
 // ===========================================================================
@@ -188,6 +250,11 @@ bankConnectionsRouter.post(
       const userId = getRequiredUserId(c);
       if (!isPontoConfigured()) return c.json(notConfigured(), 503);
       const { institutionId } = c.req.valid("json");
+
+      // Billing before consent: nothing is written and no consent link is
+      // minted until the landlord can be charged for the account (T-12-29).
+      const paywall = await bankTrackingPaywall(userId);
+      if (paywall) return c.json(paywall.body, paywall.status);
 
       const model = await resolveModel(userId);
       const state = await signOAuthState({ ownerId: userId, institutionId, model });
@@ -373,6 +440,10 @@ bankConnectionsRouter.get(
           .set(writePayload)
           .where(eq(bankConnections.id, connectionId));
       }
+
+      // The row is active now, so the count this reads is the new truth.
+      // payload.ownerId comes from the verified OAuth state (T-12-32).
+      await syncBankTrackingQuantity(payload.ownerId).catch(logSyncFailure);
 
       return c.redirect(
         `${webUrl()}/bank-connections/${connectionId}?connected=1`,
@@ -619,6 +690,10 @@ bankConnectionsRouter.delete("/:id", async (c) => {
         updatedAt: new Date(),
       })
       .where(eq(bankConnections.id, id));
+
+    // The account stops counting the moment it is revoked. Ownership was
+    // already proven by the owner-scoped select above.
+    await syncBankTrackingQuantity(userId).catch(logSyncFailure);
 
     return c.json({ data: { id, status: "revoked" } });
   } catch (err) {
