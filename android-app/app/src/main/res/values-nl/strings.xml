@@ -30,6 +30,9 @@
     <string name="gate_retry">Opnieuw proberen</string>
     <string name="gate_change_server">Andere server kiezen</string>
 
+    <!-- Social sign-in handoff -->
+    <string name="handoff_no_browser">Er is geen browser gevonden om mee aan te melden. Meld je aan met je e-mailadres en wachtwoord.</string>
+
     <!-- Launcher shortcut -->
     <string name="shortcut_change_server_short">Server</string>
     <string name="shortcut_change_server_long">Andere server kiezen</string>

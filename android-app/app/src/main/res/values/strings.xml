@@ -32,6 +32,9 @@
     <string name="gate_retry">Try again</string>
     <string name="gate_change_server">Change server</string>
 
+    <!-- Social sign-in handoff -->
+    <string name="handoff_no_browser">No browser was found to sign in with. Sign in with your email and password instead.</string>
+
     <!-- Launcher shortcut -->
     <string name="shortcut_change_server_short">Server</string>
     <string name="shortcut_change_server_long">Change server</string>

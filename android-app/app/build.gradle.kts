@@ -100,7 +100,10 @@ dependencies {
     implementation("androidx.webkit:webkit:1.11.0")
     // Chrome Custom Tabs for the social sign-in leg. Resolved from Google's own
     // Maven index; settings.gradle.kts already lists google() before mavenCentral().
-    implementation("androidx.browser:browser:1.10.0")
+    // 1.8.0 and not the newer 1.10.0: that one declares minSdk 23 and the
+    // manifest merger refuses it against this app's minSdk 21. Dropping Android
+    // 5 devices is not this change's call to make.
+    implementation("androidx.browser:browser:1.8.0")
 
     testImplementation("junit:junit:4.13.2")
 }

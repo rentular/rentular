@@ -30,6 +30,9 @@
     <string name="gate_retry">Réessayer</string>
     <string name="gate_change_server">Changer de serveur</string>
 
+    <!-- Social sign-in handoff -->
+    <string name="handoff_no_browser">Aucun navigateur n\'a été trouvé pour la connexion. Connectez-vous avec votre e-mail et votre mot de passe.</string>
+
     <!-- Launcher shortcut -->
     <string name="shortcut_change_server_short">Serveur</string>
     <string name="shortcut_change_server_long">Changer de serveur</string>
