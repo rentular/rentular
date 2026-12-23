@@ -98,6 +98,9 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     implementation("androidx.webkit:webkit:1.11.0")
+    // Chrome Custom Tabs for the social sign-in leg. Resolved from Google's own
+    // Maven index; settings.gradle.kts already lists google() before mavenCentral().
+    implementation("androidx.browser:browser:1.10.0")
 
     testImplementation("junit:junit:4.13.2")
 }
