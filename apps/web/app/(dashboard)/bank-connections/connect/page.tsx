@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -15,6 +16,11 @@ import {
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InstitutionPicker } from "@/components/InstitutionPicker";
+import { useBillingStatus } from "@/lib/useBillingStatus";
+
+/** How long the page keeps asking the API whether the payment landed. */
+const BILLING_POLL_ATTEMPTS = 10;
+const BILLING_POLL_INTERVAL_MS = 2000;
 
 type Step = "loading" | "choose" | "none" | "info" | "select" | "redirecting" | "error";
 
@@ -25,11 +31,60 @@ interface ProviderOptions {
 
 export default function ConnectBankPage() {
   const t = useTranslations("bankConnections");
+  const tb = useTranslations("billing");
   const router = useRouter();
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
 
   const [step, setStep] = useState<Step>("loading");
   const [options, setOptions] = useState<ProviderOptions | null>(null);
+
+  const { status: billing, refresh: refreshBilling } = useBillingStatus(apiUrl);
+
+  // Bank tracking is a paid extra on both plans, so a landlord with no live
+  // subscription pays before the first connection. The API decides this; the
+  // notice below only explains it in advance.
+  const needsBilling =
+    !!billing && billing.enabled && !billing.exempt && !billing.hasLiveSubscription;
+
+  // Where Stripe Checkout sends the landlord back to.
+  const [billingReturn, setBillingReturn] = useState<"ok" | "cancelled" | null>(null);
+  const [billingWaiting, setBillingWaiting] = useState(false);
+  const billingReturnRead = useRef(false);
+  const billingPolls = useRef(0);
+
+  // Read once from the location rather than useSearchParams, matching the
+  // pattern elsewhere in the app and keeping this route free of a Suspense
+  // boundary requirement.
+  useEffect(() => {
+    if (billingReturnRead.current) return;
+    billingReturnRead.current = true;
+    const returned = new URLSearchParams(window.location.search).get("billing");
+    if (returned === "ok") {
+      setBillingReturn("ok");
+      setBillingWaiting(true);
+    } else if (returned === "cancelled") {
+      setBillingReturn("cancelled");
+    }
+  }, []);
+
+  // The webhook flips the subscription, never this query string, so the page
+  // waits for the API to confirm instead of unlocking anything locally.
+  useEffect(() => {
+    if (!billingWaiting) return;
+    if (billing?.hasLiveSubscription) {
+      setBillingWaiting(false);
+      return;
+    }
+    if (billingPolls.current >= BILLING_POLL_ATTEMPTS) {
+      setBillingWaiting(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      billingPolls.current += 1;
+      refreshBilling();
+    }, BILLING_POLL_INTERVAL_MS);
+    return () => clearTimeout(timer);
+  }, [billingWaiting, billing, refreshBilling]);
 
   // Which providers this landlord may use decides the first screen: a choice
   // when there are two, straight into the only one otherwise.
@@ -80,6 +135,18 @@ export default function ConnectBankPage() {
           window.location.href = consentLink;
           return;
         }
+        setStep("error");
+        return;
+      }
+      if (res.status === 402) {
+        // Bank tracking has to be paid for first. The API hands back a Stripe
+        // Checkout URL, the same trust as the consent link above.
+        const data = await res.json().catch(() => null);
+        if (data?.code === "BANK_TRACKING_CHECKOUT" && typeof data?.url === "string" && data.url) {
+          setStep("redirecting");
+          window.location.href = data.url;
+          return;
+        }
       }
       setStep("error");
     } catch {
@@ -91,6 +158,26 @@ export default function ConnectBankPage() {
 
   return (
     <div className="max-w-2xl mx-auto">
+      {/* Back from Checkout. The connect button stays gated by the API either
+          way; this only reports what the status endpoint says. */}
+      {billingReturn === "ok" &&
+        (billing?.hasLiveSubscription ? (
+          <Card className="mb-4 border-green-300 bg-green-50">
+            <CardContent className="pt-6">
+              <p className="text-sm font-medium text-green-800">{tb("bankTrackingReady")}</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card className="mb-4">
+            <CardContent className="pt-6">
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                {billingWaiting && <Loader2 className="h-4 w-4 animate-spin" />}
+                {tb("bankTrackingWaiting")}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
+
       {step === "loading" && <Skeleton className="h-48 w-full" />}
 
       {step === "none" && (
@@ -155,6 +242,14 @@ export default function ConnectBankPage() {
             <p className="text-sm text-muted-foreground">
               {t("pricingDisclosure")}
             </p>
+            {needsBilling && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3">
+                <p className="text-sm font-medium">{tb("bankTrackingPaywallTitle")}</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {tb("bankTrackingPaywallBody")}
+                </p>
+              </div>
+            )}
             <p className="text-sm text-muted-foreground">{t("tosNotice")}</p>
             <Link
               href="/terms"
@@ -164,7 +259,9 @@ export default function ConnectBankPage() {
             </Link>
           </CardContent>
           <CardFooter className="gap-3">
-            <Button onClick={() => setStep("select")}>{t("continue")}</Button>
+            <Button onClick={() => setStep("select")}>
+              {needsBilling ? tb("bankTrackingContinue") : t("continue")}
+            </Button>
             <Button
               variant="outline"
               onClick={() => router.push("/bank-connections")}
