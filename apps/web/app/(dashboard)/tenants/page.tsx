@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
+import Link from "next/link";
 import { Users, Plus, Search, Mail, Phone, Pencil, Trash2, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import PhoneInput from "@/components/PhoneInput";
@@ -45,6 +46,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MandateStatusBadge } from "@/components/MandateStatusBadge";
 import { MandateSetupModal } from "@/components/MandateSetupModal";
+import { useBillingStatus } from "@/lib/useBillingStatus";
 
 // Avatar options: diverse set of people + abstract icons
 const AVATARS = [
@@ -97,6 +99,7 @@ export default function TenantsPage() {
   const t = useTranslations("tenants");
   const td = useTranslations("dashboard");
   const tt = useTranslations("toast");
+  const tb = useTranslations("billing");
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<Tenant | null>(null);
   const [search, setSearch] = useState("");
@@ -113,6 +116,13 @@ export default function TenantsPage() {
   const [selectedTenantForMandate, setSelectedTenantForMandate] = useState<Tenant | null>(null);
 
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+
+  const { status: billing } = useBillingStatus(apiUrl);
+
+  // Whether SMS is unavailable because of the plan rather than the monthly
+  // allowance. Delivery itself is decided server-side when a message is queued.
+  const smsBlockedByPlan =
+    !!billing && billing.enabled && !billing.exempt && billing.smsReason === "plan";
 
   // Initialize the editable bank-account list whenever the modal opens.
   useEffect(() => {
@@ -629,10 +639,21 @@ export default function TenantsPage() {
               <label className="mb-1 block text-sm font-medium">{t("preferredChannel")}</label>
               <select name="preferredChannel" defaultValue={editing?.preferredChannel || "email"} className={ic}>
                 <option value="email">{t("channelEmail")}</option>
-                <option value="sms">{t("channelSms")}</option>
+                <option value="sms" disabled={smsBlockedByPlan}>
+                  {t("channelSms")}
+                  {smsBlockedByPlan ? ` (${tb("smsPlanRequired")})` : ""}
+                </option>
                 <option value="whatsapp">{t("channelWhatsapp")}</option>
               </select>
               <p className="mt-1 text-xs text-muted-foreground">{t("preferredChannelHint")}</p>
+              {smsBlockedByPlan && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {tb("smsChannelHint")}{" "}
+                  <Link href="/settings?tab=billing" className="font-medium underline">
+                    {tb("propertyLimitCta")}
+                  </Link>
+                </p>
+              )}
             </div>
             <div>
               <label className="mb-1 block text-sm font-medium">{t("nationalRegister")}</label>

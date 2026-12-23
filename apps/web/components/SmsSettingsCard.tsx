@@ -2,21 +2,36 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import Link from "next/link";
 import { toast } from "sonner";
 import { MessageSquare, CheckCircle2, AlertCircle } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useBillingStatus } from "@/lib/useBillingStatus";
 
 export function SmsSettingsCard({ apiUrl }: { apiUrl: string }) {
   const t = useTranslations("settings");
+  const tb = useTranslations("billing");
   const [configured, setConfigured] = useState(false);
   const [dueReminder, setDueReminder] = useState(false);
   const [loading, setLoading] = useState(true);
   const [testPhone, setTestPhone] = useState("");
   const [sending, setSending] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  const { status: billing } = useBillingStatus(apiUrl);
+
+  // The plan blocks SMS outright; the monthly allowance only stops sending for
+  // the rest of the month. Both come from the API, which is what actually gates
+  // delivery.
+  const smsBlockedByPlan =
+    !!billing && billing.enabled && !billing.exempt && billing.smsReason === "plan";
+  const smsAtMonthlyLimit =
+    !!billing && billing.enabled && !billing.exempt && billing.smsReason === "limit";
+  const smsUsageShown =
+    !!billing && billing.enabled && !billing.exempt && billing.smsAllowed && billing.smsLimit !== null;
 
   const load = useCallback(async () => {
     try {
@@ -69,8 +84,20 @@ export function SmsSettingsCard({ apiUrl }: { apiUrl: string }) {
         body: JSON.stringify({ to: testPhone.trim() }),
       });
       const json = await res.json().catch(() => ({}));
-      if (res.ok) toast.success(t("smsTestSent"));
-      else toast.error(json?.error || t("smsTestFailed"));
+      if (res.ok) {
+        toast.success(t("smsTestSent"));
+      } else if (res.status === 402) {
+        // Say what the server said, translated, rather than the raw API message.
+        if (json?.code === "SMS_PLAN") {
+          toast.error(tb("smsChannelHint"));
+        } else if (json?.code === "SMS_LIMIT") {
+          toast.error(tb("smsLimitHint", { limit: json?.limit ?? billing?.smsLimit ?? 0 }));
+        } else {
+          toast.error(t("smsTestFailed"));
+        }
+      } else {
+        toast.error(json?.error || t("smsTestFailed"));
+      }
     } catch {
       toast.error(t("smsTestFailed"));
     } finally {
@@ -103,6 +130,26 @@ export function SmsSettingsCard({ apiUrl }: { apiUrl: string }) {
           )}
         </div>
 
+        {/* What the plan allows, next to what the provider allows */}
+        {smsBlockedByPlan && (
+          <p className="text-sm text-muted-foreground">
+            {tb("smsChannelHint")}{" "}
+            <Link href="/settings?tab=billing" className="font-medium underline">
+              {tb("propertyLimitCta")}
+            </Link>
+          </p>
+        )}
+        {smsAtMonthlyLimit && (
+          <p className="text-sm text-muted-foreground">
+            {tb("smsLimitHint", { limit: billing?.smsLimit ?? 0 })}
+          </p>
+        )}
+        {smsUsageShown && (
+          <p className="text-xs text-muted-foreground">
+            {tb("smsUsage", { used: billing?.smsUsed ?? 0, limit: billing?.smsLimit ?? 0 })}
+          </p>
+        )}
+
         {/* Due-date reminder toggle */}
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -114,7 +161,7 @@ export function SmsSettingsCard({ apiUrl }: { apiUrl: string }) {
               id="sms-due"
               type="checkbox"
               checked={dueReminder}
-              disabled={loading || saving || !configured}
+              disabled={loading || saving || !configured || smsBlockedByPlan}
               onChange={(e) => toggleDue(e.target.checked)}
               className="peer sr-only"
             />
@@ -134,7 +181,16 @@ export function SmsSettingsCard({ apiUrl }: { apiUrl: string }) {
               onChange={(e) => setTestPhone(e.target.value)}
               className="max-w-xs"
             />
-            <Button onClick={sendTest} disabled={sending || !testPhone.trim() || !configured}>
+            <Button
+              onClick={sendTest}
+              disabled={
+                sending ||
+                !testPhone.trim() ||
+                !configured ||
+                smsBlockedByPlan ||
+                smsAtMonthlyLimit
+              }
+            >
               {t("smsSendTest")}
             </Button>
           </div>
