@@ -10,6 +10,8 @@ import {
   parseAddress,
   type SmovinProperty,
 } from "../services/smovinMapper";
+import { canAddProperty } from "../lib/billing";
+import { decidePropertySlot } from "../services/importPlanLimit";
 
 const QUEUE_NAME = "import-write";
 
@@ -111,6 +113,7 @@ const worker = new Worker(
     let leaseCount = 0;
     let paymentCount = 0;
     let skippedCount = 0;
+    let skippedPlanLimit = 0;
     const errors: string[] = []; // Collect per-entity errors
 
     try {
@@ -148,6 +151,17 @@ const worker = new Worker(
       const total = selectedProperties.length;
       console.log(`[ImportWrite] Starting import of ${total} properties for session ${sessionId}`);
 
+      // The free plan allows 3 active properties, so an import cannot be a way
+      // around the limit that POST /properties enforces. Ask for the current
+      // position (adding 0) and turn it into slots the loop can spend.
+      const gate = await canAddProperty(session.userId, 0);
+      let slots: { remaining: number | null } = {
+        remaining: gate.limit === null ? null : Math.max(0, gate.limit - gate.count),
+      };
+      console.log(
+        `[ImportWrite] Property slots available: ${slots.remaining === null ? "unlimited" : slots.remaining}`,
+      );
+
       // 4. Import each selected property (per-property error handling for resilience)
       for (let i = 0; i < selectedProperties.length; i++) {
         const smovinProp = selectedProperties[i];
@@ -182,7 +196,22 @@ const worker = new Worker(
             addr.box,
           );
 
-          // 4b. Insert property or reuse existing duplicate
+          // 4b. Spend a property slot. A duplicate reuses the row that is
+          // already there and costs nothing, so only a genuinely new property
+          // can run into the free plan limit.
+          const decision = decidePropertySlot(slots, Boolean(existingProp));
+          slots = { remaining: decision.remaining };
+          if (!decision.allowed) {
+            skippedPlanLimit++;
+            console.log(
+              `[ImportWrite] Skipping ${propLabel}: free plan property limit reached`,
+            );
+            // Its tenants, leases and payments are skipped with it; without a
+            // property row there is nothing to attach them to.
+            continue;
+          }
+
+          // 4c. Insert property or reuse existing duplicate
           let propertyId: string;
           if (existingProp) {
             console.log(`[ImportWrite] Property exists, reusing for tenant/lease import: ${propLabel} (${existingProp.id})`);
@@ -208,7 +237,7 @@ const worker = new Worker(
             propCount++;
           }
 
-          // 4c. Import tenants for this property
+          // 4d. Import tenants for this property
           const tenantIds: string[] = [];
           for (let tIdx = 0; tIdx < (smovinProp.tenants || []).length; tIdx++) {
             const smovinTenant = smovinProp.tenants[tIdx];
@@ -236,7 +265,7 @@ const worker = new Worker(
             }
           }
 
-          // 4d. Import leases for this property (per-lease deduplication by startDate)
+          // 4e. Import leases for this property (per-lease deduplication by startDate)
           const leaseIds: string[] = [];
 
           for (let lIdx = 0; lIdx < (smovinProp.leases || []).length; lIdx++) {
@@ -279,7 +308,7 @@ const worker = new Worker(
             }
           }
 
-          // 4e. Import payments for this property
+          // 4f. Import payments for this property
           // Use the first lease's ID for linking payments (or skip if no lease)
           const paymentLeaseId = leaseIds[0];
           if (paymentLeaseId) {
@@ -340,6 +369,9 @@ const worker = new Worker(
       if (hasErrors) {
         resultMessage = `Import completed with ${errors.length} error(s). Some records were skipped.`;
       }
+      if (skippedPlanLimit > 0) {
+        resultMessage += ` ${skippedPlanLimit} property(ies) not imported: the free plan is limited to 3 properties. Upgrade to Onbeperkt to import them.`;
+      }
 
       await db
         .update(importSessions)
@@ -351,6 +383,7 @@ const worker = new Worker(
             leases: leaseCount,
             payments: paymentCount,
             skipped: skippedCount,
+            skippedPlanLimit,
           },
           errorMessage: hasErrors ? `Partial import. ${errors.length} error(s):\n${errors.join("\n")}` : null,
           // Keep credentials so user can retry without re-entering (user deletes explicitly via UI)
@@ -365,7 +398,7 @@ const worker = new Worker(
         .where(eq(importSessions.id, sessionId));
 
       console.log(
-        `[ImportWrite] Import complete: ${propCount} properties, ${tenantCount} tenants, ${leaseCount} leases, ${paymentCount} payments imported (${skippedCount} skipped, ${errors.length} errors)`,
+        `[ImportWrite] Import complete: ${propCount} properties, ${tenantCount} tenants, ${leaseCount} leases, ${paymentCount} payments imported (${skippedCount} skipped, ${skippedPlanLimit} over the plan limit, ${errors.length} errors)`,
       );
       if (hasErrors) {
         console.warn(`[ImportWrite] Partial errors:\n${errors.join("\n")}`);

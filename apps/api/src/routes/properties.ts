@@ -4,6 +4,7 @@ import { z } from "zod";
 import { eq, and, inArray } from "drizzle-orm";
 import { getDb, properties, propertyManagers } from "@rentular/db";
 import { getRequiredUserId } from "../lib/routeAuth";
+import { canAddProperty } from "../lib/billing";
 import {
   getAccessiblePropertyIds,
   getUserPropertyRole,
@@ -106,6 +107,25 @@ propertiesRouter.post(
     const data = c.req.valid("json");
     const id = crypto.randomUUID();
     const ownerId = getRequiredUserId(c);
+
+    // D-02: an account over the limit keeps every property it already has;
+    // only creating another one is refused. The check lives here and not in
+    // the dashboard because Personal Access Tokens and the MCP server post to
+    // this same route.
+    const gate = await canAddProperty(ownerId);
+    if (!gate.allowed) {
+      return c.json(
+        {
+          error: "Free plan is limited to 3 properties",
+          code: "PROPERTY_LIMIT",
+          count: gate.count,
+          limit: gate.limit,
+          upgradeUrl: "/settings?tab=billing",
+        },
+        402
+      );
+    }
+
     const db = getDb();
 
     await db.insert(properties).values({
@@ -160,7 +180,7 @@ propertiesRouter.patch(
       return c.json({ error: "Insufficient permissions" }, 403);
     }
 
-    // Empty strings from the form must become NULL for nullable columns —
+    // Empty strings from the form must become NULL for nullable columns,
     // notably heating_type, a MySQL ENUM that rejects "" ("Data truncated").
     const nullableFields = [
       "box",
