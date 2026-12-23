@@ -24,6 +24,14 @@
     "setNewPassword": "Set new password",
     "resetPasswordSuccess": "Your password has been updated. You can sign in now.",
     "resetTokenMissing": "This reset link is invalid or incomplete.",
+    "handoffFailed": "Signing in through the app did not work. Please try again.",
+    "handoffConfirmTitle": "Sign in to the Rentular app",
+    "handoffConfirmBody": "You are about to sign in to the Rentular app on this phone as {email}.",
+    "handoffConfirmWarning": "Only continue if you just tapped a sign-in button in the Rentular app yourself. If someone sent you a link to this page, close it.",
+    "handoffConfirmButton": "Continue to the app",
+    "handoffConfirmNoSession": "The sign-in did not complete. Close this tab and try again in the app.",
+    "handoffDoneTitle": "You are signed in",
+    "handoffDoneBody": "Go back to the Rentular app. You can close this tab.",
     "appLoginHint": "In the app, sign in with your email and password. The Google button only works in a web browser, on the same account."
   },
   "nav": {

@@ -7,6 +7,18 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 
+// The social buttons as data. Adding or removing one is an entry here and a
+// translation key, never a branch: nothing below asks which provider this is.
+const SOCIAL_BUTTONS = [
+  { id: "google", Icon: GoogleIcon, labelKey: "continueWithGoogle" },
+  { id: "facebook", Icon: FacebookIcon, labelKey: "continueWithFacebook" },
+  { id: "twitter", Icon: TwitterIcon, labelKey: "continueWithTwitter" },
+] as const;
+
+// Used when the provider list cannot be read, so the web keeps the behaviour it
+// had before the provider filter existed.
+const SOCIAL_FALLBACK = SOCIAL_BUTTONS.map((b) => b.id as string);
+
 export default function LoginPage() {
   const t = useTranslations("auth");
   const searchParams = useSearchParams();
@@ -17,9 +29,18 @@ export default function LoginPage() {
   const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">("login");
   const [resetSent, setResetSent] = useState(false);
   const [resetComplete, setResetComplete] = useState(false);
-  // Inside the Android app (a WebView), social logins (Google/Facebook/Twitter)
-  // are blocked by the providers, so we hide them and show only email/password.
+  // Inside the Android app (a WebView) a social login cannot run in the WebView
+  // itself: the providers refuse it. On the canonical origin the app hands the
+  // sign-in to a browser tab instead, and it says so by adding a second user
+  // agent token. So isApp alone hides the buttons and shows the email and
+  // password hint; isApp plus appHandoff shows the buttons and routes their
+  // taps to the app. This is presentation only. The handoff itself is
+  // cryptographically gated, so a spoofed token only reveals a button.
   const [isApp, setIsApp] = useState(false);
+  const [appHandoff, setAppHandoff] = useState(false);
+  // The provider ids the server actually registered. Null means not yet known,
+  // which is why the social block waits for it rather than flashing buttons.
+  const [configuredProviders, setConfiguredProviders] = useState<string[] | null>(null);
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
   const resetToken = searchParams.get("resetToken");
   // Return to the page that sent the user here (e.g. a deep link from an alert).
@@ -27,6 +48,7 @@ export default function LoginPage() {
   // bounce a user to another site. Browsers read "/\" like "//", so that is
   // rejected too.
   const callbackUrl = searchParams.get("callbackUrl");
+  const handoffFailure = searchParams.get("handoff");
   const redirectTo =
     callbackUrl &&
     callbackUrl.startsWith("/") &&
@@ -37,9 +59,50 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (typeof navigator !== "undefined") {
-      setIsApp(/RentularApp/i.test(navigator.userAgent));
+      const ua = navigator.userAgent;
+      // Mirrors APP_UA_TOKEN and APP_HANDOFF_UA_TOKEN from the shared handoff
+      // module. Written out as literals on purpose: that module imports
+      // node:crypto and must not enter the client bundle.
+      const inApp = /RentularApp/i.test(ua);
+      setIsApp(inApp);
+      setAppHandoff(inApp && ua.includes("RentularAppLinks/1"));
     }
   }, []);
+
+  // Which social providers the server registered. NextAuth returns an object
+  // keyed by provider id, so a provider without credentials is simply absent
+  // and gets no button. On a failed request fall back to the three the web has
+  // always shown, so a network hiccup cannot empty the login page.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/auth/providers")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body: unknown) => {
+        if (cancelled) return;
+        if (body && typeof body === "object" && !Array.isArray(body)) {
+          setConfiguredProviders(Object.keys(body));
+        } else {
+          setConfiguredProviders(SOCIAL_FALLBACK);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setConfiguredProviders(SOCIAL_FALLBACK);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // The app sends the user back here with ?handoff=... when the browser leg did
+  // not finish. Set the message once; the form stays as it is, with the social
+  // buttons still visible, so the user can simply tap again.
+  // t is deliberately not a dependency: re-running on a new translator would
+  // overwrite an error the user caused since.
+  useEffect(() => {
+    if (handoffFailure !== null) {
+      setError(t("handoffFailed"));
+    }
+  }, [handoffFailure]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (resetToken) {
@@ -49,6 +112,23 @@ export default function LoginPage() {
       setError("");
     }
   }, [resetToken]);
+
+  // One entry point for every social button. Inside the app the client signIn
+  // must never run: it would navigate the WebView to the provider, which is the
+  // 403 and the ejection to Chrome this whole flow exists to avoid.
+  const startSocial = (id: string) => {
+    if (appHandoff) {
+      // Mirrors APP_HANDOFF_SENTINEL_PATH. The Android app intercepts this
+      // navigation and opens a browser tab, so the page is never loaded here.
+      window.location.href = "/app/social-signin?provider=" + encodeURIComponent(id);
+      return;
+    }
+    signIn(id, { callbackUrl: redirectTo });
+  };
+
+  const socialButtons = configuredProviders
+    ? SOCIAL_BUTTONS.filter((b) => configuredProviders.includes(b.id))
+    : [];
 
   const handleCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -243,13 +323,13 @@ export default function LoginPage() {
           </div>
         </form>
 
-        {isApp && (mode === "login" || mode === "register") && (
+        {isApp && !appHandoff && (mode === "login" || mode === "register") && (
           <p className="mt-4 text-center text-xs text-[hsl(var(--muted-foreground))]">
             {t("appLoginHint")}
           </p>
         )}
 
-        {mode !== "reset" && !isApp && (
+        {mode !== "reset" && (!isApp || appHandoff) && socialButtons.length > 0 && (
           <>
             <div className="relative mb-6">
               <div className="absolute inset-0 flex items-center">
@@ -263,27 +343,17 @@ export default function LoginPage() {
             </div>
 
             <div className="space-y-3">
-              <button
-                onClick={() => signIn("google", { callbackUrl: redirectTo })}
-                className="flex w-full items-center justify-center gap-3 rounded-lg border border-[hsl(var(--border))] px-4 py-3 text-sm font-medium transition-colors hover:bg-[hsl(var(--muted))]"
-              >
-                <GoogleIcon />
-                {t("continueWithGoogle")}
-              </button>
-              <button
-                onClick={() => signIn("facebook", { callbackUrl: redirectTo })}
-                className="flex w-full items-center justify-center gap-3 rounded-lg border border-[hsl(var(--border))] px-4 py-3 text-sm font-medium transition-colors hover:bg-[hsl(var(--muted))]"
-              >
-                <FacebookIcon />
-                {t("continueWithFacebook")}
-              </button>
-              <button
-                onClick={() => signIn("twitter", { callbackUrl: redirectTo })}
-                className="flex w-full items-center justify-center gap-3 rounded-lg border border-[hsl(var(--border))] px-4 py-3 text-sm font-medium transition-colors hover:bg-[hsl(var(--muted))]"
-              >
-                <TwitterIcon />
-                {t("continueWithTwitter")}
-              </button>
+              {socialButtons.map(({ id, Icon, labelKey }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => startSocial(id)}
+                  className="flex w-full items-center justify-center gap-3 rounded-lg border border-[hsl(var(--border))] px-4 py-3 text-sm font-medium transition-colors hover:bg-[hsl(var(--muted))]"
+                >
+                  <Icon />
+                  {t(labelKey)}
+                </button>
+              ))}
             </div>
           </>
         )}

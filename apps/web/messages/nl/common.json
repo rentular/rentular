@@ -24,6 +24,14 @@
     "setNewPassword": "Nieuw wachtwoord instellen",
     "resetPasswordSuccess": "Je wachtwoord is bijgewerkt. Je kunt nu inloggen.",
     "resetTokenMissing": "Deze resetlink is ongeldig of onvolledig.",
+    "handoffFailed": "Aanmelden via de app is niet gelukt. Probeer het opnieuw.",
+    "handoffConfirmTitle": "Aanmelden in de Rentular-app",
+    "handoffConfirmBody": "Je staat op het punt je op deze telefoon aan te melden in de Rentular-app als {email}.",
+    "handoffConfirmWarning": "Ga alleen verder als je zelf net op een aanmeldknop in de Rentular-app hebt getikt. Heeft iemand je een link naar deze pagina gestuurd, sluit ze dan.",
+    "handoffConfirmButton": "Verder naar de app",
+    "handoffConfirmNoSession": "Het aanmelden is niet voltooid. Sluit dit tabblad en probeer het opnieuw in de app.",
+    "handoffDoneTitle": "Je bent aangemeld",
+    "handoffDoneBody": "Ga terug naar de Rentular-app. Je kunt dit tabblad sluiten.",
     "appLoginHint": "In de app log je in met je e-mailadres en wachtwoord. De Google-knop werkt alleen in een webbrowser, op hetzelfde account."
   },
   "nav": {

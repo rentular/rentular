@@ -24,6 +24,14 @@
     "setNewPassword": "Définir un nouveau mot de passe",
     "resetPasswordSuccess": "Votre mot de passe a été mis à jour. Vous pouvez maintenant vous connecter.",
     "resetTokenMissing": "Ce lien de réinitialisation est invalide ou incomplet.",
+    "handoffFailed": "La connexion via l'application n'a pas abouti. Veuillez réessayer.",
+    "handoffConfirmTitle": "Connexion à l'application Rentular",
+    "handoffConfirmBody": "Vous allez vous connecter à l'application Rentular sur ce téléphone en tant que {email}.",
+    "handoffConfirmWarning": "Ne continuez que si vous venez d'appuyer vous-même sur un bouton de connexion dans l'application Rentular. Si quelqu'un vous a envoyé un lien vers cette page, fermez-la.",
+    "handoffConfirmButton": "Continuer vers l'application",
+    "handoffConfirmNoSession": "La connexion n'a pas abouti. Fermez cet onglet et réessayez dans l'application.",
+    "handoffDoneTitle": "Vous êtes connecté",
+    "handoffDoneBody": "Retournez dans l'application Rentular. Vous pouvez fermer cet onglet.",
     "appLoginHint": "Dans l'application, connectez-vous avec votre e-mail et votre mot de passe. Le bouton Google ne fonctionne que dans un navigateur web, sur le même compte."
   },
   "nav": {

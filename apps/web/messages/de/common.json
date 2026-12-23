@@ -24,6 +24,14 @@
     "setNewPassword": "Neues Passwort setzen",
     "resetPasswordSuccess": "Ihr Passwort wurde aktualisiert. Sie können sich jetzt anmelden.",
     "resetTokenMissing": "Dieser Link zum Zurücksetzen ist ungültig oder unvollständig.",
+    "handoffFailed": "Die Anmeldung über die App hat nicht geklappt. Bitte versuchen Sie es erneut.",
+    "handoffConfirmTitle": "Bei der Rentular-App anmelden",
+    "handoffConfirmBody": "Sie melden sich gleich auf diesem Telefon als {email} bei der Rentular-App an.",
+    "handoffConfirmWarning": "Fahren Sie nur fort, wenn Sie gerade selbst in der Rentular-App auf eine Anmeldeschaltfläche getippt haben. Hat Ihnen jemand einen Link zu dieser Seite geschickt, schließen Sie sie.",
+    "handoffConfirmButton": "Weiter zur App",
+    "handoffConfirmNoSession": "Die Anmeldung wurde nicht abgeschlossen. Schließen Sie diesen Tab und versuchen Sie es in der App erneut.",
+    "handoffDoneTitle": "Sie sind angemeldet",
+    "handoffDoneBody": "Kehren Sie zur Rentular-App zurück. Sie können diesen Tab schließen.",
     "appLoginHint": "In der App melden Sie sich mit E-Mail und Passwort an. Die Google-Schaltfläche funktioniert nur im Webbrowser, mit demselben Konto."
   },
   "nav": {
