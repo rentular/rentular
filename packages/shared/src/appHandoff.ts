@@ -102,6 +102,11 @@ export const APP_HANDOFF_DONE_PATH = "/app/handoff-done";
  * The code travels to the device in a fragment, never a query parameter:
  * APP_HANDOFF_RETURN_PATH + "#c=" + code. Fragments are not sent to a server,
  * so the code reaches no access log and no Referer.
+ *
+ * Handoff.isReturnLink on the Android side matches the path and this key
+ * exactly, and rejects uppercase hex, so whoever builds the link must use the
+ * two constants as they are and must not change the case of the code. Every hex
+ * value this module produces is lowercase, which a test pins.
  */
 export const APP_HANDOFF_LINK_FRAGMENT_KEY = "c";
 
@@ -257,7 +262,16 @@ export interface AppHandoffStore {
   /** Drop any earlier row for this challenge. Latest mint wins (D-32). */
   deleteByChallenge(challenge: string): Promise<void>;
 
-  /** Insert a MINTED row: a code hash is always present, so it is not claimable. */
+  /**
+   * Insert a MINTED row: a code hash is always present, so it is not claimable.
+   *
+   * challenge carries a UNIQUE key (app_handoff_codes_challenge_unique), and
+   * the delete above is a separate statement, so two starts racing on the same
+   * challenge can make this insert fail on a duplicate key. That rejection must
+   * propagate: mintLinkCode then throws, no code is delivered, and the caller
+   * answers the request as a failed start so the app retries with a fresh
+   * verifier. It must never be swallowed into a code that no row backs.
+   */
   insertMinted(row: {
     id: string;
     challenge: string;
@@ -313,7 +327,9 @@ export interface AppHandoffStore {
  * a confirmation. That is the defence against the lure of D-31: an attacker who
  * planted their own challenge gets nothing out of polling the claim endpoint.
  *
- * Returns the plaintext code. It is never stored and never logged.
+ * Returns the plaintext code. It is never stored and never logged. It rejects
+ * rather than returning a code when the store rejects, which is what a race on
+ * the UNIQUE challenge key looks like (see insertMinted).
  */
 export async function mintLinkCode(
   store: AppHandoffStore,

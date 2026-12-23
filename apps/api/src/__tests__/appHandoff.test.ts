@@ -14,8 +14,14 @@ import { describe, it, expect, vi } from "vitest";
 import {
   APP_HANDOFF_CLAIM_WINDOW_MS,
   APP_HANDOFF_CODE_TTL_MS,
+  APP_HANDOFF_DONE_PATH,
+  APP_HANDOFF_LINK_FRAGMENT_KEY,
+  APP_HANDOFF_RETURN_PATH,
+  APP_HANDOFF_SENTINEL_PATH,
   APP_HANDOFF_SWEEP_AFTER_MS,
   APP_HANDOFF_SOCIAL_PROVIDERS,
+  APP_HANDOFF_UA_TOKEN,
+  APP_UA_TOKEN,
   affectedRowsOf,
   claimHandoff,
   clientKeyFromHeaders,
@@ -212,6 +218,34 @@ describe("appHandoff hashing", () => {
     expect(isHex64(first)).toBe(true);
     expect(isHex64(second)).toBe(true);
     expect(first).not.toBe(second);
+  });
+
+  it("emits lowercase hex from every producer, because Kotlin refuses uppercase", () => {
+    // Handoff.kt (plan 13-03) rejects uppercase hex and has a test saying so,
+    // so the casing of what crosses to the device is pinned here as well.
+    for (let i = 0; i < 20; i += 1) {
+      const minted = randomHex32();
+      expect(minted).toBe(minted.toLowerCase());
+    }
+    expect(sha256Hex("abc")).toBe(sha256Hex("abc").toLowerCase());
+    expect(sha256Hex(VECTOR_VERIFIER)).toBe(VECTOR_CHALLENGE.toLowerCase());
+  });
+
+  it("pins the paths and the fragment key the Android side matches on", () => {
+    // Handoff.isReturnLink expects this exact path on www.rentular.com and
+    // reads the code out of the "#c=" fragment.
+    expect(APP_HANDOFF_RETURN_PATH).toBe("/app/auth/handoff");
+    expect(APP_HANDOFF_LINK_FRAGMENT_KEY).toBe("c");
+    expect(APP_HANDOFF_SENTINEL_PATH).toBe("/app/social-signin");
+    expect(APP_HANDOFF_DONE_PATH).toBe("/app/handoff-done");
+    expect(APP_UA_TOKEN).toBe("RentularApp/");
+    expect(APP_HANDOFF_UA_TOKEN).toBe("RentularAppLinks/1");
+  });
+
+  it("pins the two timing windows the whole flow is built on", () => {
+    expect(APP_HANDOFF_CODE_TTL_MS).toBe(60_000);
+    expect(APP_HANDOFF_CLAIM_WINDOW_MS).toBe(600_000);
+    expect(APP_HANDOFF_SWEEP_AFTER_MS).toBe(3_600_000);
   });
 
   it("matches a verifier against the challenge it hashes to", () => {
