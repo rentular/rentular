@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import Link from "next/link";
 import { SmsSettingsCard } from "@/components/SmsSettingsCard";
 import { ApiTokensCard } from "@/components/ApiTokensCard";
+import { BillingCard } from "@/components/BillingCard";
 import {
   GoCardlessConnectionCard,
   type GoCardlessSetupStatus,
@@ -591,13 +592,26 @@ function ProfileTab({ apiUrl }: { apiUrl: string }) {
   );
 }
 
+// The tabs a ?tab= deep link may open, in the order they are shown.
+const SETTINGS_TABS = [
+  "follow-up",
+  "landlord-reports",
+  "bank-accounts",
+  "gocardless",
+  "profile",
+  "api-tokens",
+  "billing",
+];
+
 export default function SettingsPage() {
   const t = useTranslations("settings");
   const [activeTab, setActiveTab] = useState("follow-up");
-  // ?tab=gocardless (for example after the GoCardless connect flow) opens that tab.
+  // ?tab=gocardless (for example after the GoCardless connect flow) or
+  // ?tab=billing (from an upgrade link) opens that tab. An unknown value falls
+  // back to the first tab instead of leaving the page with no panel at all.
   useEffect(() => {
     const tab = new URLSearchParams(window.location.search).get("tab");
-    if (tab) setActiveTab(tab);
+    if (tab && SETTINGS_TABS.includes(tab)) setActiveTab(tab);
   }, []);
   const [templateLang, setTemplateLang] = useState<Lang>("nl");
   const [loading, setLoading] = useState(true);
@@ -929,13 +943,14 @@ export default function SettingsPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="grid w-full grid-cols-2 md:grid-cols-6 mb-6">
+        <TabsList className="grid w-full grid-cols-2 md:grid-cols-7 mb-6">
           <TabsTrigger value="follow-up">{t("paymentFollowUp")}</TabsTrigger>
           <TabsTrigger value="landlord-reports">{t("landlordReports")}</TabsTrigger>
           <TabsTrigger value="bank-accounts">{t("bankAccounts")}</TabsTrigger>
           <TabsTrigger value="gocardless">{t("goCardless")}</TabsTrigger>
           <TabsTrigger value="profile">{t("profileTab")}</TabsTrigger>
           <TabsTrigger value="api-tokens">{t("apiTokensTab")}</TabsTrigger>
+          <TabsTrigger value="billing">{t("billingTab")}</TabsTrigger>
         </TabsList>
 
         {/* Payment Follow-up Tab */}
@@ -1548,6 +1563,11 @@ export default function SettingsPage() {
         {/* API Tokens Tab */}
         <TabsContent value="api-tokens">
           <ApiTokensCard apiUrl={apiUrl} />
+        </TabsContent>
+
+        {/* Subscription Tab */}
+        <TabsContent value="billing">
+          <BillingCard apiUrl={apiUrl} />
         </TabsContent>
       </Tabs>
     </div>

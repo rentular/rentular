@@ -251,3 +251,136 @@ describe("i18n copy for billing and bank tracking (BILL-05)", () => {
     }
   });
 });
+
+describe("billing namespace (BILL-01 UI)", () => {
+  const messagesByLocale = Object.fromEntries(
+    LOCALES.map((l) => [l, loadMessages(l)]),
+  ) as Record<string, Record<string, unknown>>;
+
+  // U+2013 (en dash) and U+2014 (em dash) are not allowed in product copy.
+  const DASHES = /[\u2013\u2014]/;
+
+  // The keys the billing card needs, plus the hint strings the limit prompts use.
+  const REQUIRED_KEYS = [
+    "tab",
+    "title",
+    "description",
+    "planFree",
+    "planOnbeperkt",
+    "planExempt",
+    "planSelfHosted",
+    "priceOnbeperkt",
+    "vatNote",
+    "propertiesUsage",
+    "propertiesUnlimited",
+    "smsUsage",
+    "smsNotIncluded",
+    "bankTracking",
+    "bankTrackingNone",
+    "upgrade",
+    "manage",
+    "cancel",
+    "resume",
+    "cancelConfirm",
+    "cancelScheduled",
+    "renewsOn",
+    "statusPastDue",
+    "checkoutSuccess",
+    "checkoutCancelled",
+    "errorGeneric",
+    "loading",
+    "propertyLimitTitle",
+    "propertyLimitBody",
+    "propertyLimitCta",
+    "smsChannelHint",
+    "smsLimitHint",
+    "smsPlanRequired",
+    "bankTrackingPaywallTitle",
+    "bankTrackingPaywallBody",
+    "bankTrackingContinue",
+    "bankTrackingReady",
+    "bankTrackingWaiting",
+    "importSkippedPlanLimit",
+  ];
+
+  function billingNamespace(locale: string): Record<string, string> {
+    const ns = messagesByLocale[locale].billing;
+    expect(typeof ns, `${locale} should have a billing namespace`).toBe("object");
+    return ns as Record<string, string>;
+  }
+
+  it("has every billing.* key in all 4 locales", () => {
+    for (const locale of LOCALES) {
+      const ns = billingNamespace(locale);
+      for (const key of REQUIRED_KEYS) {
+        expect(typeof ns[key], `${locale} billing.${key} should be a string`).toBe(
+          "string",
+        );
+        expect(ns[key].trim(), `${locale} billing.${key} should not be empty`).not.toBe(
+          "",
+        );
+      }
+    }
+  });
+
+  it("has the same billing.* key set in all 4 locales", () => {
+    const enKeys = Object.keys(billingNamespace("en")).sort();
+    for (const locale of ["nl", "fr", "de"] as const) {
+      expect(Object.keys(billingNamespace(locale)).sort(), `${locale} vs en`).toEqual(
+        enKeys,
+      );
+    }
+  });
+
+  it("has settings.billingTab in all 4 locales", () => {
+    for (const locale of LOCALES) {
+      const settings = messagesByLocale[locale].settings as Record<string, unknown>;
+      expect(typeof settings.billingTab, `${locale} settings.billingTab`).toBe("string");
+    }
+  });
+
+  it("uses no en dash or em dash in any billing.* value", () => {
+    for (const locale of LOCALES) {
+      const ns = billingNamespace(locale);
+      for (const [key, value] of Object.entries(ns)) {
+        expect(DASHES.test(value), `${locale} billing.${key} contains a dash`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it("translates the long billing copy in nl, fr and de", () => {
+    const translated = ["description", "propertyLimitBody", "bankTrackingPaywallBody"];
+    const en = billingNamespace("en");
+    for (const key of translated) {
+      for (const locale of ["nl", "fr", "de"] as const) {
+        expect(
+          billingNamespace(locale)[key],
+          `${locale} billing.${key} is still English`,
+        ).not.toBe(en[key]);
+      }
+    }
+  });
+
+  it("keeps the placeholders of every billing.* value aligned with en", () => {
+    const placeholders = (value: string) =>
+      (value.match(/\{[a-zA-Z]+\}/g) ?? []).sort();
+    const en = billingNamespace("en");
+    for (const locale of ["nl", "fr", "de"] as const) {
+      const ns = billingNamespace(locale);
+      for (const key of REQUIRED_KEYS) {
+        expect(
+          placeholders(ns[key]),
+          `${locale} billing.${key} placeholders differ from en`,
+        ).toEqual(placeholders(en[key]));
+      }
+    }
+  });
+
+  it("quotes the locked bank tracking price in the nl paywall copy", () => {
+    expect(billingNamespace("nl").bankTrackingPaywallBody).toContain(
+      "5 euro per opgevolgd rekeningnummer per maand, excl. btw",
+    );
+  });
+});
