@@ -1,0 +1,708 @@
+/**
+ * Unit tests for the pure app-handoff logic in packages/shared/src/appHandoff.ts.
+ *
+ * apps/web has no test runner (D-28), so everything that decides whether a
+ * handoff code is honoured lives in packages/shared and is proven from here.
+ * The store is faked in memory, recording the name and the arguments of every
+ * call, so three things can be asserted that a real database would hide: the
+ * order of the calls (the row is burned before any other check), the atomic row
+ * counts that decide a race, and the absence of any plaintext code or verifier
+ * in anything the store ever received.
+ */
+
+import { describe, it, expect, vi } from "vitest";
+import {
+  APP_HANDOFF_CLAIM_WINDOW_MS,
+  APP_HANDOFF_CODE_TTL_MS,
+  APP_HANDOFF_SWEEP_AFTER_MS,
+  APP_HANDOFF_SOCIAL_PROVIDERS,
+  affectedRowsOf,
+  claimHandoff,
+  clientKeyFromHeaders,
+  confirmHandoff,
+  consumeHandoff,
+  createRateLimiter,
+  isAllowedSocialProvider,
+  isHex64,
+  mintLinkCode,
+  randomHex32,
+  sha256Hex,
+  verifierMatchesChallenge,
+  type AppHandoffRow,
+  type AppHandoffStore,
+} from "@rentular/shared/appHandoff";
+
+/**
+ * The cross-language test vector. Plan 13-03 asserts the same pair in Kotlin,
+ * so the Android verifier and the server challenge cannot drift apart.
+ */
+const VECTOR_VERIFIER =
+  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const VECTOR_CHALLENGE =
+  "a8ae6e6ee929abea3afcfc5258c8ccd6f85273e0d4626d26c7279f3250f77c8e";
+
+const OTHER_VERIFIER =
+  "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+const USER_ID = "user-1";
+const T0 = new Date("2026-12-01T10:00:00.000Z");
+
+interface FakeRow {
+  id: string;
+  userId: string;
+  provider: string;
+  challenge: string;
+  codeHash: string | null;
+  codeExpiresAt: Date | null;
+  claimExpiresAt: Date;
+}
+
+interface FakeStore extends AppHandoffStore {
+  rows: FakeRow[];
+  calls: Array<{ name: string; args: unknown[] }>;
+  names(): string[];
+  received(needle: string): boolean;
+}
+
+/**
+ * In-memory stand-in for the Drizzle store of plan 13-05. releaseForClaim and
+ * armCode model the single atomic UPDATE each one is contracted to be,
+ * including the "code hash is / is not already set" guard that makes the
+ * database, not the caller, decide a race.
+ */
+function createFakeStore(): FakeStore {
+  const rows: FakeRow[] = [];
+  const calls: Array<{ name: string; args: unknown[] }> = [];
+
+  return {
+    rows,
+    calls,
+    names() {
+      return calls.map((call) => call.name);
+    },
+    received(needle: string) {
+      return JSON.stringify(calls).includes(needle);
+    },
+
+    async deleteByChallenge(challenge: string): Promise<void> {
+      calls.push({ name: "deleteByChallenge", args: [challenge] });
+      for (let i = rows.length - 1; i >= 0; i -= 1) {
+        if (rows[i].challenge === challenge) rows.splice(i, 1);
+      }
+    },
+
+    async insertMinted(row): Promise<void> {
+      calls.push({ name: "insertMinted", args: [row] });
+      rows.push({
+        id: row.id,
+        userId: row.userId,
+        provider: row.provider,
+        challenge: row.challenge,
+        codeHash: row.codeHash,
+        codeExpiresAt: row.codeExpiresAt,
+        claimExpiresAt: row.claimExpiresAt,
+      });
+    },
+
+    async releaseForClaim(input): Promise<number> {
+      calls.push({ name: "releaseForClaim", args: [input] });
+      const row = rows.find(
+        (candidate) =>
+          candidate.challenge === input.challenge &&
+          candidate.userId === input.userId &&
+          candidate.codeHash !== null &&
+          candidate.claimExpiresAt.getTime() > input.now.getTime(),
+      );
+      if (!row) return 0;
+      row.codeHash = null;
+      row.codeExpiresAt = null;
+      return 1;
+    },
+
+    async sweep(before: Date): Promise<void> {
+      calls.push({ name: "sweep", args: [before] });
+    },
+
+    async armCode(input): Promise<number> {
+      calls.push({ name: "armCode", args: [input] });
+      const row = rows.find(
+        (candidate) =>
+          candidate.challenge === input.challenge &&
+          candidate.codeHash === null &&
+          candidate.claimExpiresAt.getTime() > input.now.getTime(),
+      );
+      if (!row) return 0;
+      row.codeHash = input.codeHash;
+      row.codeExpiresAt = input.codeExpiresAt;
+      return 1;
+    },
+
+    async findByCodeHash(codeHash: string): Promise<AppHandoffRow | null> {
+      calls.push({ name: "findByCodeHash", args: [codeHash] });
+      const row = rows.find((candidate) => candidate.codeHash === codeHash);
+      if (!row) return null;
+      return {
+        id: row.id,
+        userId: row.userId,
+        challenge: row.challenge,
+        codeExpiresAt: row.codeExpiresAt,
+      };
+    },
+
+    async deleteByIdAndCodeHash(id: string, codeHash: string): Promise<number> {
+      calls.push({ name: "deleteByIdAndCodeHash", args: [id, codeHash] });
+      const index = rows.findIndex(
+        (candidate) => candidate.id === id && candidate.codeHash === codeHash,
+      );
+      if (index === -1) return 0;
+      rows.splice(index, 1);
+      return 1;
+    },
+  };
+}
+
+/** A store carrying one MINTED row for the vector challenge, as of T0. */
+async function mintFixture(now: Date = T0): Promise<{
+  store: FakeStore;
+  code: string;
+}> {
+  const store = createFakeStore();
+  const code = await mintLinkCode(
+    store,
+    { challenge: VECTOR_CHALLENGE, userId: USER_ID, provider: "google" },
+    now,
+  );
+  return { store, code };
+}
+
+function at(base: Date, offsetMs: number): Date {
+  return new Date(base.getTime() + offsetMs);
+}
+
+describe("appHandoff hashing", () => {
+  it("hashes the documented SHA-256 test vector", () => {
+    expect(sha256Hex("abc")).toBe(
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    );
+  });
+
+  it("hashes the cross-language verifier to the cross-language challenge", () => {
+    expect(sha256Hex(VECTOR_VERIFIER)).toBe(VECTOR_CHALLENGE);
+  });
+
+  it("accepts exactly 64 lowercase hex characters", () => {
+    expect(isHex64(VECTOR_VERIFIER)).toBe(true);
+    expect(isHex64("a".repeat(64))).toBe(true);
+  });
+
+  it("rejects anything that is not 64 lowercase hex characters", () => {
+    expect(isHex64("a".repeat(63))).toBe(false);
+    expect(isHex64("a".repeat(65))).toBe(false);
+    expect(isHex64(VECTOR_VERIFIER.toUpperCase())).toBe(false);
+    expect(isHex64("g".repeat(64))).toBe(false);
+    expect(isHex64(12345)).toBe(false);
+    expect(isHex64(null)).toBe(false);
+    expect(isHex64(undefined)).toBe(false);
+    expect(isHex64("")).toBe(false);
+  });
+
+  it("mints 64 lowercase hex characters that differ between calls", () => {
+    const first = randomHex32();
+    const second = randomHex32();
+    expect(isHex64(first)).toBe(true);
+    expect(isHex64(second)).toBe(true);
+    expect(first).not.toBe(second);
+  });
+
+  it("matches a verifier against the challenge it hashes to", () => {
+    expect(verifierMatchesChallenge(VECTOR_VERIFIER, VECTOR_CHALLENGE)).toBe(
+      true,
+    );
+  });
+
+  it("refuses a verifier that differs in one character", () => {
+    const tampered = `${VECTOR_VERIFIER.slice(0, 63)}e`;
+    expect(tampered).not.toBe(VECTOR_VERIFIER);
+    expect(verifierMatchesChallenge(tampered, VECTOR_CHALLENGE)).toBe(false);
+  });
+
+  it("refuses a challenge of the wrong length instead of throwing", () => {
+    expect(() =>
+      verifierMatchesChallenge(VECTOR_VERIFIER, VECTOR_CHALLENGE.slice(0, 32)),
+    ).not.toThrow();
+    expect(
+      verifierMatchesChallenge(VECTOR_VERIFIER, VECTOR_CHALLENGE.slice(0, 32)),
+    ).toBe(false);
+    expect(verifierMatchesChallenge(VECTOR_VERIFIER, "")).toBe(false);
+    expect(verifierMatchesChallenge("", "")).toBe(false);
+    expect(verifierMatchesChallenge("", VECTOR_CHALLENGE)).toBe(false);
+  });
+
+  it("reads the row count out of every driver result shape it knows", () => {
+    expect(affectedRowsOf([{ affectedRows: 1 }, undefined])).toBe(1);
+    expect(affectedRowsOf({ affectedRows: 1 })).toBe(1);
+    expect(affectedRowsOf({ rowsAffected: 1 })).toBe(1);
+    expect(affectedRowsOf([{ affectedRows: 0 }])).toBe(0);
+  });
+
+  it("returns zero for a result shape it does not recognise", () => {
+    expect(affectedRowsOf(null)).toBe(0);
+    expect(affectedRowsOf(undefined)).toBe(0);
+    expect(affectedRowsOf("1")).toBe(0);
+    expect(affectedRowsOf([])).toBe(0);
+    expect(affectedRowsOf({})).toBe(0);
+    expect(affectedRowsOf([{ affectedRows: "1" }])).toBe(0);
+  });
+
+  it("allows only the three social providers, as data", () => {
+    expect(APP_HANDOFF_SOCIAL_PROVIDERS).toEqual([
+      "google",
+      "facebook",
+      "twitter",
+    ]);
+    expect(isAllowedSocialProvider("google")).toBe(true);
+    expect(isAllowedSocialProvider("facebook")).toBe(true);
+    expect(isAllowedSocialProvider("twitter")).toBe(true);
+  });
+
+  it("refuses any other provider id", () => {
+    expect(isAllowedSocialProvider("github")).toBe(false);
+    expect(isAllowedSocialProvider("credentials")).toBe(false);
+    expect(isAllowedSocialProvider("app-handoff")).toBe(false);
+    expect(isAllowedSocialProvider("")).toBe(false);
+    expect(isAllowedSocialProvider(1)).toBe(false);
+    expect(isAllowedSocialProvider(null)).toBe(false);
+  });
+});
+
+describe("appHandoff claim", () => {
+  it("mints a link code, replaces any earlier row and sweeps", async () => {
+    const { store, code } = await mintFixture();
+
+    expect(store.names()).toEqual([
+      "deleteByChallenge",
+      "insertMinted",
+      "sweep",
+    ]);
+    expect(store.calls[0].args[0]).toBe(VECTOR_CHALLENGE);
+
+    const inserted = store.calls[1].args[0] as {
+      id: string;
+      challenge: string;
+      codeHash: string;
+      codeExpiresAt: Date;
+      userId: string;
+      provider: string;
+      claimExpiresAt: Date;
+    };
+    expect(inserted.challenge).toBe(VECTOR_CHALLENGE);
+    expect(inserted.userId).toBe(USER_ID);
+    expect(inserted.provider).toBe("google");
+    expect(inserted.codeHash).toBe(sha256Hex(code));
+    expect(inserted.codeExpiresAt.getTime()).toBe(
+      T0.getTime() + APP_HANDOFF_CODE_TTL_MS,
+    );
+    expect(inserted.claimExpiresAt.getTime()).toBe(
+      T0.getTime() + APP_HANDOFF_CLAIM_WINDOW_MS,
+    );
+    expect(inserted.id.length).toBeGreaterThan(0);
+
+    expect((store.calls[2].args[0] as Date).getTime()).toBe(
+      T0.getTime() - APP_HANDOFF_SWEEP_AFTER_MS,
+    );
+
+    expect(isHex64(code)).toBe(true);
+    expect(store.received(code)).toBe(false);
+  });
+
+  it("honours a link code with no confirmation and no claim in between", async () => {
+    const { store, code } = await mintFixture();
+
+    await expect(
+      consumeHandoff(store, { code, verifier: VECTOR_VERIFIER }, T0),
+    ).resolves.toBe(USER_ID);
+  });
+
+  it("returns nothing to a claim on a row that was never confirmed", async () => {
+    const { store } = await mintFixture();
+
+    await expect(claimHandoff(store, VECTOR_VERIFIER, T0)).resolves.toBeNull();
+  });
+
+  it("confirms once for the right user and never again", async () => {
+    const { store } = await mintFixture();
+
+    await expect(
+      confirmHandoff(
+        store,
+        { challenge: VECTOR_CHALLENGE, userId: USER_ID },
+        T0,
+      ),
+    ).resolves.toBe(true);
+    await expect(
+      confirmHandoff(
+        store,
+        { challenge: VECTOR_CHALLENGE, userId: USER_ID },
+        T0,
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it("refuses a confirmation by another user", async () => {
+    const { store } = await mintFixture();
+
+    await expect(
+      confirmHandoff(
+        store,
+        { challenge: VECTOR_CHALLENGE, userId: "user-2" },
+        T0,
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it("refuses a confirmation after the claim window", async () => {
+    const { store } = await mintFixture();
+
+    await expect(
+      confirmHandoff(
+        store,
+        { challenge: VECTOR_CHALLENGE, userId: USER_ID },
+        at(T0, APP_HANDOFF_CLAIM_WINDOW_MS + 1),
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it("refuses a confirmation for an unknown challenge", async () => {
+    const { store } = await mintFixture();
+
+    await expect(
+      confirmHandoff(
+        store,
+        { challenge: sha256Hex(OTHER_VERIFIER), userId: USER_ID },
+        T0,
+      ),
+    ).resolves.toBe(false);
+  });
+
+  it("kills the link code when the fallback is confirmed", async () => {
+    const { store, code } = await mintFixture();
+
+    await confirmHandoff(
+      store,
+      { challenge: VECTOR_CHALLENGE, userId: USER_ID },
+      T0,
+    );
+
+    await expect(
+      consumeHandoff(store, { code, verifier: VECTOR_VERIFIER }, T0),
+    ).resolves.toBeNull();
+  });
+
+  it("returns nothing when no row matches the verifier, and arms no plaintext", async () => {
+    const store = createFakeStore();
+
+    await expect(claimHandoff(store, VECTOR_VERIFIER, T0)).resolves.toBeNull();
+
+    expect(store.names()).toEqual(["armCode"]);
+    const armed = store.calls[0].args[0] as Record<string, unknown>;
+    expect(Object.keys(armed).sort()).toEqual([
+      "challenge",
+      "codeExpiresAt",
+      "codeHash",
+      "now",
+    ]);
+    expect(isHex64(armed.codeHash as string)).toBe(true);
+    expect(armed.challenge).toBe(VECTOR_CHALLENGE);
+  });
+
+  it("arms a fresh code for a confirmed row and stores only its hash", async () => {
+    const { store } = await mintFixture();
+    await confirmHandoff(
+      store,
+      { challenge: VECTOR_CHALLENGE, userId: USER_ID },
+      T0,
+    );
+
+    const code = await claimHandoff(store, VECTOR_VERIFIER, T0);
+    expect(code).not.toBeNull();
+    expect(isHex64(code as string)).toBe(true);
+
+    const armed = store.calls[store.calls.length - 1].args[0] as {
+      challenge: string;
+      codeHash: string;
+      codeExpiresAt: Date;
+      now: Date;
+    };
+    expect(armed.codeHash).toBe(sha256Hex(code as string));
+    expect(armed.codeExpiresAt.getTime()).toBe(
+      T0.getTime() + APP_HANDOFF_CODE_TTL_MS,
+    );
+    expect(store.received(code as string)).toBe(false);
+    expect(store.received(VECTOR_VERIFIER)).toBe(false);
+  });
+
+  it("returns nothing to a second claim with the same verifier", async () => {
+    const { store } = await mintFixture();
+    await confirmHandoff(
+      store,
+      { challenge: VECTOR_CHALLENGE, userId: USER_ID },
+      T0,
+    );
+
+    await expect(
+      claimHandoff(store, VECTOR_VERIFIER, T0),
+    ).resolves.not.toBeNull();
+    await expect(claimHandoff(store, VECTOR_VERIFIER, T0)).resolves.toBeNull();
+  });
+
+  it("returns nothing to a claim after the claim window", async () => {
+    const { store } = await mintFixture();
+    await confirmHandoff(
+      store,
+      { challenge: VECTOR_CHALLENGE, userId: USER_ID },
+      T0,
+    );
+
+    await expect(
+      claimHandoff(
+        store,
+        VECTOR_VERIFIER,
+        at(T0, APP_HANDOFF_CLAIM_WINDOW_MS + 1),
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it("refuses a malformed verifier without touching the store", async () => {
+    const store = createFakeStore();
+
+    await expect(claimHandoff(store, "nope", T0)).resolves.toBeNull();
+    await expect(claimHandoff(store, null, T0)).resolves.toBeNull();
+    await expect(
+      claimHandoff(store, VECTOR_VERIFIER.toUpperCase(), T0),
+    ).resolves.toBeNull();
+
+    expect(store.calls).toHaveLength(0);
+  });
+});
+
+describe("appHandoff consume", () => {
+  async function armedFixture(now: Date = T0): Promise<{
+    store: FakeStore;
+    code: string;
+  }> {
+    const { store } = await mintFixture(now);
+    await confirmHandoff(
+      store,
+      { challenge: VECTOR_CHALLENGE, userId: USER_ID },
+      now,
+    );
+    const code = (await claimHandoff(store, VECTOR_VERIFIER, now)) as string;
+    return { store, code };
+  }
+
+  it("returns the user id once and leaves no row behind", async () => {
+    const { store, code } = await armedFixture();
+
+    await expect(
+      consumeHandoff(store, { code, verifier: VECTOR_VERIFIER }, T0),
+    ).resolves.toBe(USER_ID);
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it("refuses the same code a second time", async () => {
+    const { store, code } = await armedFixture();
+
+    await consumeHandoff(store, { code, verifier: VECTOR_VERIFIER }, T0);
+    await expect(
+      consumeHandoff(store, { code, verifier: VECTOR_VERIFIER }, T0),
+    ).resolves.toBeNull();
+  });
+
+  it("burns an expired code before it checks the expiry", async () => {
+    const { store, code } = await armedFixture();
+    store.calls.length = 0;
+
+    await expect(
+      consumeHandoff(
+        store,
+        { code, verifier: VECTOR_VERIFIER },
+        at(T0, APP_HANDOFF_CODE_TTL_MS + 1),
+      ),
+    ).resolves.toBeNull();
+
+    expect(store.names()).toEqual(["findByCodeHash", "deleteByIdAndCodeHash"]);
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it("burns the code when the verifier is wrong", async () => {
+    const { store, code } = await armedFixture();
+
+    await expect(
+      consumeHandoff(store, { code, verifier: OTHER_VERIFIER }, T0),
+    ).resolves.toBeNull();
+    expect(store.rows).toHaveLength(0);
+    await expect(
+      consumeHandoff(store, { code, verifier: VECTOR_VERIFIER }, T0),
+    ).resolves.toBeNull();
+  });
+
+  it("refuses when a concurrent exchange won the delete race", async () => {
+    const { store, code } = await armedFixture();
+    store.deleteByIdAndCodeHash = async () => 0;
+
+    await expect(
+      consumeHandoff(store, { code, verifier: VECTOR_VERIFIER }, T0),
+    ).resolves.toBeNull();
+  });
+
+  it("refuses a malformed code or verifier without touching the store", async () => {
+    const store = createFakeStore();
+
+    await expect(
+      consumeHandoff(store, { code: "nope", verifier: VECTOR_VERIFIER }, T0),
+    ).resolves.toBeNull();
+    await expect(
+      consumeHandoff(store, { code: VECTOR_VERIFIER, verifier: "nope" }, T0),
+    ).resolves.toBeNull();
+    await expect(
+      consumeHandoff(store, { code: null, verifier: null }, T0),
+    ).resolves.toBeNull();
+
+    expect(store.calls).toHaveLength(0);
+  });
+});
+
+describe("appHandoff rate limiter", () => {
+  it("allows the limit and refuses the next call", () => {
+    const limiter = createRateLimiter({ limit: 3, windowMs: 60_000 });
+
+    expect(limiter.hit("a", T0.getTime())).toBe(false);
+    expect(limiter.hit("a", T0.getTime())).toBe(false);
+    expect(limiter.hit("a", T0.getTime())).toBe(false);
+    expect(limiter.hit("a", T0.getTime())).toBe(true);
+  });
+
+  it("counts each key on its own", () => {
+    const limiter = createRateLimiter({ limit: 3, windowMs: 60_000 });
+
+    for (let i = 0; i < 4; i += 1) limiter.hit("a", T0.getTime());
+    expect(limiter.hit("b", T0.getTime())).toBe(false);
+  });
+
+  it("starts a new window once the old one has passed", () => {
+    const limiter = createRateLimiter({ limit: 3, windowMs: 60_000 });
+
+    for (let i = 0; i < 4; i += 1) limiter.hit("a", T0.getTime());
+    expect(limiter.hit("a", T0.getTime() + 60_000)).toBe(false);
+  });
+
+  it("forgets everything on reset", () => {
+    const limiter = createRateLimiter({ limit: 3, windowMs: 60_000 });
+
+    for (let i = 0; i < 4; i += 1) limiter.hit("a", T0.getTime());
+    limiter.reset();
+    expect(limiter.hit("a", T0.getTime())).toBe(false);
+  });
+
+  it("reads the client address in the proxy order of the API", () => {
+    const headers = (values: Record<string, string>) => (name: string) =>
+      values[name] ?? null;
+
+    expect(
+      clientKeyFromHeaders(
+        headers({
+          "cf-connecting-ip": "1.1.1.1",
+          "x-real-ip": "2.2.2.2",
+          "x-forwarded-for": "3.3.3.3",
+        }),
+      ),
+    ).toBe("1.1.1.1");
+    expect(
+      clientKeyFromHeaders(
+        headers({ "x-real-ip": "2.2.2.2", "x-forwarded-for": "3.3.3.3" }),
+      ),
+    ).toBe("2.2.2.2");
+    expect(
+      clientKeyFromHeaders(headers({ "x-forwarded-for": "3.3.3.3, 4.4.4.4" })),
+    ).toBe("3.3.3.3");
+    expect(clientKeyFromHeaders(headers({}))).toBe("unknown");
+  });
+});
+
+describe("appHandoff logging", () => {
+  it("writes nothing to the console on any path, success or refusal", async () => {
+    const spies = [
+      vi.spyOn(console, "log").mockImplementation(() => {}),
+      vi.spyOn(console, "error").mockImplementation(() => {}),
+      vi.spyOn(console, "warn").mockImplementation(() => {}),
+      vi.spyOn(console, "info").mockImplementation(() => {}),
+    ];
+
+    try {
+      // The refusal paths, on their own row.
+      const burned = createFakeStore();
+      const burnedCode = await mintLinkCode(
+        burned,
+        { challenge: VECTOR_CHALLENGE, userId: USER_ID, provider: "google" },
+        T0,
+      );
+      await claimHandoff(burned, VECTOR_VERIFIER, T0);
+      await consumeHandoff(
+        burned,
+        { code: burnedCode, verifier: OTHER_VERIFIER },
+        T0,
+      );
+      await consumeHandoff(
+        burned,
+        { code: burnedCode, verifier: VECTOR_VERIFIER },
+        T0,
+      );
+      await consumeHandoff(burned, { code: "nope", verifier: "nope" }, T0);
+
+      // The full fallback path, end to end, on a second row.
+      const store = createFakeStore();
+      const linkCode = await mintLinkCode(
+        store,
+        { challenge: VECTOR_CHALLENGE, userId: USER_ID, provider: "google" },
+        T0,
+      );
+      await confirmHandoff(
+        store,
+        { challenge: VECTOR_CHALLENGE, userId: USER_ID },
+        T0,
+      );
+      const claimed = (await claimHandoff(
+        store,
+        VECTOR_VERIFIER,
+        T0,
+      )) as string;
+      await consumeHandoff(
+        store,
+        { code: claimed, verifier: VECTOR_VERIFIER },
+        T0,
+      );
+      await consumeHandoff(
+        store,
+        { code: claimed, verifier: VECTOR_VERIFIER },
+        T0,
+      );
+
+      const args = spies.flatMap((spy) =>
+        spy.mock.calls.flat().map((value) => String(value)),
+      );
+      for (const secret of [
+        burnedCode,
+        linkCode,
+        claimed,
+        VECTOR_VERIFIER,
+        OTHER_VERIFIER,
+      ]) {
+        expect(secret).toBeTruthy();
+        expect(args.some((value) => value.includes(secret))).toBe(false);
+      }
+      expect(args).toHaveLength(0);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+});
