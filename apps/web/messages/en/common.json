@@ -976,7 +976,7 @@
     "contactTitle": "11. Contact",
     "contactText": "For questions about these Terms, contact us at",
     "bankConnectionsTitle": "Bank Account Connections (PSD2)",
-    "bankConnectionsClause": "If you choose to connect a bank account to Rentular, you do so by entering a separate service agreement with Ibanity SA/NV, the licensed Account Information Service Provider under PSD2. Rentular facilitates this connection but is not party to that agreement. Ibanity bills you directly for the bank account connection (up to €4 per linked account per month). You may revoke the connection at any time from the Rentular dashboard. We retain bank statement records for 7 years to comply with Belgian tax law."
+    "bankConnectionsClause": "If you choose to connect a bank account to Rentular, you do so by entering a separate service agreement with Ibanity SA/NV, the licensed Account Information Service Provider under PSD2. Rentular facilitates this connection but is not party to that agreement. Rentular charges a bank tracking fee of 5 euro per monitored account per month, excl. VAT, through your Rentular subscription. You may revoke the connection at any time from the Rentular dashboard. We retain bank statement records for 7 years to comply with Belgian tax law."
   },
   "managers": {
     "title": "Property Managers",
@@ -1088,12 +1088,13 @@
     "pricingUnlimitedSub": "per month, excl. VAT",
     "pricingUnlimitedFeature1": "Unlimited properties",
     "pricingUnlimitedFeature2": "All features",
-    "pricingUnlimitedFeature3": "SMS reminders included (*)",
+    "pricingUnlimitedFeature3": "SMS reminders included (**)",
     "pricingUnlimitedFeature4": "Hosted and updated by us",
     "pricingUnlimitedFeature5": "Supports the development team",
     "pricingUnlimitedCta": "Get started",
     "pricingSelfHostNote": "Prefer to run it yourself? Rentular is open source (AGPL-3.0) and the code is on <link>GitHub</link>.",
-    "pricingSmsNote": "(*) Within fair-use limits.",
+    "pricingBankNote": "(*) Automatic bank tracking is a paid extra: 5 euro per monitored bank account per month, excl. VAT.",
+    "pricingSmsNote": "(**) Up to 50 SMS per month.",
     "copyright": "Rentular. All rights reserved.",
     "privacy": "Privacy Policy",
     "terms": "Terms of Service",
@@ -1236,7 +1237,7 @@
     "subtitle": "Connect your bank account so Rentular can automatically import and match incoming rent transfers.",
     "connectBank": "Connect bank account",
     "emptyTitle": "No bank connections yet",
-    "pricingDisclosure": "Connecting a bank account costs up to €4 per account per month, billed directly to you by Ibanity. Rentular receives no portion of this fee.",
+    "pricingDisclosure": "Automatic bank tracking costs 5 euro per monitored bank account per month, excl. VAT. Rentular adds it to your Rentular subscription and stops charging as soon as you disconnect the account.",
     "tosNotice": "By connecting a bank, you agree to a separate service agreement with Ibanity SA/NV. Rentular is not party to that agreement.",
     "viewTerms": "View Terms of Service",
     "loadError": "Unable to load bank connections. Please check your connection and try again.",

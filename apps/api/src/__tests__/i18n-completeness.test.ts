@@ -24,7 +24,7 @@ function flattenKeys(obj: Record<string, unknown>, prefix = ""): string[] {
   return keys.sort();
 }
 
-describe("i18n completeness — communications keys (I18N-02)", () => {
+describe("i18n completeness: communications keys (I18N-02)", () => {
   const messagesByLocale = Object.fromEntries(
     LOCALES.map((l) => [l, loadMessages(l)]),
   );
@@ -61,7 +61,7 @@ describe("i18n completeness — communications keys (I18N-02)", () => {
   });
 });
 
-describe("i18n completeness — bankConnections keys (BANK-I18N)", () => {
+describe("i18n completeness: bankConnections keys (BANK-I18N)", () => {
   const messagesByLocale = Object.fromEntries(
     LOCALES.map((l) => [l, loadMessages(l)]),
   );
@@ -104,6 +104,150 @@ describe("i18n completeness — bankConnections keys (BANK-I18N)", () => {
   it("has nav.bankConnections in all 4 locales", () => {
     for (const locale of LOCALES) {
       expect(keysByLocale[locale]).toContain("nav.bankConnections");
+    }
+  });
+});
+
+describe("i18n copy for billing and bank tracking (BILL-05)", () => {
+  const messagesByLocale = Object.fromEntries(
+    LOCALES.map((l) => [l, loadMessages(l)]),
+  ) as Record<string, Record<string, unknown>>;
+
+  // The VAT phrase each locale is expected to use for the bank tracking price.
+  const EXCL_VAT: Record<string, string> = {
+    en: "excl. VAT",
+    nl: "excl. btw",
+    fr: "hors TVA",
+    de: "zzgl. MwSt.",
+  };
+
+  // The three places that quote the bank tracking price.
+  const PRICED_KEYS = [
+    "terms.bankConnectionsClause",
+    "bankConnections.pricingDisclosure",
+    "marketing.pricingBankNote",
+  ];
+
+  // The wording from before Rentular billed bank tracking itself.
+  const STALE_BILLING =
+    /receives no portion|up to \u20ac4|\u20ac4 per|tot \u20ac4|jusqu'\u00e0 4|bis zu 4/i;
+
+  // U+2013 (en dash) and U+2014 (em dash) are not allowed in product copy.
+  const DASHES = /[\u2013\u2014]/;
+
+  function getString(locale: string, path: string): string {
+    const value = path
+      .split(".")
+      .reduce<unknown>(
+        (node, part) => (node as Record<string, unknown> | undefined)?.[part],
+        messagesByLocale[locale] as unknown,
+      );
+    expect(typeof value, `${locale} ${path} should be a string`).toBe("string");
+    return value as string;
+  }
+
+  function flattenEntries(
+    obj: Record<string, unknown>,
+    prefix = "",
+  ): Array<[string, string]> {
+    const entries: Array<[string, string]> = [];
+    for (const [k, v] of Object.entries(obj)) {
+      const key = prefix ? `${prefix}.${k}` : k;
+      if (typeof v === "object" && v !== null && !Array.isArray(v)) {
+        entries.push(...flattenEntries(v as Record<string, unknown>, key));
+      } else if (typeof v === "string") {
+        entries.push([key, v]);
+      }
+    }
+    return entries;
+  }
+
+  function bankConnectionsEntries(locale: string): Map<string, string> {
+    const ns = messagesByLocale[locale].bankConnections as Record<string, unknown>;
+    return new Map(flattenEntries(ns));
+  }
+
+  it("quotes 5 euro and the local VAT phrase in all 4 locales", () => {
+    for (const locale of LOCALES) {
+      for (const path of PRICED_KEYS) {
+        const value = getString(locale, path);
+        expect(value, `${locale} ${path} should name the amount`).toContain("5");
+        expect(value, `${locale} ${path} should name the VAT phrase`).toContain(
+          EXCL_VAT[locale],
+        );
+      }
+    }
+  });
+
+  it("no longer says the provider bills up to 4 euro directly", () => {
+    for (const locale of LOCALES) {
+      for (const path of PRICED_KEYS) {
+        expect(
+          STALE_BILLING.test(getString(locale, path)),
+          `${locale} ${path} still carries the old billing wording`,
+        ).toBe(false);
+      }
+    }
+  });
+
+  it("has a distinct wording per locale for each priced key", () => {
+    for (const path of PRICED_KEYS) {
+      const values = LOCALES.map((l) => getString(l, path));
+      expect(new Set(values).size, `${path} is not translated in every locale`).toBe(
+        LOCALES.length,
+      );
+    }
+  });
+
+  it("has the bank connection notices translated in nl, fr and de", () => {
+    for (const path of ["bankConnections.pricingDisclosure", "bankConnections.tosNotice"]) {
+      const en = getString("en", path);
+      for (const locale of ["nl", "fr", "de"]) {
+        expect(getString(locale, path), `${locale} ${path} is still English`).not.toBe(en);
+      }
+    }
+  });
+
+  it("names the 50 SMS per month limit in all 4 locales", () => {
+    for (const locale of LOCALES) {
+      expect(
+        getString(locale, "marketing.pricingSmsNote"),
+        `${locale} marketing.pricingSmsNote should name the limit`,
+      ).toContain("50");
+    }
+  });
+
+  it("uses no en dash or em dash in the bank tracking and pricing copy", () => {
+    for (const locale of LOCALES) {
+      const checked: Array<[string, string]> = [
+        ["terms.bankConnectionsClause", getString(locale, "terms.bankConnectionsClause")],
+        ...[...bankConnectionsEntries(locale)].map(
+          ([k, v]) => [`bankConnections.${k}`, v] as [string, string],
+        ),
+        ...flattenEntries(
+          messagesByLocale[locale].marketing as Record<string, unknown>,
+          "marketing",
+        ).filter(([k]) => k.startsWith("marketing.pricing")),
+      ];
+      for (const [key, value] of checked) {
+        expect(DASHES.test(value), `${locale} ${key} contains a dash character`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it("leaves at most 4 bankConnections values untranslated per locale", () => {
+    const en = bankConnectionsEntries("en");
+    for (const locale of ["nl", "fr", "de"]) {
+      const localeEntries = bankConnectionsEntries(locale);
+      const identical = [...en.entries()]
+        .filter(([key, value]) => localeEntries.get(key) === value)
+        .map(([key]) => key);
+      expect(
+        identical.length,
+        `${locale} still matches en for: ${identical.join(", ")}`,
+      ).toBeLessThanOrEqual(4);
     }
   });
 });
