@@ -242,14 +242,15 @@ document.
 A watch is running, in two halves:
 
 - **Detection, durable and free.** `/home/rob/bin/holosign-spec-poll.sh`, in
-  rob's crontab at `17 */2 * * *`. It hashes the published spec, and only when
+  rob's crontab at `7 * * * *`, hourly since 2026-12-23 at the owner's
+  request (it ran at `17 */2 * * *` for the first night). It hashes the published spec, and only when
   the hash moves does it keep a dated copy under
   `/home/rob/.local/state/holosign-spec/versions/` and write a `CHANGED` flag
   with both hashes and a path count. It costs nothing when nothing changes and
   it keeps the history whether or not anybody is watching. Baseline sha on
   2026-12-22 was `74a9303a25fd0ec6`, still matching the live spec at 22:09.
 - **Acting, session-scoped.** A cron job inside the Claude session at
-  `23 */2 * * *` reads that flag and, if it is set, diffs the versions, works
+  `11 * * * *`, also hourly since 2026-12-23, reads that flag and, if it is set, diffs the versions, works
   out which of the nine suggestions landed, amends this file and prunes the
   open questions. **That half dies when the session ends.** The flag and the
   version history survive, so a later session only has to check for
