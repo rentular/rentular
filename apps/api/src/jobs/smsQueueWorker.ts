@@ -4,8 +4,10 @@ import { getDb, communications } from "@rentular/db";
 import { eq } from "drizzle-orm";
 import crypto from "crypto";
 import { SMS_FAIR_USE_LIMIT } from "@rentular/shared";
-import { getSmsAllowance, SmsNotAllowedError } from "../lib/billing";
+import { getSmsAllowance, smsBlockedMessage, SmsNotAllowedError } from "../lib/billing";
 import type { CommunicationMeta } from "./emailQueueWorker";
+
+export { smsBlockedMessage };
 
 const QUEUE_NAME = "sms-queue";
 
@@ -17,17 +19,6 @@ const connection = {
   port: Number(process.env.REDIS_PORT) || 6379,
   maxRetriesPerRequest: null,
 };
-
-/**
- * Why an SMS was refused, in the one wording the worker, the API routes and
- * the communications log all use. One source so a landlord reading the log
- * sees the same sentence the API gave the browser.
- */
-export function smsBlockedMessage(reason: "plan" | "limit"): string {
-  return reason === "limit"
-    ? `SMS fair-use limit reached (${SMS_FAIR_USE_LIMIT} per month)`
-    : "SMS requires the Onbeperkt plan";
-}
 
 export const smsQueue = new Queue(QUEUE_NAME, {
   connection,

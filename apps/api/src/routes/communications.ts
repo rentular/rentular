@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { eq, and, desc, inArray, or } from "drizzle-orm";
@@ -6,6 +6,7 @@ import { getDb, communications, leases, leaseTenants } from "@rentular/db";
 import { getRequiredUserId } from "../lib/routeAuth";
 import { queueEmail, type CommunicationMeta } from "../jobs/emailQueueWorker";
 import { queueSms } from "../jobs/smsQueueWorker";
+import { SmsNotAllowedError, smsBlockedMessage } from "../lib/billing";
 import { getLeaseEmailRecipients } from "../lib/leaseRecipients";
 import {
   getAccessiblePropertyIds,
@@ -17,6 +18,21 @@ import { getScheduleTimezone, todayInZone, ymdInZone } from "../lib/timezone";
 const db = getDb();
 
 export const communicationsRouter = new Hono();
+
+// Payment Required, with a code the browser branches on. Never branch on the
+// message: it is there to be read, not parsed.
+function smsNotAllowedResponse(c: Context, err: SmsNotAllowedError) {
+  return c.json(
+    {
+      error: smsBlockedMessage(err.reason),
+      code: err.reason === "limit" ? "SMS_LIMIT" : "SMS_PLAN",
+      used: err.used,
+      limit: err.limit,
+      upgradeUrl: "/settings?tab=billing",
+    },
+    402,
+  );
+}
 
 // Helper: get lease IDs for accessible properties
 async function getAccessibleLeaseIds(userId: string): Promise<string[]> {
@@ -193,11 +209,16 @@ communicationsRouter.post("/:id/resend", async (c) => {
       meta,
     );
   } else if (original[0].channel === "sms") {
-    await queueSms(
-      { to: original[0].recipientPhone!, body: original[0].body },
-      undefined,
-      meta,
-    );
+    try {
+      await queueSms(
+        { to: original[0].recipientPhone!, body: original[0].body },
+        undefined,
+        meta,
+      );
+    } catch (err) {
+      if (err instanceof SmsNotAllowedError) return smsNotAllowedResponse(c, err);
+      throw err;
+    }
   }
 
   return c.json({ message: "Communication re-queued for delivery" });
@@ -357,17 +378,22 @@ communicationsRouter.post(
       if (!tenant.phone) {
         return c.json({ error: "Tenant has no phone number" }, 400);
       }
-      await queueSms(
-        { to: tenant.phone, body: data.body },
-        undefined,
-        {
-          ownerId,
-          leaseId: data.leaseId,
-          type: "custom",
-          metadata: { trigger: c.get("tokenId") ? "api" : "manual", triggeredBy: userId },
-          recipientName: tenantName || tenant.phone,
-        },
-      );
+      try {
+        await queueSms(
+          { to: tenant.phone, body: data.body },
+          undefined,
+          {
+            ownerId,
+            leaseId: data.leaseId,
+            type: "custom",
+            metadata: { trigger: c.get("tokenId") ? "api" : "manual", triggeredBy: userId },
+            recipientName: tenantName || tenant.phone,
+          },
+        );
+      } catch (err) {
+        if (err instanceof SmsNotAllowedError) return smsNotAllowedResponse(c, err);
+        throw err;
+      }
     }
 
     return c.json({ message: "Message queued for delivery" }, 201);
