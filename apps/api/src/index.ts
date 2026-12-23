@@ -33,6 +33,7 @@ import { landlordActionsRouter } from "./routes/landlordActions";
 import { smsRouter } from "./routes/sms";
 import { ledgerRouter } from "./routes/ledger";
 import { apiTokensRouter } from "./routes/apiTokens";
+import { billingRouter } from "./routes/billing";
 import { appVersionRouter } from "./routes/appVersion";
 import { inboundRouter } from "./routes/inbound";
 import { setupPaymentCheckSchedule } from "./jobs/paymentCheckWorker";
@@ -42,6 +43,7 @@ import { setupBankStatementRetentionSchedule } from "./jobs/bankStatementRetenti
 import { setupHealthIndexSchedule } from "./jobs/healthIndexWorker";
 import { setupIndexationAlertSchedule } from "./jobs/indexationAlertWorker";
 import { setupSepaCollectionSchedule } from "./jobs/sepaCollectionWorker";
+import { setupBillingReconcileSchedule } from "./jobs/billingReconcileWorker";
 import { emailQueue } from "./jobs/emailQueueWorker";
 import { smsQueue } from "./jobs/smsQueueWorker";
 import { importDiscoveryQueue } from "./jobs/importDiscoveryWorker";
@@ -49,6 +51,7 @@ import { importWriteQueue } from "./jobs/importWriteWorker";
 import { authMiddleware } from "./lib/authMiddleware";
 import { requireAuth, requireWriteScope } from "./lib/routeAuth";
 import { shouldSkipCsrf } from "./lib/csrfPolicy";
+import { logBillingBootState } from "./lib/billing";
 import { bearerRateLimit, bearerAuditLog } from "./lib/apiTokenGuards";
 
 const app = new Hono().basePath("/api/v1");
@@ -79,6 +82,7 @@ const protectedPrefixes = [
   "/ledger",
   "/sms",
   "/api-tokens",
+  "/billing",
 ];
 
 // Middleware
@@ -134,11 +138,9 @@ for (const prefix of protectedPrefixes) {
 }
 // These write endpoints live outside protectedPrefixes but still change state,
 // so a read-scoped PAT must get 403 here too (cookie sessions, tokenScope null,
-// pass unchanged; GET subscription is a no-op for requireWriteScope).
+// pass unchanged).
 app.use("/support/chat", requireAuth, requireWriteScope);
 app.use("/support/chat/*", requireAuth, requireWriteScope);
-app.use("/stripe/checkout", requireAuth, requireWriteScope);
-app.use("/stripe/subscription", requireAuth, requireWriteScope);
 
 // Health check -- verifies DB + Redis connectivity (per D-12, not SMTP)
 app.get("/health", async (c) => {
@@ -208,6 +210,7 @@ app.route("/inbound", inboundRouter);
 app.route("/sms", smsRouter);
 app.route("/ledger", ledgerRouter);
 app.route("/api-tokens", apiTokensRouter);
+app.route("/billing", billingRouter);
 
 // Start background job schedules
 setupPaymentCheckSchedule().catch((err) =>
@@ -233,12 +236,19 @@ setupIndexationAlertSchedule().catch((err) =>
 setupSepaCollectionSchedule().catch((err) =>
   console.error("[SepaCollection] schedule setup failed:", err)
 );
+// Daily convergence of the bank tracking quantity at Stripe. Harmless when
+// billing is off: syncBankTrackingQuantity returns at once without a key.
+setupBillingReconcileSchedule().catch((err) =>
+  console.error("[BillingReconcile] schedule setup failed:", err)
+);
 
 // Email queue is auto-started by importing the worker module
 console.log(`[EmailQueue] Worker started (rate limit: ${process.env.EMAIL_RATE_LIMIT || 30}/min)`);
 console.log(`[SmsQueue] Worker started (rate limit: ${process.env.SMS_RATE_LIMIT || 10}/min, provider: ${process.env.SMS_PROVIDER || "console"})`);
 console.log("[ImportDiscovery] Worker started");
 console.log("[ImportWrite] Worker started");
+// One line saying which side of the billing switch this install is on.
+logBillingBootState();
 
 // 404 handler
 app.notFound((c) => c.json({ error: "Not found" }, 404));
