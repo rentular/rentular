@@ -1,0 +1,180 @@
+/**
+ * Shared plumbing for the /api/app-handoff route handlers: the response
+ * headers every one of them carries, the two response builders, the two request
+ * predicates, the five rate limiters, and the parked-cookie codec.
+ *
+ * Nothing in this codebase set Cache-Control, Pragma or Referrer-Policy before
+ * these routes existed, and on this path they are load-bearing rather than
+ * hygiene: a cached or referrer-leaking response here hands out a credential.
+ * So the headers live in one constant and every response in the flow goes
+ * through handoffRedirect or handoffJson.
+ *
+ * No value in this file is ever a code or a verifier. The paths passed to
+ * handoffRedirect are constants at every call site, which is what keeps a
+ * credential out of a Location header and therefore out of Caddy's access log.
+ */
+import { NextResponse } from "next/server";
+import {
+  clientKeyFromHeaders,
+  createRateLimiter,
+  isAllowedSocialProvider,
+  isHex64,
+  type AppHandoffSocialProvider,
+} from "@rentular/shared/appHandoff";
+
+/** On every handoff response, without exception. */
+export const HANDOFF_HEADERS: Record<string, string> = {
+  "Cache-Control": "no-store",
+  Pragma: "no-cache",
+  "Referrer-Policy": "no-referrer",
+};
+
+/**
+ * A redirect with a RELATIVE Location header.
+ *
+ * Relative on purpose: the web app runs behind Caddy, so a URL built from the
+ * incoming request can carry the internal host and send the browser nowhere
+ * useful. NextResponse.redirect insists on an absolute URL, hence the
+ * hand-built response.
+ *
+ * The path must never contain a code, a verifier or a challenge.
+ */
+export function handoffRedirect(path: string, status = 303): NextResponse {
+  return new NextResponse(null, {
+    status,
+    headers: { ...HANDOFF_HEADERS, Location: path },
+  });
+}
+
+/** A JSON response carrying the handoff headers. */
+export function handoffJson(body: unknown, status = 200): NextResponse {
+  return NextResponse.json(body, { status, headers: HANDOFF_HEADERS });
+}
+
+/**
+ * Whether this request reached us over https, decided the way NextAuth decides
+ * it for its own cookies: the proxy header first, the request URL second. The
+ * parked cookie's secure flag follows, so production always gets a Secure
+ * cookie while the e2e stack on plain http still works.
+ */
+export function isSecureRequest(request: Request): boolean {
+  const forwarded = request.headers
+    .get("x-forwarded-proto")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (forwarded === "https") return true;
+
+  try {
+    return new URL(request.url).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether a POST came from our own origin.
+ *
+ * A missing Origin header is accepted: a native HTTP client has no reason to
+ * send one, and the WebView and the Android app are exactly that. An Origin of
+ * "null" (an opaque origin, which is what a sandboxed frame or a data: document
+ * sends) is refused outright. Anything else must match the host we were reached
+ * on, preferring the proxy header because Caddy sits in front of PM2.
+ *
+ * On the confirm route this pairs with the SameSite=Lax parked cookie, which a
+ * cross-site POST does not carry at all.
+ */
+export function isSameOriginPost(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (origin === null) return true;
+  if (origin === "null") return false;
+
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    return false;
+  }
+  if (!originHost) return false;
+
+  const forwardedHost = request.headers
+    .get("x-forwarded-host")
+    ?.split(",")[0]
+    ?.trim();
+  if (forwardedHost) return originHost === forwardedHost;
+
+  const host = request.headers.get("host");
+  return host !== null && originHost === host;
+}
+
+// Fixed windows of one minute, in memory, which is sound only because web runs
+// as a single PM2 process on m1. The day anyone adds a second instance these
+// have to move to Redis, and the mint and confirm limits are the ones that
+// matter, because those two endpoints produce credentials.
+const WINDOW_MS = 60_000;
+
+/** Starts of a handoff, per client address. */
+export const startLimiter = createRateLimiter({
+  limit: 20,
+  windowMs: WINDOW_MS,
+});
+
+/** Codes minted at the browser return, per signed-in user. */
+export const mintLimiter = createRateLimiter({ limit: 5, windowMs: WINDOW_MS });
+
+/** Fallback confirmations, per signed-in user. */
+export const confirmLimiter = createRateLimiter({
+  limit: 5,
+  windowMs: WINDOW_MS,
+});
+
+/**
+ * Claim polls, per client address. The app polls every 2 seconds, so one device
+ * accounts for 30 a minute and this leaves room for three behind one NAT before
+ * anyone is refused.
+ */
+export const claimLimiter = createRateLimiter({
+  limit: 90,
+  windowMs: WINDOW_MS,
+});
+
+/** Exchanges, per client address. */
+export const exchangeLimiter = createRateLimiter({
+  limit: 10,
+  windowMs: WINDOW_MS,
+});
+
+/** The client address, in the header precedence the API uses. */
+export function clientKey(request: Request): string {
+  return clientKeyFromHeaders((name) => request.headers.get(name));
+}
+
+/**
+ * The parked cookie carries the challenge and the provider across the trip out
+ * to the provider and back. A dot separates them, which is unambiguous because
+ * a challenge is 64 hex characters and a provider id has no dot in it.
+ */
+export function encodeParked(challenge: string, provider: string): string {
+  return `${challenge}.${provider}`;
+}
+
+/**
+ * The reverse, and a validator: both halves must still pass their own shape
+ * check, so a tampered or truncated cookie yields null rather than a value the
+ * routes would go on to use.
+ */
+export function decodeParked(
+  value: string | undefined | null,
+): { challenge: string; provider: AppHandoffSocialProvider } | null {
+  if (!value) return null;
+
+  const dot = value.indexOf(".");
+  if (dot < 0) return null;
+
+  const challenge = value.slice(0, dot);
+  const provider = value.slice(dot + 1);
+  if (!isHex64(challenge)) return null;
+  if (!isAllowedSocialProvider(provider)) return null;
+
+  return { challenge, provider };
+}
