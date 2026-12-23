@@ -116,10 +116,13 @@ export default function ConnectBankPage() {
   }, [apiUrl, router]);
   const [selectedInstitutionId, setSelectedInstitutionId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  // Set when the API required payment but handed back no Checkout URL.
+  const [paywallBlocked, setPaywallBlocked] = useState(false);
 
   const handleConnect = async () => {
     if (!selectedInstitutionId) return;
     setSubmitting(true);
+    setPaywallBlocked(false);
     try {
       const res = await fetch(`${apiUrl}/api/v1/bank-connections`, {
         method: "POST",
@@ -139,12 +142,22 @@ export default function ConnectBankPage() {
         return;
       }
       if (res.status === 402) {
-        // Bank tracking has to be paid for first. The API hands back a Stripe
-        // Checkout URL, the same trust as the consent link above.
+        // Bank tracking has to be paid for first. Branch on the code, never on
+        // the message: the body's error text is English and is never shown.
         const data = await res.json().catch(() => null);
-        if (data?.code === "BANK_TRACKING_CHECKOUT" && typeof data?.url === "string" && data.url) {
-          setStep("redirecting");
-          window.location.href = data.url;
+        if (data?.code === "BANK_TRACKING_CHECKOUT") {
+          if (typeof data?.url === "string" && data.url) {
+            // The Checkout page opens in the landlord's own language; the API
+            // passes that through, so nothing past this redirect needs copy.
+            setStep("redirecting");
+            window.location.href = data.url;
+            return;
+          }
+          // Payment is required but no Checkout URL came back. Explain the
+          // paywall in the landlord's language rather than falling back to a
+          // generic connection error.
+          setPaywallBlocked(true);
+          setStep("error");
           return;
         }
       }
@@ -318,7 +331,14 @@ export default function ConnectBankPage() {
       {step === "error" && (
         <Card>
           <CardContent className="pt-6 space-y-4 text-center">
-            <p className="text-sm text-destructive">{t("connectError")}</p>
+            {paywallBlocked ? (
+              <>
+                <p className="text-sm font-medium">{tb("bankTrackingPaywallTitle")}</p>
+                <p className="text-sm text-muted-foreground">{tb("bankTrackingPaywallBody")}</p>
+              </>
+            ) : (
+              <p className="text-sm text-destructive">{t("connectError")}</p>
+            )}
             <Button variant="outline" onClick={() => setStep("select")}>
               {t("retry")}
             </Button>
