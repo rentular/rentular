@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
-stopped_at: "Phase 11.1: 18 of 20 plans merged, 1610 tests, verification human_needed. Waves 5 and 6 are operator-only."
-last_updated: "2026-11-30T01:40:00.000Z"
+stopped_at: "Phase 11.2 planned: 9 plans in 5 waves, plan-checker passed"
+last_updated: "2026-12-23T02:22:07.235Z"
 progress:
-  total_phases: 16
+  total_phases: 18
   completed_phases: 11
-  total_plans: 72
-  completed_plans: 51
-  percent: 71
+  total_plans: 104
+  completed_plans: 77
+  percent: 61
 ---
 
 # Project State
@@ -20,11 +20,12 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-22)
 
 **Core value:** Landlords can automatically collect rent via SEPA direct debit and track all their properties in one affordable, multilingual platform.
-**Current focus:** Phase 11.1: launch blockers (autonomous run). Phase 11.2 is deferred, not failed: its last plan is entirely operator work on m1 and is waiting on the owner.
+**Current focus:** Phase 12: billing-and-plan-limits-aligned-with-the-public-pricing
 
 ## Current Position
 
-Phase: 11.1 (launch-blockers-settings-save-onboarding-jwt-sepa-collect-tr) — AWAITING OPERATOR
+Phase: 12 (billing-and-plan-limits-aligned-with-the-public-pricing) — EXECUTING
+Plan: 1 of 12
 Next: the operator runs plan 18 (rollout on m1), then plan 19 (production UAT and enablement)
 
 All four autonomous waves are merged. 18 of 20 plans done; 11.1-18 and 11.1-19 are
