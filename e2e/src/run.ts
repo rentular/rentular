@@ -10,6 +10,7 @@ import { Report, TestFailure } from "./lib/report";
 import type { TestCase, TestContext } from "./lib/testing";
 import { authTests } from "./suites/auth";
 import { appHandoffTests } from "./suites/appHandoff";
+import { appHandoffGatingTests } from "./suites/appHandoffGating";
 import { onboardingTests } from "./suites/onboarding";
 import { dashboardSweepTests } from "./suites/dashboardSweep";
 import { smokeTests } from "./suites/smoke";
@@ -25,6 +26,7 @@ const PROJECTS: Record<ProjectName, { engine: "chromium" | "webkit"; options: Br
 const ALL_TESTS: TestCase[] = [
   ...authTests,
   ...appHandoffTests,
+  ...appHandoffGatingTests,
   ...onboardingTests,
   ...dashboardSweepTests,
   ...smokeTests,
