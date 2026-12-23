@@ -5,7 +5,9 @@ import { renderLetterPdf } from "../lib/pdfLetter";
 import { queueEmail, type CommunicationMeta } from "../jobs/emailQueueWorker";
 import { queueSms } from "../jobs/smsQueueWorker";
 import { normalizePhoneNumber } from "../lib/sms";
-import type { TriggerMeta } from "../lib/communicationLog";
+import { getSmsAllowance, SmsNotAllowedError } from "../lib/billing";
+import { isWhatsAppConfigured } from "../lib/whatsapp";
+import { sendWhatsAppLogged, type TriggerMeta } from "../lib/communicationLog";
 import {
   REMINDER_DEFAULTS,
   DEFAULT_EMAIL_TEMPLATES,
@@ -472,16 +474,49 @@ export async function sendReminder(
       level,
     );
 
-    await queueSms({
-      to: normalizePhoneNumber(payment.tenantPhone),
-      body: renderReminderTemplate(smsTemplate, getTemplateVariables(payment, settings, "short"), "short"),
-    }, undefined, {
+    const to = normalizePhoneNumber(payment.tenantPhone);
+    const body = renderReminderTemplate(
+      smsTemplate,
+      getTemplateVariables(payment, settings, "short"),
+      "short",
+    );
+    const smsMeta = {
       ownerId,
       leaseId: payment.leaseId,
       type: `payment_reminder_${level}` as CommunicationMeta["type"],
       recipientName: payment.tenantName,
       metadata: logMeta,
-    });
+    };
+
+    // The landlord's plan may not cover SMS (free plan, or the fair-use ceiling
+    // reached). The reminder email has already gone out, so the extra short
+    // message rides on WhatsApp when the bridge is there and is otherwise
+    // skipped with a logged reason (BILL-03, D-17). It is logged as the channel
+    // it really went out on, never as a failed SMS.
+    const degradeToWhatsApp = async (reason: string, whereFrom: string): Promise<void> => {
+      if (!isWhatsAppConfigured()) {
+        console.log(
+          `[PaymentFollowUp] SMS skipped (${reason})${whereFrom}; email already sent for lease ${payment.leaseId}`,
+        );
+        return;
+      }
+      console.log(
+        `[PaymentFollowUp] SMS not allowed (${reason})${whereFrom}, sent WhatsApp instead for lease ${payment.leaseId}`,
+      );
+      await sendWhatsAppLogged({ to, body }, smsMeta);
+    };
+
+    const allowance = await getSmsAllowance(ownerId);
+    if (!allowance.allowed) {
+      await degradeToWhatsApp(String(allowance.reason), "");
+    } else {
+      try {
+        await queueSms({ to, body }, undefined, smsMeta);
+      } catch (err) {
+        if (!(err instanceof SmsNotAllowedError)) throw err;
+        await degradeToWhatsApp(err.reason, " at queue time");
+      }
+    }
   }
 }
 
