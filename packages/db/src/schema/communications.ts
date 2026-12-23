@@ -17,7 +17,7 @@ export const communications = mysqlTable("communications", {
   ownerId: varchar("owner_id", { length: 255 })
     .notNull()
     .references(() => users.id),
-  // Related lease (optional — some communications are property-wide)
+  // Related lease (optional: some communications are property-wide)
   leaseId: varchar("lease_id", { length: 36 })
     .references(() => leases.id),
   // Channel
@@ -72,4 +72,10 @@ export const communications = mysqlTable("communications", {
 }, (table) => ({
   ownerIdx: index("communications_owner_idx").on(table.ownerId),
   leaseIdx: index("communications_lease_idx").on(table.leaseId),
+  // Serves the per landlord SMS fair-use count: one range scan per send.
+  ownerChannelSentIdx: index("communications_owner_channel_sent_idx").on(
+    table.ownerId,
+    table.channel,
+    table.sentAt
+  ),
 }));
