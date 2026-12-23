@@ -38,6 +38,7 @@ import {
   type StaleMonitoring,
 } from "../services/bankReauthWarnings";
 import { queueSms } from "./smsQueueWorker";
+import { getSmsAllowance, SmsNotAllowedError } from "../lib/billing";
 import { isSmsConfigured, normalizePhoneNumber } from "../lib/sms";
 import { isWhatsAppConfigured } from "../lib/whatsapp";
 import { sendWhatsAppLogged } from "../lib/communicationLog";
@@ -350,8 +351,31 @@ async function sendDueDateTenantSms(
       if (!tenant?.phone) continue;
       // The due-date nudge goes over SMS or WhatsApp (short message). Tenants who
       // prefer email get the normal overdue escalation instead, not a due-day ping.
-      const dueChannel = tenant.preferredChannel === "whatsapp" ? "whatsapp" : "sms";
+      let dueChannel: "sms" | "whatsapp" =
+        tenant.preferredChannel === "whatsapp" ? "whatsapp" : "sms";
       if (dueChannel === "whatsapp" && !isWhatsAppConfigured()) continue;
+
+      // The landlord's plan may not cover SMS. The nudge then goes over
+      // WhatsApp, and without a bridge it is dropped rather than replaced by an
+      // email: there is no due-day email variant by design, and the tenant is
+      // still reached by the normal overdue escalation a few days later
+      // (BILL-03, D-17).
+      if (dueChannel === "sms") {
+        const allowance = await getSmsAllowance(lease.ownerId);
+        if (!allowance.allowed) {
+          if (isWhatsAppConfigured()) {
+            dueChannel = "whatsapp";
+            console.log(
+              `[PaymentCheck] SMS not allowed (${allowance.reason}) for owner ${lease.ownerId}; due-date nudge by WhatsApp`,
+            );
+          } else {
+            console.log(
+              `[PaymentCheck] SMS not allowed (${allowance.reason}) for owner ${lease.ownerId}; due-date nudge skipped (tenant reached by the normal email escalation)`,
+            );
+            continue;
+          }
+        }
+      }
 
       // Once per payment.
       const already = await db
@@ -412,8 +436,26 @@ async function sendDueDateTenantSms(
       if (dueChannel === "whatsapp") {
         await sendWhatsAppLogged({ to: normalizePhoneNumber(tenant.phone), body }, dueLog);
       } else {
-        await queueSms({ to: normalizePhoneNumber(tenant.phone), body }, undefined, dueLog);
+        try {
+          await queueSms({ to: normalizePhoneNumber(tenant.phone), body }, undefined, dueLog);
+        } catch (err) {
+          if (!(err instanceof SmsNotAllowedError)) throw err;
+          // Refused at the queue: another send took the last slot since the
+          // allowance was read. Same handling as above.
+          if (!isWhatsAppConfigured()) {
+            console.log(
+              `[PaymentCheck] SMS not allowed (${err.reason}) for owner ${lease.ownerId} at queue time; due-date nudge skipped (tenant reached by the normal email escalation)`,
+            );
+            continue;
+          }
+          dueChannel = "whatsapp";
+          console.log(
+            `[PaymentCheck] SMS not allowed (${err.reason}) for owner ${lease.ownerId} at queue time; due-date nudge by WhatsApp`,
+          );
+          await sendWhatsAppLogged({ to: normalizePhoneNumber(tenant.phone), body }, dueLog);
+        }
       }
+      // The channel recorded is the one the message really went out on.
       await db.insert(paymentReminders).values({
         id: crypto.randomUUID(),
         paymentId: p.paymentId,

@@ -15,6 +15,40 @@ const { queueEmail, queueSms } = vi.hoisted(() => ({
 vi.mock("../../jobs/emailQueueWorker", () => ({ queueEmail }));
 vi.mock("../../jobs/smsQueueWorker", () => ({ queueSms }));
 
+// BILL-03: the extra SMS leg now asks whether the landlord may send one, and
+// degrades to WhatsApp when it may not. Both are mocked so no provider, queue
+// or database is touched.
+const { getSmsAllowance, SmsNotAllowedError, ALLOWED, isWhatsAppConfigured, sendWhatsAppLogged } =
+  vi.hoisted(() => {
+    class SmsNotAllowedError extends Error {
+      readonly reason: "plan" | "limit";
+      readonly used: number;
+      readonly limit: number;
+      constructor(reason: "plan" | "limit", used = 0, limit = 50) {
+        super(`SMS not allowed: ${reason}`);
+        this.name = "SmsNotAllowedError";
+        this.reason = reason;
+        this.used = used;
+        this.limit = limit;
+      }
+    }
+    const ALLOWED = { allowed: true, reason: null, used: 0, limit: null };
+    return {
+      SmsNotAllowedError,
+      ALLOWED,
+      getSmsAllowance: vi.fn(async (_ownerId: string) => ALLOWED as unknown),
+      isWhatsAppConfigured: vi.fn(() => false),
+      sendWhatsAppLogged: vi.fn(async () => ({ id: "wa-1" })),
+    };
+  });
+vi.mock("../../lib/billing", () => ({
+  getSmsAllowance,
+  SmsNotAllowedError,
+  smsBlockedMessage: (reason: string) => `SMS not allowed: ${reason}`,
+}));
+vi.mock("../../lib/whatsapp", () => ({ isWhatsAppConfigured, sendWhatsApp: vi.fn() }));
+vi.mock("../../lib/communicationLog", () => ({ sendWhatsAppLogged }));
+
 import {
   determineReminderLevel,
   shouldWaiveFee,
@@ -681,5 +715,99 @@ describe("sendReminder template resolution (NTF-05)", () => {
     expect(queueSms).toHaveBeenCalledTimes(1);
     const sms = (queueSms.mock.calls[0] as unknown[])[0] as { body: string };
     expect(sms.body).toBe("SMS pour Jan Janssens");
+  });
+});
+
+// BILL-03 / D-17: the extra follow-up SMS that rides along with the reminder
+// email degrades to WhatsApp when the landlord's plan does not include SMS, and
+// is skipped with a logged reason when there is no bridge. The email has
+// already gone out at that point, so the tenant is never left unreminded.
+describe("sendReminder extra SMS when SMS is not allowed (BILL-03, D-17)", () => {
+  const PLAN_BLOCKED = { allowed: false, reason: "plan" as const, used: 0, limit: 50 };
+  const LIMIT_BLOCKED = { allowed: false, reason: "limit" as const, used: 50, limit: 50 };
+
+  beforeEach(() => {
+    queueEmail.mockClear();
+    queueSms.mockClear().mockResolvedValue("sms-job-1");
+    getSmsAllowance.mockClear().mockResolvedValue(ALLOWED);
+    isWhatsAppConfigured.mockClear().mockReturnValue(false);
+    sendWhatsAppLogged.mockClear().mockResolvedValue({ id: "wa-1" });
+    delete process.env.PAYMENT_EMAIL_TEST_PHASE;
+  });
+
+  function smsOn(extra: Partial<FollowUpSettings> = {}): FollowUpSettings {
+    return withoutFlatTemplates({
+      smsEnabled: true,
+      smsTemplates: { fr: { formal: "SMS pour {{tenantName}}" } },
+      ...extra,
+    });
+  }
+
+  it("free plan + whatsapp configured -> WhatsApp carries the rendered SMS text", async () => {
+    getSmsAllowance.mockResolvedValue(PLAN_BLOCKED);
+    isWhatsAppConfigured.mockReturnValue(true);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await sendReminder(latePayment({ tenantLanguage: "fr" }), "formal", smsOn(), "owner-1");
+      expect(queueEmail).toHaveBeenCalledTimes(1);
+      expect(queueSms).not.toHaveBeenCalled();
+      expect(sendWhatsAppLogged).toHaveBeenCalledTimes(1);
+      const [opts, meta] = sendWhatsAppLogged.mock.calls[0] as unknown as [
+        { to: string; body: string },
+        { ownerId: string; type: string },
+      ];
+      expect(opts.body).toBe("SMS pour Jan Janssens");
+      expect(meta.ownerId).toBe("owner-1");
+      expect(
+        log.mock.calls.map((c) => String(c[0])).some((l) => l.includes("SMS not allowed (plan")),
+      ).toBe(true);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("limit reached + no bridge -> nothing else is sent and the skip is logged", async () => {
+    getSmsAllowance.mockResolvedValue(LIMIT_BLOCKED);
+    isWhatsAppConfigured.mockReturnValue(false);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await sendReminder(latePayment({ tenantLanguage: "fr" }), "formal", smsOn(), "owner-1");
+      expect(queueEmail).toHaveBeenCalledTimes(1);
+      expect(queueSms).not.toHaveBeenCalled();
+      expect(sendWhatsAppLogged).not.toHaveBeenCalled();
+      expect(
+        log.mock.calls.map((c) => String(c[0])).some((l) => l.includes("SMS skipped (limit")),
+      ).toBe(true);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("queueSms refusing at the limit (race) degrades instead of throwing", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    queueSms.mockRejectedValueOnce(new SmsNotAllowedError("limit", 50, 50) as never);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await expect(
+        sendReminder(latePayment({ tenantLanguage: "fr" }), "formal", smsOn(), "owner-1"),
+      ).resolves.toBeUndefined();
+      expect(sendWhatsAppLogged).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("an SMS failure that is not a plan refusal still surfaces", async () => {
+    queueSms.mockRejectedValueOnce(new Error("redis is down") as never);
+    await expect(
+      sendReminder(latePayment({ tenantLanguage: "fr" }), "formal", smsOn(), "owner-1"),
+    ).rejects.toThrow("redis is down");
+  });
+
+  it("asks about the lease owner's plan only when an SMS would actually go out", async () => {
+    await sendReminder(latePayment(), "formal", withoutFlatTemplates({ smsEnabled: false }), "owner-1");
+    expect(getSmsAllowance).not.toHaveBeenCalled();
+    await sendReminder(latePayment({ tenantLanguage: "fr" }), "formal", smsOn(), "owner-1");
+    expect(getSmsAllowance).toHaveBeenCalledWith("owner-1");
   });
 });

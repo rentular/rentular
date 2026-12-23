@@ -25,6 +25,33 @@ vi.mock("../../lib/sms", () => ({ isSmsConfigured, normalizePhoneNumber }));
 const queueSms = vi.fn(async () => "job-1");
 vi.mock("../../jobs/smsQueueWorker", () => ({ queueSms }));
 
+/**
+ * Minimal stand-in for lib/billing's own error class. Re-implemented here so
+ * the mock factory never loads the real module (which imports @rentular/db).
+ * instanceof still works because the module under test imports this class.
+ */
+class SmsNotAllowedError extends Error {
+  readonly reason: "plan" | "limit";
+  readonly used: number;
+  readonly limit: number;
+  constructor(reason: "plan" | "limit", used = 0, limit = 50) {
+    super(`SMS not allowed: ${reason}`);
+    this.name = "SmsNotAllowedError";
+    this.reason = reason;
+    this.used = used;
+    this.limit = limit;
+  }
+}
+
+type Allowance = { allowed: boolean; reason: "plan" | "limit" | null; used: number; limit: number | null };
+const ALLOWED: Allowance = { allowed: true, reason: null, used: 0, limit: null };
+const getSmsAllowance = vi.fn(async (_ownerId: string): Promise<Allowance> => ALLOWED);
+vi.mock("../../lib/billing", () => ({
+  getSmsAllowance,
+  SmsNotAllowedError,
+  smsBlockedMessage: (reason: string) => `SMS not allowed: ${reason}`,
+}));
+
 const sendReminder = vi.fn(async () => {});
 vi.mock("../paymentFollowUp", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
@@ -83,6 +110,7 @@ beforeEach(() => {
   queueSms.mockClear();
   normalizePhoneNumber.mockClear();
   sendReminder.mockClear();
+  getSmsAllowance.mockClear().mockResolvedValue(ALLOWED);
   delete process.env.PAYMENT_EMAIL_TEST_PHASE;
 });
 
@@ -288,5 +316,160 @@ describe("sendReminderViaPreferredChannel with a stored override (D-15)", () => 
     });
     const opts = (queueSms.mock.calls[0] as any[])[0] as { body: string };
     expect(opts.body).toBe("Kort eigen bericht voor Jan Janssens");
+  });
+});
+
+// BILL-03 / D-17: when the landlord's account may not send SMS (free plan, or
+// the fair-use ceiling reached) the reminder goes out by WhatsApp when the
+// bridge is configured, otherwise by email. It is never dropped and never
+// surfaces as an error to the caller.
+
+const PLAN_BLOCKED: Allowance = { allowed: false, reason: "plan", used: 0, limit: 50 };
+const LIMIT_BLOCKED: Allowance = { allowed: false, reason: "limit", used: 50, limit: 50 };
+
+describe("resolveReminderChannel with smsAllowed (BILL-03, D-17)", () => {
+  it("sms preferred but not allowed -> whatsapp when the bridge is configured", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    isWhatsAppConfigured.mockReturnValue(true);
+    const mod: any = await import(reminderChannelSpec);
+    expect(mod.resolveReminderChannel("sms", "0471000000", { smsAllowed: false })).toBe("whatsapp");
+  });
+
+  it("sms preferred but not allowed and no bridge -> email", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    isWhatsAppConfigured.mockReturnValue(false);
+    const mod: any = await import(reminderChannelSpec);
+    expect(mod.resolveReminderChannel("sms", "0471000000", { smsAllowed: false })).toBe("email");
+  });
+
+  it("smsAllowed true, or the option left out, leaves the old answer alone", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    const mod: any = await import(reminderChannelSpec);
+    expect(mod.resolveReminderChannel("sms", "0471000000", { smsAllowed: true })).toBe("sms");
+    expect(mod.resolveReminderChannel("sms", "0471000000", {})).toBe("sms");
+    expect(mod.resolveReminderChannel("sms", "0471000000")).toBe("sms");
+  });
+
+  it("a blocked SMS tenant with no phone still gets email, not whatsapp", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    isWhatsAppConfigured.mockReturnValue(true);
+    const mod: any = await import(reminderChannelSpec);
+    expect(mod.resolveReminderChannel("sms", null, { smsAllowed: false })).toBe("email");
+  });
+});
+
+describe("sendReminderViaPreferredChannel when SMS is not allowed (BILL-03, D-17)", () => {
+  it("free plan + whatsapp configured -> sends WhatsApp, logs the reason, never queues an SMS", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    isWhatsAppConfigured.mockReturnValue(true);
+    getSmsAllowance.mockResolvedValue(PLAN_BLOCKED);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const channel = await dispatch({ preferredChannel: "sms" });
+      expect(channel).toBe("whatsapp");
+      expect(sendWhatsApp).toHaveBeenCalledTimes(1);
+      expect(queueSms).not.toHaveBeenCalled();
+      expect(sendReminder).not.toHaveBeenCalled();
+      const lines = log.mock.calls.map((c) => String(c[0]));
+      expect(lines.some((l) => l.includes("SMS not allowed (plan"))).toBe(true);
+      expect(lines.some((l) => l.includes("whatsapp"))).toBe(true);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("fair-use limit reached + no bridge -> sends the email reminder, never queues an SMS", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    isWhatsAppConfigured.mockReturnValue(false);
+    getSmsAllowance.mockResolvedValue(LIMIT_BLOCKED);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const channel = await dispatch({ preferredChannel: "sms" });
+      expect(channel).toBe("email");
+      expect(sendReminder).toHaveBeenCalledTimes(1);
+      expect(queueSms).not.toHaveBeenCalled();
+      expect(sendWhatsApp).not.toHaveBeenCalled();
+      expect(log.mock.calls.map((c) => String(c[0])).some((l) => l.includes("SMS not allowed (limit"))).toBe(
+        true,
+      );
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("asks about the lease owner's plan, not the person pressing the button (T-12-28)", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    await dispatch({ preferredChannel: "sms" });
+    expect(getSmsAllowance).toHaveBeenCalledWith("owner-A");
+  });
+
+  it("does not ask about the plan for a tenant who prefers whatsapp or email", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    await dispatch({ preferredChannel: "whatsapp" });
+    await dispatch({ preferredChannel: "email" });
+    expect(getSmsAllowance).not.toHaveBeenCalled();
+  });
+
+  it("queueSms refusing at the limit (race) falls back to WhatsApp instead of throwing", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    isWhatsAppConfigured.mockReturnValue(true);
+    queueSms.mockRejectedValueOnce(new SmsNotAllowedError("limit", 50, 50) as never);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const channel = await dispatch({ preferredChannel: "sms" });
+      expect(channel).toBe("whatsapp");
+      expect(sendWhatsApp).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("queueSms refusing with no bridge falls back to email instead of throwing", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    isWhatsAppConfigured.mockReturnValue(false);
+    queueSms.mockRejectedValueOnce(new SmsNotAllowedError("plan") as never);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const channel = await dispatch({ preferredChannel: "sms" });
+      expect(channel).toBe("email");
+      expect(sendReminder).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("still rethrows an SMS failure that is not a plan refusal", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    queueSms.mockRejectedValueOnce(new Error("redis is down") as never);
+    await expect(dispatch({ preferredChannel: "sms" })).rejects.toThrow("redis is down");
+  });
+
+  it("a degraded WhatsApp send that fails drops to email rather than to nothing", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    isWhatsAppConfigured.mockReturnValue(true);
+    getSmsAllowance.mockResolvedValue(PLAN_BLOCKED);
+    sendWhatsApp.mockRejectedValueOnce(new Error("bridge offline") as never);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const channel = await dispatch({ preferredChannel: "sms" });
+      expect(channel).toBe("email");
+      expect(sendReminder).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+      err.mockRestore();
+    }
+  });
+
+  it("a tenant who prefers whatsapp still sees a bridge failure (not silently emailed)", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    sendWhatsApp.mockRejectedValueOnce(new Error("bridge offline") as never);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(dispatch({ preferredChannel: "whatsapp" })).rejects.toThrow("bridge offline");
+      expect(sendReminder).not.toHaveBeenCalled();
+    } finally {
+      err.mockRestore();
+    }
   });
 });
