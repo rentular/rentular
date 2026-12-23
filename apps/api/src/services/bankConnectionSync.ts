@@ -32,6 +32,7 @@ import {
 import { getBankAccountDataProvider } from "../lib/bankAccountData";
 import { refreshAccessToken, syncAccountTransactions } from "../lib/pontoConnect";
 import { decrypt, encrypt } from "../lib/encryption";
+import { syncBankTrackingQuantity } from "../lib/billingStripe";
 import { importBankStatements } from "./bankStatementImporter";
 import { processIncomingTransactions } from "./transactionMatcher";
 import type { ProcessOutcome } from "./transactionMatcher";
@@ -163,6 +164,16 @@ async function fetchPontoTransactions(
       .where(eq(bankConnections.id, connectionId));
     await warnConnectionNow(connectionId).catch((e) =>
       console.error(`[BankSync] Re-login warning failed for ${connectionId}:`, e),
+    );
+    // An expired consent is no longer a monitored account, so it stops being
+    // billed from here (D-08). The count pushed is absolute and read from the
+    // database, and the daily billingReconcileWorker is the safety net if this
+    // call cannot reach Stripe.
+    await syncBankTrackingQuantity(conn.ownerId).catch((e) =>
+      console.error(
+        `[BankSync] quantity sync after expiry failed for ${connectionId}:`,
+        (e as Error).message,
+      ),
     );
     throw new Error(
       `[BankSync] Connection ${connectionId} token refresh failed; marked expired`,
