@@ -2,8 +2,8 @@
  * The Holosign account-request connect flow: start, poll, advance, collect, paste.
  *
  * Tested against `services/holosignConnect.ts` and not against the worker
- * module, because importing `jobs/holosignConnectPollWorker.ts` constructs a
- * BullMQ Queue and Worker and would need a Redis to do it.
+ * module in `src/jobs/`, because importing that module constructs a BullMQ
+ * Queue and Worker and would need a Redis to do it.
  *
  * The database is an in-memory fake that honours the WHERE clause and really
  * mutates its rows, so a row written by one call is read back by the next one,
