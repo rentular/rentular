@@ -48,9 +48,17 @@ import {
   type LeaseDocumentKind,
   type LeaseDocumentRow,
 } from "../lib/leaseDocuments";
-import { canAccessDomain, getUserPropertyRole, hasMinimumRole } from "../lib/propertyAccess";
+import {
+  canAccessDomain,
+  getUserPropertyRole,
+  hasMinimumRole,
+} from "../lib/propertyAccess";
 import { getScheduleTimezone, todayInZone } from "../lib/timezone";
-import { CLAUSE_IDS, listClauses, type ClauseId } from "../services/leaseClauses";
+import {
+  CLAUSE_IDS,
+  listClauses,
+  type ClauseId,
+} from "../services/leaseClauses";
 import { assembleGeneratedDocument } from "../services/leaseDocument";
 import {
   buildRecipients,
@@ -61,8 +69,16 @@ import type {
   KeyReceiptParams,
   LeaseDocumentParams,
 } from "../services/leaseDocumentTypes";
-import { applyParticulars, listParticulars } from "../services/leaseParticulars";
-import { createAndSend, resendDocument, withdrawDocument, type SendOutcome } from "../services/holosignSend";
+import {
+  applyParticulars,
+  listParticulars,
+} from "../services/leaseParticulars";
+import {
+  createAndSend,
+  resendDocument,
+  withdrawDocument,
+  type SendOutcome,
+} from "../services/holosignSend";
 
 export const leaseSigningRouter = new Hono();
 
@@ -96,7 +112,9 @@ export async function authoriseLease(
     .from(leases)
     .where(eq(leases.id, leaseId))
     .limit(1);
-  const lease = (rows as Array<{ id: string; ownerId: string; propertyId: string }>)[0];
+  const lease = (
+    rows as Array<{ id: string; ownerId: string; propertyId: string }>
+  )[0];
   // The same answer as a lease on a property the caller has no role on, below.
   if (!lease) return c.json({ error: "Not found" }, 404);
 
@@ -143,18 +161,27 @@ function statusFor(code: string): ContentfulStatusCode {
 const OUTCOME_MESSAGE = "The signing request did not go through";
 
 /** The answer to a send, resend, withdraw or discard. */
-function respondToOutcome(c: Context, outcome: SendOutcome, now: Date): Response {
+function respondToOutcome(
+  c: Context,
+  outcome: SendOutcome,
+  now: Date,
+): Response {
   if (outcome.ok) {
-    return c.json({ data: { document: toDocumentView(outcome.document, now) } });
+    return c.json({
+      data: { document: toDocumentView(outcome.document, now) },
+    });
   }
   return c.json(
     {
       error: OUTCOME_MESSAGE,
       code: outcome.code,
-      ...(outcome.retryAfterMinutes === undefined || outcome.retryAfterMinutes === null
+      ...(outcome.retryAfterMinutes === undefined ||
+      outcome.retryAfterMinutes === null
         ? {}
         : { retryAfterMinutes: outcome.retryAfterMinutes }),
-      ...(outcome.document ? { document: toDocumentView(outcome.document, now) } : {}),
+      ...(outcome.document
+        ? { document: toDocumentView(outcome.document, now) }
+        : {}),
     },
     statusFor(outcome.code),
   );
@@ -204,14 +231,21 @@ function paramsFrom(
 /** A build refusal, with whatever the builder named alongside its code. */
 function respondToBuildRefusal(
   c: Context,
-  refusal: { code: string; missing?: string[]; capMonths?: number; clauseIds?: string[] },
+  refusal: {
+    code: string;
+    missing?: string[];
+    capMonths?: number;
+    clauseIds?: string[];
+  },
 ): Response {
   return c.json(
     {
       error: OUTCOME_MESSAGE,
       code: refusal.code,
       ...(refusal.missing ? { missing: refusal.missing } : {}),
-      ...(refusal.capMonths === undefined ? {} : { capMonths: refusal.capMonths }),
+      ...(refusal.capMonths === undefined
+        ? {}
+        : { capMonths: refusal.capMonths }),
       ...(refusal.clauseIds ? { clauseIds: refusal.clauseIds } : {}),
     },
     statusFor(refusal.code),
@@ -226,10 +260,11 @@ const agreementSchema = z.object({
   clauseIds: z.array(z.enum(CLAUSE_IDS)).max(CLAUSE_IDS.length),
   // Bounded on both sides: mass assignment through a free-form record is what
   // `applyParticulars` refuses by key, and this is the size guard in front of it.
-  particulars: z.record(z.string().max(500)).refine(
-    (value) => Object.keys(value).length <= 40,
-    { message: "At most 40 particulars" },
-  ),
+  particulars: z
+    .record(z.string().max(500))
+    .refine((value) => Object.keys(value).length <= 40, {
+      message: "At most 40 particulars",
+    }),
 });
 
 const keyReceiptSchema = z.object({
@@ -307,7 +342,10 @@ leaseSigningRouter.get("/:id/signing", async (c) => {
     });
   } catch (err) {
     console.error("[Holosign] signing state failed:", safeErrorMessage(err));
-    return c.json({ error: "Could not read the signing state", code: "failed" }, 500);
+    return c.json(
+      { error: "Could not read the signing state", code: "failed" },
+      500,
+    );
   }
 });
 
@@ -343,7 +381,15 @@ leaseSigningRouter.post(
         ctx,
         kind: "agreement",
         source: "generated",
-        inputs: { clauseIds, particulars, printedClauseIds: built.printedClauseIds },
+        // propertyLabel is stored flat, not only inside particulars.premises,
+        // because the reconciler names the property in the completion email
+        // from the row's inputs alone and never reaches for the lease.
+        inputs: {
+          clauseIds,
+          particulars,
+          printedClauseIds: built.printedClauseIds,
+          propertyLabel: propertyLabelOf(ctx),
+        },
         name: built.name,
         pdf: built.pdf,
         anchors: built.anchors,
@@ -352,7 +398,10 @@ leaseSigningRouter.post(
       return respondToOutcome(c, outcome, new Date());
     } catch (err) {
       console.error("[Holosign] agreement send failed:", safeErrorMessage(err));
-      return c.json({ error: "Could not send the agreement", code: "failed" }, 500);
+      return c.json(
+        { error: "Could not send the agreement", code: "failed" },
+        500,
+      );
     }
   },
 );
@@ -402,8 +451,9 @@ leaseSigningRouter.post(
         kind: "key_receipt",
         source: "generated",
         // The receipt answers live on the document row and nowhere else: no
-        // lease column holds a key list or a meter reading.
-        inputs,
+        // lease column holds a key list or a meter reading. propertyLabel rides
+        // along so the reconciler can name the property from the row alone.
+        inputs: { ...inputs, propertyLabel: propertyLabelOf(ctx) },
         name: built.name,
         pdf: built.pdf,
         anchors: built.anchors,
@@ -411,8 +461,14 @@ leaseSigningRouter.post(
       });
       return respondToOutcome(c, outcome, new Date());
     } catch (err) {
-      console.error("[Holosign] key receipt send failed:", safeErrorMessage(err));
-      return c.json({ error: "Could not send the key receipt", code: "failed" }, 500);
+      console.error(
+        "[Holosign] key receipt send failed:",
+        safeErrorMessage(err),
+      );
+      return c.json(
+        { error: "Could not send the key receipt", code: "failed" },
+        500,
+      );
     }
   },
 );
@@ -429,7 +485,10 @@ leaseSigningRouter.post("/:id/signing/:documentId/send", async (c) => {
     return respondToOutcome(c, await resendDocument(row), new Date());
   } catch (err) {
     console.error("[Holosign] resend failed:", safeErrorMessage(err));
-    return c.json({ error: "Could not send the document", code: "failed" }, 500);
+    return c.json(
+      { error: "Could not send the document", code: "failed" },
+      500,
+    );
   }
 });
 
@@ -445,7 +504,10 @@ leaseSigningRouter.post("/:id/signing/:documentId/withdraw", async (c) => {
     return respondToOutcome(c, await withdrawDocument(row), new Date());
   } catch (err) {
     console.error("[Holosign] withdraw failed:", safeErrorMessage(err));
-    return c.json({ error: "Could not withdraw the document", code: "failed" }, 500);
+    return c.json(
+      { error: "Could not withdraw the document", code: "failed" },
+      500,
+    );
   }
 });
 
@@ -474,7 +536,8 @@ leaseSigningRouter.get("/:id/signing/:documentId/pdf", async (c) => {
     const row = await loadDocumentForLease(leaseId, c.req.param("documentId"));
     // One answer for a document that is not there, belongs to another lease,
     // is not finished, or has no stored bytes.
-    if (!row || !hasCompletedBytes(row)) return c.json({ error: "Not found" }, 404);
+    if (!row || !hasCompletedBytes(row))
+      return c.json({ error: "Not found" }, 404);
 
     const bytes = await readLeaseDocumentBytes({
       documentId: row.id,
@@ -491,6 +554,9 @@ leaseSigningRouter.get("/:id/signing/:documentId/pdf", async (c) => {
     });
   } catch (err) {
     console.error("[Holosign] pdf stream failed:", safeErrorMessage(err));
-    return c.json({ error: "Could not read the document", code: "failed" }, 500);
+    return c.json(
+      { error: "Could not read the document", code: "failed" },
+      500,
+    );
   }
 });

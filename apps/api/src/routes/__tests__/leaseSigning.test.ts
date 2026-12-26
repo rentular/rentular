@@ -22,18 +22,26 @@ import type { PropertyManagerRole } from "@rentular/shared";
 import type { LeaseDocumentRow } from "../../lib/leaseDocuments";
 import type { LeaseDocumentContext } from "../../services/leaseDocumentData";
 
-const ROLES: PropertyManagerRole[] = ["viewer", "accountant", "manager", "co_owner", "owner"];
+const ROLES: PropertyManagerRole[] = [
+  "viewer",
+  "accountant",
+  "manager",
+  "co_owner",
+  "owner",
+];
 const WRITERS: PropertyManagerRole[] = ["manager", "co_owner", "owner"];
 const BELOW_MANAGER: PropertyManagerRole[] = ["viewer", "accountant"];
 
-const getUserPropertyRole = vi.fn<(u: string, p: string) => Promise<PropertyManagerRole | null>>();
+const getUserPropertyRole =
+  vi.fn<(u: string, p: string) => Promise<PropertyManagerRole | null>>();
 
 vi.mock("../../lib/propertyAccess", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, any>;
   return { ...actual, getUserPropertyRole };
 });
 
-const readLeaseDocumentBytes = vi.fn<(p: Record<string, unknown>) => Promise<Buffer | null>>();
+const readLeaseDocumentBytes =
+  vi.fn<(p: Record<string, unknown>) => Promise<Buffer | null>>();
 const selectQueue: unknown[][] = [];
 
 function chain(): unknown {
@@ -80,9 +88,13 @@ vi.mock("drizzle-orm", () => {
   };
 });
 
-const loadDocumentForLease = vi.fn<(l: string, d: string) => Promise<LeaseDocumentRow | null>>();
+const loadDocumentForLease =
+  vi.fn<(l: string, d: string) => Promise<LeaseDocumentRow | null>>();
 const listLatestDocuments = vi.fn<
-  (l: string) => Promise<{ agreement: LeaseDocumentRow | null; keyReceipt: LeaseDocumentRow | null }>
+  (l: string) => Promise<{
+    agreement: LeaseDocumentRow | null;
+    keyReceipt: LeaseDocumentRow | null;
+  }>
 >();
 
 vi.mock("../../lib/leaseDocuments", async (importOriginal) => {
@@ -95,7 +107,8 @@ vi.mock("../../lib/holosignConnections", () => ({
   getConnectionStatus: (...a: unknown[]) => getConnectionStatus(...(a as [])),
 }));
 
-const loadLeaseDocumentContext = vi.fn<(l: string) => Promise<LeaseDocumentContext | null>>();
+const loadLeaseDocumentContext =
+  vi.fn<(l: string) => Promise<LeaseDocumentContext | null>>();
 vi.mock("../../services/leaseDocumentData", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, any>;
   return { ...actual, loadLeaseDocumentContext };
@@ -103,7 +116,8 @@ vi.mock("../../services/leaseDocumentData", async (importOriginal) => {
 
 const assembleGeneratedDocument = vi.fn();
 vi.mock("../../services/leaseDocument", () => ({
-  assembleGeneratedDocument: (...a: unknown[]) => assembleGeneratedDocument(...(a as [])),
+  assembleGeneratedDocument: (...a: unknown[]) =>
+    assembleGeneratedDocument(...(a as [])),
 }));
 
 const createAndSend = vi.fn();
@@ -123,7 +137,11 @@ const { leaseSigningRouter } = await import("../leaseSigning");
 
 const COMPLETED_PDF = Buffer.from("%PDF-1.3 the signed lease");
 
-function party(role: "tenant" | "landlord", index: number, email: string | null) {
+function party(
+  role: "tenant" | "landlord",
+  index: number,
+  email: string | null,
+) {
   return {
     role,
     signerKey: role === "landlord" ? "landlord" : `tenant-${index}`,
@@ -283,7 +301,10 @@ function post(path: string, body: unknown = {}) {
   });
 }
 
-const AGREEMENT_BODY = { clauseIds: [], particulars: { "premises.description": "een appartement" } };
+const AGREEMENT_BODY = {
+  clauseIds: [],
+  particulars: { "premises.description": "een appartement" },
+};
 const RECEIPT_BODY = {
   direction: "in",
   handoverDate: "2027-01-01",
@@ -299,15 +320,22 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   getUserPropertyRole.mockReset().mockResolvedValue("manager");
   loadDocumentForLease.mockReset().mockResolvedValue(makeRow());
-  listLatestDocuments.mockReset().mockResolvedValue({ agreement: null, keyReceipt: null });
+  listLatestDocuments
+    .mockReset()
+    .mockResolvedValue({ agreement: null, keyReceipt: null });
   getConnectionStatus.mockReset().mockResolvedValue({ state: "connected" });
   loadLeaseDocumentContext.mockReset().mockResolvedValue(makeCtx());
   assembleGeneratedDocument.mockReset().mockResolvedValue(builtDocument());
-  createAndSend.mockReset().mockResolvedValue({ ok: true, document: makeRow() });
-  resendDocument.mockReset().mockResolvedValue({ ok: true, document: makeRow() });
-  withdrawDocument
+  createAndSend
     .mockReset()
-    .mockResolvedValue({ ok: true, document: makeRow({ status: "voided", openSlot: null }) });
+    .mockResolvedValue({ ok: true, document: makeRow() });
+  resendDocument
+    .mockReset()
+    .mockResolvedValue({ ok: true, document: makeRow() });
+  withdrawDocument.mockReset().mockResolvedValue({
+    ok: true,
+    document: makeRow({ status: "voided", openSlot: null }),
+  });
   readLeaseDocumentBytes.mockReset().mockResolvedValue(COMPLETED_PDF);
 });
 
@@ -353,7 +381,9 @@ describe("authoriseLease: a caller who may not be here learns nothing", () => {
     leaseExists();
     expect((await post("/agreement", AGREEMENT_BODY)).status).toBe(403);
     leaseExists();
-    expect((await app().request("/leases/lease-1/signing/doc-1/pdf")).status).toBe(403);
+    expect(
+      (await app().request("/leases/lease-1/signing/doc-1/pdf")).status,
+    ).toBe(403);
     getUserPropertyRole.mockResolvedValue("accountant");
     leaseExists();
     expect((await state()).status).toBe(403);
@@ -364,11 +394,25 @@ describe("authoriseLease: a caller who may not be here learns nothing", () => {
 });
 
 describe("the role matrix, every role against every route", () => {
-  const mutations: Array<[string, () => Response | Promise<Response>, () => unknown]> = [
-    ["POST /agreement", () => post("/agreement", AGREEMENT_BODY), () => createAndSend],
-    ["POST /key-receipt", () => post("/key-receipt", RECEIPT_BODY), () => createAndSend],
+  const mutations: Array<
+    [string, () => Response | Promise<Response>, () => unknown]
+  > = [
+    [
+      "POST /agreement",
+      () => post("/agreement", AGREEMENT_BODY),
+      () => createAndSend,
+    ],
+    [
+      "POST /key-receipt",
+      () => post("/key-receipt", RECEIPT_BODY),
+      () => createAndSend,
+    ],
     ["POST /:documentId/send", () => post("/doc-1/send"), () => resendDocument],
-    ["POST /:documentId/withdraw", () => post("/doc-1/withdraw"), () => withdrawDocument],
+    [
+      "POST /:documentId/withdraw",
+      () => post("/doc-1/withdraw"),
+      () => withdrawDocument,
+    ],
   ];
 
   for (const [label, call, service] of mutations) {
@@ -397,7 +441,10 @@ describe("the role matrix, every role against every route", () => {
       getUserPropertyRole.mockResolvedValue(role);
       leaseExists();
       loadDocumentForLease.mockResolvedValue(
-        makeRow({ status: "completed", completedPdfBytes: COMPLETED_PDF.length }),
+        makeRow({
+          status: "completed",
+          completedPdfBytes: COMPLETED_PDF.length,
+        }),
       );
       const res = await app().request("/leases/lease-1/signing/doc-1/pdf");
       expect(res.status).toBe(403);
@@ -410,7 +457,10 @@ describe("the role matrix, every role against every route", () => {
       getUserPropertyRole.mockResolvedValue(role);
       leaseExists();
       loadDocumentForLease.mockResolvedValue(
-        makeRow({ status: "completed", completedPdfBytes: COMPLETED_PDF.length }),
+        makeRow({
+          status: "completed",
+          completedPdfBytes: COMPLETED_PDF.length,
+        }),
       );
       const res = await app().request("/leases/lease-1/signing/doc-1/pdf");
       expect(res.status).toBe(200);
@@ -438,15 +488,18 @@ describe("GET /:id/signing: what the lease page is told", () => {
     expect(data.region).toBe("flanders");
     expect(data.leaseType).toBe("residential_long");
     expect(data.language).toBe("nl");
-    expect(data.recipients.map((r: { signerKey: string }) => r.signerKey)).toEqual([
-      "tenant-0",
-      "landlord",
+    expect(
+      data.recipients.map((r: { signerKey: string }) => r.signerKey),
+    ).toEqual(["tenant-0", "landlord"]);
+    expect(data.recipients.map((r: { order: number }) => r.order)).toEqual([
+      0, 1,
     ]);
-    expect(data.recipients.map((r: { order: number }) => r.order)).toEqual([0, 1]);
   });
 
   it("lists a tenant with no email address, with a null email", async () => {
-    loadLeaseDocumentContext.mockResolvedValue(makeCtx({ tenants: [party("tenant", 0, null)] }));
+    loadLeaseDocumentContext.mockResolvedValue(
+      makeCtx({ tenants: [party("tenant", 0, null)] }),
+    );
     leaseExists();
     const { data } = await (await state()).json();
     expect(data.recipients[0].email).toBeNull();
@@ -454,8 +507,16 @@ describe("GET /:id/signing: what the lease page is told", () => {
 
   it("returns both latest documents as views", async () => {
     listLatestDocuments.mockResolvedValue({
-      agreement: makeRow({ status: "send_failed", errorCode: "QUOTA_EXCEEDED", openSlot: null }),
-      keyReceipt: makeRow({ id: "doc-2", kind: "key_receipt", status: "draft" }),
+      agreement: makeRow({
+        status: "send_failed",
+        errorCode: "QUOTA_EXCEEDED",
+        openSlot: null,
+      }),
+      keyReceipt: makeRow({
+        id: "doc-2",
+        kind: "key_receipt",
+        status: "draft",
+      }),
     });
     leaseExists();
     const { data } = await (await state()).json();
@@ -467,7 +528,10 @@ describe("GET /:id/signing: what the lease page is told", () => {
     });
     expect(data.documents.agreement).toHaveProperty("sendingSlow");
     expect(data.documents.agreement).toHaveProperty("undeliveredTo");
-    expect(data.documents.keyReceipt).toMatchObject({ id: "doc-2", kind: "key_receipt" });
+    expect(data.documents.keyReceipt).toMatchObject({
+      id: "doc-2",
+      kind: "key_receipt",
+    });
   });
 
   it("returns the clauses on offer and the outstanding particulars", async () => {
@@ -505,7 +569,9 @@ describe("GET /:id/signing: what the lease page is told", () => {
       ["brussels", "commercial", false],
     ];
     for (const [region, leaseType, expected] of cases) {
-      loadLeaseDocumentContext.mockResolvedValue(makeCtx({ region, leaseType }));
+      loadLeaseDocumentContext.mockResolvedValue(
+        makeCtx({ region, leaseType }),
+      );
       leaseExists();
       const { data } = await (await state()).json();
       expect(data.annexRequired).toBe(expected);
@@ -523,7 +589,10 @@ describe("GET /:id/signing: what the lease page is told", () => {
   });
 
   it("carries no key, no blob and no provider id", async () => {
-    listLatestDocuments.mockResolvedValue({ agreement: makeRow(), keyReceipt: null });
+    listLatestDocuments.mockResolvedValue({
+      agreement: makeRow(),
+      keyReceipt: null,
+    });
     leaseExists();
     const body = await (await state()).text();
     expect(body).not.toContain("hsk_live_");
@@ -537,7 +606,10 @@ describe("GET /:id/signing: what the lease page is told", () => {
 describe("POST /:id/signing/agreement", () => {
   it("rejects an unknown clause id with a 400 from the schema", async () => {
     leaseExists();
-    const res = await post("/agreement", { clauseIds: ["not_a_clause"], particulars: {} });
+    const res = await post("/agreement", {
+      clauseIds: ["not_a_clause"],
+      particulars: {},
+    });
     expect(res.status).toBe(400);
     expect(assembleGeneratedDocument).not.toHaveBeenCalled();
   });
@@ -604,7 +676,10 @@ describe("POST /:id/signing/agreement", () => {
     leaseExists();
     const res = await post("/agreement", AGREEMENT_BODY);
     expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ code: "DEPOSIT_OVER_CAP", capMonths: 3 });
+    expect(await res.json()).toMatchObject({
+      code: "DEPOSIT_OVER_CAP",
+      capMonths: 3,
+    });
   });
 
   it("returns the document view on success", async () => {
@@ -626,8 +701,14 @@ describe("POST /:id/signing/key-receipt", () => {
       { ...RECEIPT_BODY, keys: [{ description: "sleutel", count: 0 }] },
       { ...RECEIPT_BODY, keys: [{ description: "sleutel", count: 1.5 }] },
       { ...RECEIPT_BODY, keys: [{ description: "sleutel", count: 100 }] },
-      { ...RECEIPT_BODY, keys: new Array(31).fill({ description: "sleutel", count: 1 }) },
-      { ...RECEIPT_BODY, meters: new Array(21).fill({ name: "meter", index: "1" }) },
+      {
+        ...RECEIPT_BODY,
+        keys: new Array(31).fill({ description: "sleutel", count: 1 }),
+      },
+      {
+        ...RECEIPT_BODY,
+        meters: new Array(21).fill({ name: "meter", index: "1" }),
+      },
       { ...RECEIPT_BODY, meters: [{ name: "", index: "1" }] },
       { ...RECEIPT_BODY, meters: [{ name: "meter", index: "x".repeat(61) }] },
       { ...RECEIPT_BODY, lockChange: "maybe" },
@@ -647,7 +728,10 @@ describe("POST /:id/signing/key-receipt", () => {
   });
 
   it("succeeds whether or not an agreement row exists", async () => {
-    listLatestDocuments.mockResolvedValue({ agreement: makeRow({ status: "sent" }), keyReceipt: null });
+    listLatestDocuments.mockResolvedValue({
+      agreement: makeRow({ status: "sent" }),
+      keyReceipt: null,
+    });
     leaseExists();
     const res = await post("/key-receipt", RECEIPT_BODY);
     expect(res.status).toBe(200);
@@ -686,7 +770,11 @@ describe("how a provider refusal reaches the browser", () => {
   }
 
   it("never turns SEND_FORBIDDEN into a 403, which means the role is too low", async () => {
-    createAndSend.mockResolvedValue({ ok: false, code: "SEND_FORBIDDEN", document: makeRow() });
+    createAndSend.mockResolvedValue({
+      ok: false,
+      code: "SEND_FORBIDDEN",
+      document: makeRow(),
+    });
     leaseExists();
     const res = await post("/agreement", AGREEMENT_BODY);
     expect(res.status).not.toBe(403);
@@ -711,15 +799,25 @@ describe("how a provider refusal reaches the browser", () => {
     createAndSend.mockResolvedValue({
       ok: false,
       code: "DOCUMENT_IN_FLIGHT",
-      document: makeRow({ id: "doc-receipt", kind: "key_receipt", status: "sent" }),
+      document: makeRow({
+        id: "doc-receipt",
+        kind: "key_receipt",
+        status: "sent",
+      }),
     });
     leaseExists();
     const blocked = await post("/key-receipt", RECEIPT_BODY);
     expect(blocked.status).toBe(409);
     expect((await blocked.json()).document.kind).toBe("key_receipt");
 
-    createAndSend.mockResolvedValue({ ok: true, document: makeRow({ kind: "key_receipt" }) });
-    listLatestDocuments.mockResolvedValue({ agreement: makeRow({ status: "sent" }), keyReceipt: null });
+    createAndSend.mockResolvedValue({
+      ok: true,
+      document: makeRow({ kind: "key_receipt" }),
+    });
+    listLatestDocuments.mockResolvedValue({
+      agreement: makeRow({ status: "sent" }),
+      keyReceipt: null,
+    });
     leaseExists();
     expect((await post("/key-receipt", RECEIPT_BODY)).status).toBe(200);
   });
@@ -728,17 +826,25 @@ describe("how a provider refusal reaches the browser", () => {
     resendDocument.mockResolvedValue({
       ok: false,
       code: "PROVIDER_DOCUMENT_GONE",
-      document: makeRow({ status: "send_failed", errorCode: "PROVIDER_DOCUMENT_GONE" }),
+      document: makeRow({
+        status: "send_failed",
+        errorCode: "PROVIDER_DOCUMENT_GONE",
+      }),
     });
     leaseExists();
     const resend = await post("/doc-1/send");
     expect(resend.status).toBe(409);
-    expect((await resend.json()).document.errorCode).toBe("PROVIDER_DOCUMENT_GONE");
+    expect((await resend.json()).document.errorCode).toBe(
+      "PROVIDER_DOCUMENT_GONE",
+    );
 
     withdrawDocument.mockResolvedValue({
       ok: false,
       code: "PROVIDER_DOCUMENT_GONE",
-      document: makeRow({ status: "send_failed", errorCode: "PROVIDER_DOCUMENT_GONE" }),
+      document: makeRow({
+        status: "send_failed",
+        errorCode: "PROVIDER_DOCUMENT_GONE",
+      }),
     });
     leaseExists();
     expect((await post("/doc-1/withdraw")).status).toBe(409);
@@ -747,17 +853,26 @@ describe("how a provider refusal reaches the browser", () => {
 
 describe("send, withdraw and the stored draft", () => {
   it("sends a stored draft and reports it as sending", async () => {
-    loadDocumentForLease.mockResolvedValue(makeRow({ status: "draft", providerDocumentId: null }));
-    resendDocument.mockResolvedValue({ ok: true, document: makeRow({ status: "sending" }) });
+    loadDocumentForLease.mockResolvedValue(
+      makeRow({ status: "draft", providerDocumentId: null }),
+    );
+    resendDocument.mockResolvedValue({
+      ok: true,
+      document: makeRow({ status: "sending" }),
+    });
     leaseExists();
     const res = await post("/doc-1/send");
     expect(res.status).toBe(200);
     expect((await res.json()).data.document.status).toBe("sending");
-    expect(resendDocument).toHaveBeenCalledWith(expect.objectContaining({ id: "doc-1" }));
+    expect(resendDocument).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "doc-1" }),
+    );
   });
 
   it("discards a stored draft and reports it as voided", async () => {
-    loadDocumentForLease.mockResolvedValue(makeRow({ status: "draft", providerDocumentId: null }));
+    loadDocumentForLease.mockResolvedValue(
+      makeRow({ status: "draft", providerDocumentId: null }),
+    );
     leaseExists();
     const res = await post("/doc-1/withdraw");
     expect(res.status).toBe(200);
@@ -775,7 +890,9 @@ describe("send, withdraw and the stored draft", () => {
     const withdraw = await post("/doc-elsewhere/withdraw");
     expect(withdraw.status).toBe(404);
     expect(await withdraw.json()).toEqual(sendBody);
-    expect(loadDocumentForLease.mock.calls.every((call) => call[0] === "lease-1")).toBe(true);
+    expect(
+      loadDocumentForLease.mock.calls.every((call) => call[0] === "lease-1"),
+    ).toBe(true);
   });
 });
 
@@ -800,7 +917,9 @@ describe("GET /:id/signing/:documentId/pdf", () => {
     );
     expect(res.headers.get("Cache-Control")).toBe("private, no-store");
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(Buffer.from(await res.arrayBuffer()).equals(COMPLETED_PDF)).toBe(true);
+    expect(Buffer.from(await res.arrayBuffer()).equals(COMPLETED_PDF)).toBe(
+      true,
+    );
     expect(readLeaseDocumentBytes).toHaveBeenCalledWith({
       documentId: "doc-1",
       leaseId: "lease-1",
@@ -809,24 +928,37 @@ describe("GET /:id/signing/:documentId/pdf", () => {
   });
 
   it("names a key receipt file after the key receipt", async () => {
-    loadDocumentForLease.mockResolvedValue({ ...completedRow(), kind: "key_receipt" });
+    loadDocumentForLease.mockResolvedValue({
+      ...completedRow(),
+      kind: "key_receipt",
+    });
     leaseExists();
     const res = await app().request("/leases/lease-1/signing/doc-1/pdf");
-    expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="key-receipt.pdf"');
+    expect(res.headers.get("Content-Disposition")).toBe(
+      'attachment; filename="key-receipt.pdf"',
+    );
   });
 
   it("gives a 404 for a document that is not completed, has no bytes or is not there", async () => {
     loadDocumentForLease.mockResolvedValue(makeRow({ status: "sent" }));
     leaseExists();
-    expect((await app().request("/leases/lease-1/signing/doc-1/pdf")).status).toBe(404);
+    expect(
+      (await app().request("/leases/lease-1/signing/doc-1/pdf")).status,
+    ).toBe(404);
 
-    loadDocumentForLease.mockResolvedValue(makeRow({ status: "completed", completedPdfBytes: 0 }));
+    loadDocumentForLease.mockResolvedValue(
+      makeRow({ status: "completed", completedPdfBytes: 0 }),
+    );
     leaseExists();
-    expect((await app().request("/leases/lease-1/signing/doc-1/pdf")).status).toBe(404);
+    expect(
+      (await app().request("/leases/lease-1/signing/doc-1/pdf")).status,
+    ).toBe(404);
 
     loadDocumentForLease.mockResolvedValue(null);
     leaseExists();
-    expect((await app().request("/leases/lease-1/signing/doc-1/pdf")).status).toBe(404);
+    expect(
+      (await app().request("/leases/lease-1/signing/doc-1/pdf")).status,
+    ).toBe(404);
 
     expect(readLeaseDocumentBytes).not.toHaveBeenCalled();
   });
@@ -835,6 +967,38 @@ describe("GET /:id/signing/:documentId/pdf", () => {
     loadDocumentForLease.mockResolvedValue(completedRow());
     readLeaseDocumentBytes.mockResolvedValue(null);
     leaseExists();
-    expect((await app().request("/leases/lease-1/signing/doc-1/pdf")).status).toBe(404);
+    expect(
+      (await app().request("/leases/lease-1/signing/doc-1/pdf")).status,
+    ).toBe(404);
+  });
+});
+
+describe("stored inputs carry a property label the reconciler can read", () => {
+  // Cross-plan contract. The reconciler (14-13) names the property in the
+  // completion email from the row's inputs alone, deliberately never reaching
+  // for the lease. It accepts premises.addressLines, premisesAddressLines or
+  // propertyLabel. This route stores the lease address nested under
+  // particulars.premises, and the key receipt stores only the request body, so
+  // without an explicit propertyLabel both kinds produced an unnamed property.
+  // Asserted through the real reader rather than by shape, so a change to
+  // either side fails here.
+  beforeEach(() => {
+    leaseExists();
+  });
+
+  it.each([
+    ["agreement", () => post("/agreement", AGREEMENT_BODY)],
+    ["key receipt", () => post("/key-receipt", RECEIPT_BODY)],
+  ])("%s names the property", async (_label, send) => {
+    // Imported here rather than at the top: this file's vi.mock factories are
+    // hoisted, and the reconciler's own @rentular/db import would run before
+    // they initialise.
+    const { propertyLabelFrom } = await import(
+      "../../services/holosignReconcile"
+    );
+    await send();
+    const stored = (createAndSend.mock.calls[0]![0] as { inputs: unknown })
+      .inputs;
+    expect(propertyLabelFrom(stored)).not.toBe("");
   });
 });
