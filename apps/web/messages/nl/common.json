@@ -659,7 +659,8 @@
     "resetTemplate": "Standaardtekst herstellen",
     "usingDefaultTemplate": "Standaardtekst",
     "customTemplate": "Eigen tekst",
-    "followUpLoadError": "Je herinneringsinstellingen konden niet worden geladen."
+    "followUpLoadError": "Je herinneringsinstellingen konden niet worden geladen.",
+    "signingTab": "Ondertekenen"
   },
   "landing": {
     "navFeatures": "Functies",
@@ -2164,6 +2165,320 @@
       "markedNoName": "{month} handmatig als betaald gemarkeerd ({method})",
       "undone": "Markering als betaald voor {month} ongedaan gemaakt door {name}",
       "undoneNoName": "Markering als betaald voor {month} ongedaan gemaakt"
+    }
+  },
+  "signing": {
+    "signatureType": "Geavanceerde elektronische handtekening, met een SHA-256-voltooiingscertificaat en een audittrail.",
+    "common": {
+      "cancel": "Annuleren",
+      "close": "Sluiten"
+    },
+    "connect": {
+      "title": "Ondertekenaccount",
+      "intro": "Rentular verstuurt de huurovereenkomst en het sleutelontvangstbewijs vanuit je eigen Holosign-account. Rentular tekent niets in jouw plaats en verstuurt niets vanuit zijn eigen account. Je huurders hebben helemaal geen account nodig: ze tekenen in de browser via een link in een e-mail.",
+      "notConnected": "Je hebt nog geen ondertekenaccount gekoppeld.",
+      "notConnectedHelp": "Rentular vraagt Holosign om de koppeling, Holosign stuurt je een e-mail om goed te keuren, en daar houdt jouw deel op. Je krijgt nooit een sleutel te zien en kopieert er ook geen. Nog geen Holosign-account? Door goed te keuren krijg je er gratis een.",
+      "connectButton": "Ondertekenaccount koppelen",
+      "connectConfirmTitle": "De koppelingsaanvraag versturen?",
+      "connectConfirmBody": "Holosign stuurt je een e-mail op {email}. Keur je goed, dan is je account gekoppeld en haalt Rentular de sleutel zelf op. Klik je in die e-mail op Weigeren, dan blokkeert Holosign je adres dertig dagen lang, en noch Rentular noch Holosign kan dat ongedaan maken. Twijfel je? Sluit de e-mail dan gewoon.",
+      "connectConfirmAction": "Aanvraag versturen",
+      "pending": "Wacht op je goedkeuring",
+      "pendingSentTo": "We hebben Holosign gevraagd een e-mail te sturen naar {email}.",
+      "pendingApproveBy": "Keur goed tegen {date}. Daarna vervalt de aanvraag en kun je opnieuw vragen.",
+      "pendingNoEmail": "Nog geen e-mail? Holosign laat ons niet weten of die verstuurd is, en houdt alles boven vijfentwintig per dag voor heel Rentular tegen. Kijk in je spam en vraag het morgen opnieuw. Klik zeker niet op Weigeren.",
+      "askAgainButton": "Opnieuw vragen",
+      "askAgainTomorrow": "Vandaag opnieuw vragen stuurt geen tweede e-mail. Heeft Holosign de eerste tegengehouden, dan wordt die verstuurd als je het vanaf morgen opnieuw vraagt.",
+      "approved": "Goedgekeurd. Rentular maakt de koppeling af.",
+      "connected": "Gekoppeld",
+      "connectedSince": "Gekoppeld op",
+      "requestLabel": "Aanvraag",
+      "declinedTitle": "Je hebt deze koppeling geweigerd",
+      "declinedBody": "Je hebt de koppeling geweigerd op {declinedAt}. Holosign houdt dat adres geblokkeerd tot {lockedUntil} en niemand kan dat inkorten, Rentular niet en Holosign niet. Vraag het opnieuw vanaf {lockedUntil}, of koppel nu een ander e-mailadres.",
+      "useOtherEmailButton": "Een ander e-mailadres gebruiken",
+      "expiredTitle": "De aanvraag is vervallen",
+      "expiredBody": "Deze aanvraag is binnen de zeven dagen die Holosign toestaat niet goedgekeurd en is daardoor vervallen. Er is niets geblokkeerd en er is niets misgegaan. Vraag opnieuw, dan gaat er een nieuwe e-mail de deur uit.",
+      "reconnectTitle": "Koppel je ondertekenaccount opnieuw",
+      "reconnectBody": "Je ondertekenaccount is niet meer gekoppeld. Er is niets verstuurd. Koppel opnieuw, dan gaat het document ongewijzigd de deur uit.",
+      "reconnectButton": "Opnieuw koppelen",
+      "disconnectButton": "Ontkoppelen",
+      "disconnectTitle": "Het ondertekenaccount ontkoppelen?",
+      "disconnectAction": "Ontkoppelen",
+      "disconnectBody": "Documenten die al verstuurd zijn, lopen gewoon door bij Holosign en blijven in je account daar staan. Rentular verwijdert de sleutel die het bewaart, dus Rentular kan niets meer versturen tot je opnieuw koppelt, en opnieuw koppelen betekent opnieuw een goedkeuringsmail.",
+      "emailLabel": "E-mailadres om te koppelen",
+      "emailHint": "Het adres dat geweigerd is, {lockedEmail}, kan niet gebruikt worden tot {lockedUntil}. Elk ander adres waarop je e-mail leest, is goed.",
+      "emailInvalid": "Dat lijkt niet op een e-mailadres.",
+      "emailStillLocked": "Dat is net het adres dat Holosign geblokkeerd heeft. Gebruik een ander tot {lockedUntil}."
+    },
+    "documents": {
+      "title": "Documenten ter ondertekening",
+      "agreementName": "Huurovereenkomst",
+      "keyReceiptName": "Sleutelontvangstbewijs",
+      "sendButton": "Versturen ter ondertekening",
+      "sendAgainButton": "Opnieuw versturen",
+      "withdrawButton": "Intrekken",
+      "downloadButton": "Getekende PDF downloaden",
+      "openSettings": "Instellingen voor ondertekenen openen",
+      "withdrawAgreementTitle": "De huurovereenkomst intrekken?",
+      "withdrawAgreementBody": "De ondertekenlink werkt niet meer voor wie nog niet getekend heeft. Handtekeningen die al gezet zijn, blijven in je audittrail bij Holosign staan. Opnieuw versturen is een nieuwe verzending en gebruikt dus nog een document van je maandelijkse aantal.",
+      "withdrawKeyReceiptTitle": "Het sleutelontvangstbewijs intrekken?",
+      "withdrawKeyReceiptBody": "De ondertekenlink werkt niet meer voor wie nog niet getekend heeft, en dit contract blijft zonder getekend bewijs van de overdracht achter. Handtekeningen die al gezet zijn, blijven in je audittrail bij Holosign staan. Opnieuw versturen is een nieuwe verzending en gebruikt dus nog een document van je maandelijkse aantal.",
+      "withdrawAction": "Document intrekken",
+      "emptyHeading": "Nog niets ter ondertekening verstuurd",
+      "emptyBody": "Rentular stelt de huurovereenkomst en het sleutelontvangstbewijs op uit dit contract, of je laadt een overeenkomst op die je al hebt. Ze gaan los van elkaar de deur uit en je huurder tekent in de browser, zonder account.",
+      "notConnectedHint": "Koppel je ondertekenaccount één keer, dan verstuur je beide documenten vanaf hier.",
+      "signedBy": "Getekend: {names}",
+      "awaitingFrom": "Moet nog tekenen: {names}",
+      "expiresOn": "De ondertekenlink vervalt op {date}.",
+      "expiredOn": "Vervallen op {date}, niemand had getekend.",
+      "completedOn": "Door iedereen getekend op {date}.",
+      "waitingToSend": "Dit document staat klaar en is nog niet vertrokken. Verstuur het opnieuw, dan gaat het ongewijzigd de deur uit.",
+      "discardButton": "Weggooien",
+      "discardConfirmTitle": "Dit document weggooien?",
+      "discardConfirmBody": "Het is nooit verstuurd, dus niemand heeft iets ontvangen. Daarna kun je een nieuw document klaarmaken.",
+      "undelivered": "Rentular kon het ondertekende document niet mailen naar {names}. Download het en bezorg het zelf.",
+      "incompleteDraft": "Dit document is niet volledig opgeslagen en kan dus niet verstuurd worden. Gooi het weg en maak een nieuw klaar. Er is niets verstuurd.",
+      "sendingSlow": "Rentular kijkt nog bij Holosign na of dit vertrokken is. Dat gebeurt om het kwartier, dus het kan tot twintig minuten duren. Je hoeft niets te doen."
+    },
+    "status": {
+      "draft": "Nog niet verstuurd",
+      "sending": "Wordt verstuurd",
+      "sent": "Wacht op handtekeningen",
+      "partially_signed": "Gedeeltelijk getekend",
+      "completed": "Door iedereen getekend",
+      "send_failed": "Versturen is niet gelukt",
+      "expired": "Vervallen zonder handtekening",
+      "voided": "Ingetrokken"
+    },
+    "send": {
+      "agreementDialogTitle": "De huurovereenkomst versturen",
+      "agreementDialogDescription": "Je huurder krijgt een link per e-mail en tekent in de browser. Jij tekent ook, en de getekende PDF komt hier terug.",
+      "keyReceiptDialogTitle": "Het sleutelontvangstbewijs versturen",
+      "keyReceiptDialogDescription": "Vertel Rentular welke sleutels overhandigd zijn en wanneer, dan stelt het het bewijs op dat jullie allebei tekenen.",
+      "recipientsHeading": "Wie gevraagd wordt te tekenen",
+      "recipientMissingEmail": "Van {name} staat er geen e-mailadres in het systeem, dus er is nergens om de ondertekenlink naartoe te sturen.",
+      "recipientFixHint": "Vul een e-mailadres in bij {name} en kom hier terug.",
+      "directionIn": "Sleutels aan de huurder gegeven",
+      "directionOut": "Sleutels door de huurder teruggegeven",
+      "handoverDate": "Datum van de overdracht",
+      "keysHeading": "Sleutels, badges en afstandsbedieningen",
+      "keyDescription": "Wat het opent",
+      "keyCount": "Hoeveel",
+      "addKey": "Een sleutel toevoegen",
+      "metersHeading": "Meterstanden (optioneel)",
+      "meterName": "Meter",
+      "meterIndex": "Stand",
+      "addMeter": "Een meterstand toevoegen",
+      "lockHeading": "Sloten",
+      "lockNone": "Er is geen slot vervangen",
+      "lockByLandlord": "De verhuurder heeft een slot vervangen",
+      "lockByTenant": "De huurder heeft een slot vervangen",
+      "remove": "Deze regel verwijderen",
+      "routeGenerate": "Opstellen uit dit contract",
+      "routeGenerateHint": "Correct voor {region} en voor dit contracttype, in de eigen taal van je huurder.",
+      "routeUpload": "Mijn eigen overeenkomst opladen",
+      "routeUploadHint": "Een PDF die je al hebt. Rentular zet er zijn eigen handtekeningpagina achteraan.",
+      "sendButton": "Versturen ter ondertekening",
+      "sending": "Bezig met versturen...",
+      "inventoryNote": "Dit bewijs legt vast dat de sleutels op de datum hierboven overhandigd zijn. Het is geen plaatsbeschrijving en komt niet in de plaats van een plaatsbeschrijving.",
+      "annexNote": "De wetgeving van {region} eist dat de officiële toelichting bij dit contract gevoegd wordt. Rentular voegt ze niet toe. Bezorg ze samen met het contract aan je huurder."
+    },
+    "clauses": {
+      "heading": "Optionele clausules",
+      "unavailableHeading": "Niet mogelijk op dit contract",
+      "verdictsFor": "Beoordeeld voor {region}, {leaseType}",
+      "none": "Voor dit contracttype zijn er geen optionele clausules.",
+      "name": {
+        "pets_banned": "Huisdieren niet toegelaten",
+        "pets_conditional": "Huisdieren toegelaten zolang ze geen overlast of schade veroorzaken",
+        "tenant_year_one_no_indemnity": "Huurder mag in het eerste jaar opzeggen zonder opzegvergoeding",
+        "landlord_year_one_exit": "Verhuurder mag de huur in het eerste jaar beëindigen",
+        "inventory_fixed_expert": "Eén aangeduide deskundige maakt beide plaatsbeschrijvingen op",
+        "subletting_banned": "Onderhuur en overdracht niet toegelaten",
+        "tenant_insurance": "Huurder verzekert zich tegen brand- en waterschade, met jaarlijks bewijs",
+        "smoking_banned": "Roken niet toegelaten",
+        "garden_maintenance": "Wie de tuin onderhoudt en wie de kleine herstellingen doet",
+        "inventory_deadline": "Termijn voor de intredende plaatsbeschrijving",
+        "tenant_works": "Werken en verbouwingen door de huurder",
+        "house_rules": "Huishoudelijk reglement en beslissingen van de mede-eigendom gelden",
+        "student_tacit_renewal": "De studentenhuurovereenkomst wordt stilzwijgend verlengd",
+        "student_separate_charges": "Kosten apart aangerekend naast de huur"
+      },
+      "reason": {
+        "pets_banned": {
+          "flanders": "Het Vlaamse Woninghuurdecreet zegt niets over dieren, dus een algemeen verbod steunt alleen op het gemeen recht. Een rechter zal zo'n verbod wellicht niet volgen, en de clausule over overlast en schade is de versie die standhoudt.",
+          "wallonia": "Ook het Waalse huurdecreet zegt niets over dieren, dus een algemeen verbod steunt alleen op het gemeen recht. Een rechter zal zo'n verbod wellicht niet volgen, en de clausule over overlast en schade is de versie die standhoudt.",
+          "brussels": "Een clausule die het houden van een huisdier gewoon verbiedt, is ongeldig voor contracten die vanaf 1 november 2024 gesloten of hernieuwd zijn. Voorwaarden over overlast blijven wel geldig, dus druk in de plaats de clausule over overlast en schade af."
+        },
+        "pets_conditional": {
+          "flanders": "Voorwaarden over overlast en schade houden in Vlaanderen wel stand, waar een algemeen verbod dat niet doet. Dit is de versie om af te drukken.",
+          "wallonia": "Wallonië heeft geen wetgeving over dieren, en een clausule die rond overlast en schade opgebouwd is, is degene die een rechter zal volgen. Dit is de versie om af te drukken.",
+          "brussels": "De Brusselse Huisvestingscode laat uitdrukkelijk toe om het houden van een dier afhankelijk te maken van de afwezigheid van overlast, en om het aantal of de soort op redelijke gronden te beperken."
+        },
+        "tenant_year_one_no_indemnity": {
+          "flanders": "De opzegvergoeding is een vordering van de verhuurder zelf, dus ervan afzien is een toegeving in het voordeel van de huurder. Het Vlaamse huurrecht verbiedt alleen afwijkingen die tegen de huurder ingaan.",
+          "wallonia": "Het Waalse huurrecht beschermt de huurder, dus een verhuurder mag afstand doen van een eigen vordering. De opzegvergoeding is precies zo'n vordering en die afstand houdt stand.",
+          "brussels": "De Brusselse Huisvestingscode is dwingend in het voordeel van de huurder, dus een verhuurder mag afstand doen van een vergoeding die hem anders toekomt. Op een studentenhuurcontract voegt de clausule niets toe, want de Code geeft daar al een opzeg zonder vergoeding."
+        },
+        "landlord_year_one_exit": {
+          "flanders": "Het Vlaamse Woninghuurdecreet somt de vroegtijdige opzegmogelijkheden van de verhuurder limitatief op, en een opzeg in het eerste jaar staat er niet bij. Afdrukken zou je een recht beloven dat je niet hebt.",
+          "wallonia": "Het Waalse huurdecreet somt de vroegtijdige opzegmogelijkheden van de verhuurder limitatief op, en een opzeg in het eerste jaar staat er niet bij. Voor een kortlopend contract gaat het nog verder en laat het een vroegtijdige opzeg pas na het eerste jaar toe, op één grond, met opzegtermijn en een vergoeding.",
+          "brussels": "De Brusselse Huisvestingscode somt de vroegtijdige opzegmogelijkheden van de verhuurder limitatief op, en een opzeg in het eerste jaar staat er niet bij. De Code laat partijen die gronden uitsluiten of beperken, nooit uitbreiden."
+        },
+        "inventory_fixed_expert": {
+          "flanders": "De plaatsbeschrijving moet tegensprekelijk en op gezamenlijke kosten opgemaakt worden, en niets belet je om vooraf aan te duiden wie ze opmaakt. Duid ook een vervanger aan, want over negen jaar kan een deskundige ermee stoppen.",
+          "wallonia": "Een gezamenlijk aangeduide deskundige is uitdrukkelijk voorzien, op voorwaarde dat het ereloon in gelijke delen verdeeld wordt. Elke andere verdeling ten laste van de huurder wordt voor niet geschreven gehouden, dus gelijke delen is de enige veilige voorwaarde.",
+          "brussels": "De Brusselse Huisvestingscode laat beide partijen toe één gespecialiseerde derde aan te duiden en het ereloon onder elkaar te verdelen. De vaststelling bindt jullie contractueel, niet onaanvechtbaar, en dat is ook wat de clausuletekst zegt."
+        },
+        "subletting_banned": {
+          "flanders": "Het Vlaamse huurrecht beperkt onderhuur en overdracht al, dus de clausule herhaalt dat. Op een studentenhuurcontract blijft de wettelijke uitzondering voor uitwisselingsprogramma's en stages gelden.",
+          "wallonia": "Het Waalse huurrecht beperkt onderhuur en overdracht al, dus de clausule schrijft de regel uit in plaats van er iets aan toe te voegen.",
+          "brussels": "Onderhuur en overdracht zijn in de Brusselse Huisvestingscode al beperkt. De clausule mag die beperking herhalen, maar ze mag niet strenger zijn dan de Code zelf."
+        },
+        "tenant_insurance": {
+          "flanders": "Niets in het Vlaamse huurrecht belet je een verzekering tegen brand- en waterschade te eisen, met jaarlijks bewijs. Een huurder die zich niet verzekert, draagt de schade zelf.",
+          "wallonia": "Het Waalse huurrecht laat dit aan de partijen over, dus de verplichting houdt stand. Vraag het attest elk jaar op, want een clausule die niemand nakijkt, bewijst niets op de dag dat het telt.",
+          "brussels": "Sinds 1 november 2024 draagt een Brussels contract deze verplichting van rechtswege, dus de clausule herhaalt ze. Partijen kunnen er nog altijd van afwijken, daarom blijft het hier een keuze."
+        },
+        "smoking_banned": {
+          "flanders": "Geen enkele Vlaamse regel gaat over roken, dus een verbod botst met het privéleven van de huurder, net als een verbod op huisdieren. Een formulering rond overlast en schade houdt beter stand dan een plat verbod.",
+          "wallonia": "Ook Wallonië heeft geen regel over roken, dus dezelfde bedenking geldt: een plat verbod grijpt in op het privéleven. Formuleer het rond rookschade en overlast, dan maakt het meer kans.",
+          "brussels": "De Brusselse Huisvestingscode zegt niets over roken, en de regel over huisdieren in diezelfde Code laat zien hoe een algemeen verbod op privégedrag onthaald wordt. Koppel de clausule in de plaats aan rookschade en overlast."
+        },
+        "garden_maintenance": {
+          "flanders": "De verdeling tussen jullie twee moet binnen de Vlaamse lijst van kleine herstellingen blijven. Vlaanderen publiceert een aparte lijst voor studentenhuurcontracten, kijk dus na welke van de twee geldt.",
+          "wallonia": "De verdeling moet binnen de Waalse regels over onderhoud en kleine herstellingen blijven. De clausule mag uitschrijven wie wat doet, ze mag geen herstelling van jouw kant naar die van de huurder verschuiven.",
+          "brussels": "De verdeling moet binnen blijven wat de Brusselse Huisvestingscode over onderhoud en kleine herstellingen zegt. Schrijf de tuin, de dakgoten en de schoorsteen uit, want daar beginnen de discussies."
+        },
+        "inventory_deadline": {
+          "flanders": "Je mag een datum vastleggen voor de intredende plaatsbeschrijving, maar niet later dan de wettelijke maand bewoning. In Vlaanderen kan een rechter alleen om de aanstelling van een deskundige gevraagd worden voor die maand verstreken is.",
+          "wallonia": "Je mag een datum vastleggen voor de intredende plaatsbeschrijving, zolang die binnen de eerste maand bewoning valt. Een latere datum in de clausule heeft geen gevolg, kies er dus een die ruimte laat om te verzetten.",
+          "brussels": "Je mag een datum vastleggen voor de intredende plaatsbeschrijving, zolang die binnen de eerste maand bewoning valt. Voor een Brussels contract zet je de meternummers en de EAN-codes in diezelfde plaatsbeschrijving."
+        },
+        "tenant_works": {
+          "flanders": "Het Vlaamse huurrecht laat dit aan de partijen over, dus je mag vastleggen hoe de huurder toestemming vraagt en wat er met de werken gebeurt op het einde van het contract.",
+          "wallonia": "Het Waalse huurrecht laat dit aan de partijen over. Zet op papier of de werken op het einde zonder vergoeding blijven, want stilzwijgen is net wat een rechter achteraf moet invullen.",
+          "brussels": "Je mag vastleggen hoe de huurder toestemming vraagt en wat er op het einde met de werken gebeurt. Op een negenjarig contract moet de clausule de energie- en toegankelijkheidswerken van de verhuurder zelf onaangeroerd laten."
+        },
+        "house_rules": {
+          "flanders": "Gebruikelijk voor een appartement in een mede-eigendom. Een huurder is alleen gebonden door reglementen die hij gekregen heeft, voeg het huishoudelijk reglement dus bij het contract.",
+          "wallonia": "Gebruikelijk voor een appartement in een mede-eigendom. In Wallonië werkt de clausule zolang het reglement mee met het contract gaat: niemand is gebonden door een document dat hij nooit gezien heeft.",
+          "brussels": "Gebruikelijk voor een appartement in een mede-eigendom. Voeg in Brussel het reglement en de beslissingen van de mede-eigendom waarop je je beroept bij, anders is de huurder er niet door gebonden."
+        },
+        "student_tacit_renewal": {
+          "flanders": "Een clausule over stilzwijgende verlenging in een Vlaams studentenhuurcontract wordt voor niet geschreven gehouden. Een verlenging moet telkens opnieuw afgesproken worden, schriftelijk.",
+          "wallonia": "Het Waalse decreet regelt het einde en de verlenging van een studentenhuurcontract zelf, dus een clausule daarover voegt niets toe en kan alleen maar in strijd komen met de regel.",
+          "brussels": "De Brusselse Huisvestingscode regelt het einde en de verlenging van een studentenhuurcontract zelf, dus een clausule daarover voegt niets toe en kan alleen maar in strijd komen met de Code."
+        },
+        "student_separate_charges": {
+          "flanders": "Een Vlaams studentenhuurcontract moet een all-in huurprijs dragen die het gebruik en alle kosten dekt, behalve het verbruik van energie, water en telecom en de belasting op tweede verblijven. Kosten kunnen er niet bovenop aangerekend worden.",
+          "wallonia": "De all-in regel voor studentenhuur bestaat alleen in Vlaanderen. Een Waals contract moet wel zeggen wat de kosten dekken en hoe ze berekend worden, dus die gegevens horen in de clausule.",
+          "brussels": "De all-in regel voor studentenhuur bestaat alleen in Vlaanderen, dus op een Brussels contract mogen de kosten naast de huur staan. Zeg wel wat ze dekken, anders heeft de huurder niets om de afrekening aan te toetsen."
+        }
+      }
+    },
+    "verdict": {
+      "enforceable": "Afdwingbaar",
+      "permitted_unenforceable": "Toegelaten, niet afdwingbaar",
+      "void": "Niet toegelaten op dit contract"
+    },
+    "upload": {
+      "drop": "Sleep je PDF hierheen",
+      "pick": "of kies een bestand",
+      "fileChosen": "{name} gekozen",
+      "limits": "Alleen PDF, hoogstens 4 MB (4.000.000 bytes).",
+      "signaturePageNote": "Rentular zet zijn eigen handtekeningpagina achteraan je PDF, zodat de handtekeningvakken staan waar Rentular ze getekend heeft en niet waar wij ze in jouw opmaak gegokt hadden."
+    },
+    "paste": {
+      "title": "Een sleutel met de hand plakken",
+      "intro": "Dit is de weg naar binnen als de goedkeuringsmail nooit aankomt. Normaal krijg je helemaal geen sleutel in handen. Als support je hierheen gestuurd heeft: maak in Holosign een sleutel aan onder Settings, API Key, en plak die hieronder. Rentular bewaart hem versleuteld en toont hem je nooit meer.",
+      "fieldLabel": "Holosign API-sleutel",
+      "fieldHint": "Begint met hsk_live_. Rentular toont hem je nooit meer.",
+      "saveButton": "Sleutel bewaren",
+      "badKey": "Holosign aanvaardt die sleutel niet. Kijk na of je hem volledig gekopieerd hebt, hsk_live_ inbegrepen, en of je sindsdien geen nieuwere hebt aangemaakt: een nieuwe sleutel trekt de vorige meteen in."
+    },
+    "toasts": {
+      "requestSent": "De aanvraag is onderweg. Kijk uit naar de e-mail van Holosign.",
+      "connected": "Je ondertekenaccount is gekoppeld.",
+      "disconnected": "Ontkoppeld. De sleutel is uit Rentular verwijderd.",
+      "sent": "De ondertekenlink is onderweg.",
+      "withdrawn": "Ingetrokken. De ondertekenlink werkt niet meer.",
+      "keySaved": "De sleutel is bewaard en je ondertekenaccount is gekoppeld."
+    },
+    "errors": {
+      "QUOTA_EXCEEDED": "Je hebt alle vijf documenten gebruikt die je gratis Holosign-abonnement per maand toelaat. Er is niets verstuurd. Het abonnement zelf wijzig je in je eigen Holosign-account, niet in Rentular.",
+      "RATE_LIMITED": "Holosign verwerkt op dit moment te veel documenten tegelijk. Probeer het over {minutes} minuten opnieuw. Er is niets verstuurd en er is niets verbruikt.",
+      "FORBIDDEN": "Rentular kan Holosign op dit moment niet om een koppeling vragen. Dat ligt aan onze kant, niet aan die van jou, en er is hier niets dat je eraan kunt doen. Laat het ons weten via support, dan lossen we het op.",
+      "SEND_FORBIDDEN": "Holosign weigerde dit vanuit jouw account te versturen en zei niet waarom. Er is niets verstuurd. Meld je aan bij Holosign, kijk na of je account in orde is en verstuur dan opnieuw.",
+      "INVALID_STATE": "Dit document staat niet meer op die stap. Herlaad de pagina om te zien waar het staat.",
+      "IDEMPOTENCY_IN_PROGRESS": "Deze verzending wordt nog verwerkt. Geef het even en herlaad, in plaats van opnieuw te versturen.",
+      "VALIDATION_ERROR": "Holosign heeft dit document geweigerd omdat Rentular het verkeerd opgebouwd heeft. Er is niets verstuurd en aan het contract is niets veranderd. Laat het ons weten via support, met dit contract bij de hand.",
+      "INVALID_UPLOAD": "Dat bestand is geen PDF. Rentular leest de eerste bytes van het bestand, dus een hernoemd Word-document komt er niet door. Exporteer het als PDF en laad het opnieuw op.",
+      "ENCRYPTED_PDF": "Die PDF is met een wachtwoord beveiligd, dus Rentular kan er geen handtekeningpagina aan toevoegen. Open hem, bewaar een kopie zonder wachtwoord en laad die op.",
+      "FILE_TOO_LARGE": "Die PDF is groter dan 4 MB, en dat is het maximum dat Holosign aanvaardt. Bewaar hem opnieuw in lagere kwaliteit, of laat de bijlagen eruit en overhandig die apart.",
+      "FILE_TOO_LARGE_AFTER_SIGNATURE_PAGE": "Je PDF past op zich, maar niet zodra Rentular er zijn handtekeningpagina bij zet: samen gaan ze over de 4 MB die Holosign aanvaardt. Bewaar de PDF opnieuw in lagere kwaliteit, of laat de bijlagen eruit en overhandig die apart.",
+      "NO_FILE": "Kies eerst een PDF.",
+      "MISSING_PARTICULARS": "In dit contract ontbreken gegevens die de wet schriftelijk eist. Vul de gemarkeerde velden in en verstuur opnieuw. Er is niets verstuurd.",
+      "DEPOSIT_OVER_CAP": "De waarborg in dit contract is hoger dan de {months} maanden huur die de wet hier toelaat, dus Rentular drukt hem niet af. Verlaag de waarborg in het contract en verstuur opnieuw. Er is niets verstuurd.",
+      "CLAUSE_VOID": "Een van de gekozen clausules is niet toegelaten op dit contract. Herlaad de pagina en kies opnieuw. Er is niets verstuurd.",
+      "RECIPIENT_MISSING_EMAIL": "Iemand die moet tekenen heeft geen e-mailadres in het systeem. Vul het in en verstuur opnieuw. Er is niets verstuurd.",
+      "DOCUMENT_IN_FLIGHT": "Voor dit contract is er al zo'n document onderweg. Trek dat eerst in of gooi het weg, of wacht tot het afgerond is. Er is niets nieuws verstuurd.",
+      "NOT_CONNECTED": "Er is nog geen ondertekenaccount gekoppeld, dus er is niets verstuurd.",
+      "PROVIDER_DOCUMENT_GONE": "Holosign heeft dit document niet onder het account dat nu gekoppeld is, dus Rentular heeft het hier afgesloten. Als het al ter ondertekening verstuurd was vanuit een ander Holosign-account, kan het daar nog openstaan. Je kunt een nieuw document klaarmaken.",
+      "INTERNAL_ERROR": "Holosign kon dit nu niet verwerken. Herlaad de pagina en kijk waar het document staat voor je opnieuw verstuurt, want een verzending die vastliep kan toch doorgegaan zijn.",
+      "failed": "Dat is niet gelukt. Herlaad de pagina en kijk waar het document staat voor je het opnieuw probeert, want van hieruit kunnen we niet zien of het verstuurd is. Laat het ons weten via support als het blijft gebeuren."
+    },
+    "particulars": {
+      "heading": "Gegevens die dit contract nog nodig heeft",
+      "hint": "De wetgeving van {region} eist deze gegevens in een schriftelijk huurcontract. Rentular heeft ze niet, dus vragen we ze hier één keer en drukken we ze af in het document.",
+      "label": {
+        "premisesDescription": "Verhuurde ruimtes en delen",
+        "permittedActivity": "Toegelaten activiteit",
+        "nationalRegister": "Rijksregisternummer van {name}",
+        "birthDate": "Geboortedatum van {name}",
+        "birthPlace": "Geboorteplaats van {name}",
+        "secondGivenName": "Tweede voornaam van {name}",
+        "enterpriseNumber": "Ondernemingsnummer van {name}",
+        "epcCertificateDate": "Datum van het laatste energiecertificaat",
+        "epcIndex": "Energieprestatie-index",
+        "referenceRent": "Referentiehuurprijs volgens loyers.brussels",
+        "chargesBreakdown": "Wat de kosten dekken",
+        "meters": "Meternummers en EAN-codes",
+        "inventoryExpertName": "Naam van de deskundige voor beide plaatsbeschrijvingen",
+        "domicile": "Woonplaats van {name}",
+        "registeredOffice": "Maatschappelijke zetel van {name}",
+        "metersKind": "Meters voor water, gas en elektriciteit",
+        "chargesType": "Hoe de kosten aangerekend worden",
+        "chargesAllocation": "Hoe de kosten berekend en verdeeld worden",
+        "chargesCommon": "Gemeenschappelijke kosten: wat ze dekken en het bedrag per maand",
+        "chargesPrivate": "Private kosten: wat ze dekken en het bedrag per maand",
+        "quotities": "Aandelen (quotiteiten) van dit pand in de mede-eigendom"
+      },
+      "option": {
+        "metersKind": {
+          "individual": "Individuele meters",
+          "collective": "Collectieve meters",
+          "mixed": "Deels individueel, deels collectief"
+        },
+        "chargesType": {
+          "fixed": "Vast forfait",
+          "provision": "Voorschotten met afrekening van de werkelijke kosten"
+        }
+      },
+      "noSecondGivenName": "{name} heeft maar één voornaam",
+      "noCommonCharges": "Er zijn geen gemeenschappelijke kosten",
+      "noPrivateCharges": "Er zijn geen private kosten",
+      "noCoOwnership": "Dit pand maakt geen deel uit van een mede-eigendom",
+      "domicileHint": "Overgenomen van het adres in het systeem. Kijk na of {name} daar officieel ingeschreven is en pas het anders aan.",
+      "registerOrBirthHint": "Geef het rijksregisternummer. Heb je dat niet, geef dan de geboortedatum en de geboorteplaats."
+    },
+    "region": {
+      "flanders": "Vlaanderen",
+      "wallonia": "Wallonië",
+      "brussels": "Brussel"
+    },
+    "role": {
+      "tenant": "Huurder",
+      "landlord": "Verhuurder"
     }
   }
 }

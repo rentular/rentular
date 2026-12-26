@@ -659,7 +659,8 @@
     "resetTemplate": "Rétablir le texte standard",
     "usingDefaultTemplate": "Texte standard",
     "customTemplate": "Texte personnalisé",
-    "followUpLoadError": "Impossible de charger vos paramètres de rappel."
+    "followUpLoadError": "Impossible de charger vos paramètres de rappel.",
+    "signingTab": "Signature"
   },
   "landing": {
     "navFeatures": "Fonctionnalites",
@@ -2164,6 +2165,320 @@
       "markedNoName": "{month} marqué comme payé manuellement ({method})",
       "undone": "Marquage comme payé de {month} annulé par {name}",
       "undoneNoName": "Marquage comme payé de {month} annulé"
+    }
+  },
+  "signing": {
+    "signatureType": "Signature électronique avancée, avec un certificat de finalisation SHA-256 et une piste d'audit.",
+    "common": {
+      "cancel": "Annuler",
+      "close": "Fermer"
+    },
+    "connect": {
+      "title": "Compte de signature",
+      "intro": "Rentular envoie le contrat de bail et le reçu de remise des clés depuis votre propre compte Holosign. Rentular ne signe rien à votre place et n'envoie rien depuis son propre compte. Vos locataires n'ont besoin d'aucun compte : ils signent dans le navigateur à partir d'un lien reçu par e-mail.",
+      "notConnected": "Vous n'avez pas encore connecté de compte de signature.",
+      "notConnectedHelp": "Rentular demande la connexion à Holosign, Holosign vous envoie un e-mail à approuver, et votre part s'arrête là. Vous ne voyez jamais de clé et n'en copiez aucune. Pas encore de compte Holosign ? En approuvant, vous en obtenez un gratuit.",
+      "connectButton": "Connecter le compte de signature",
+      "connectConfirmTitle": "Envoyer la demande de connexion ?",
+      "connectConfirmBody": "Holosign vous enverra un e-mail à {email}. Si vous approuvez, votre compte est connecté et Rentular récupère la clé lui-même. Si vous cliquez sur Refuser dans cet e-mail, Holosign bloque votre adresse pendant trente jours, et ni Rentular ni Holosign ne peut lever ce blocage. En cas de doute, fermez simplement l'e-mail.",
+      "connectConfirmAction": "Envoyer la demande",
+      "pending": "En attente de votre approbation",
+      "pendingSentTo": "Nous avons demandé à Holosign d'envoyer un e-mail à {email}.",
+      "pendingApproveBy": "Approuvez avant le {date}. Passé ce délai, la demande expire et vous pouvez redemander.",
+      "pendingNoEmail": "Pas encore d'e-mail ? Holosign ne nous dit pas s'il est parti, et retient tout ce qui dépasse vingt-cinq par jour pour l'ensemble de Rentular. Regardez dans vos spams, puis redemandez demain. Ne cliquez surtout pas sur Refuser.",
+      "askAgainButton": "Redemander",
+      "askAgainTomorrow": "Redemander aujourd'hui n'envoie pas de deuxième e-mail. Si Holosign a retenu le premier, une nouvelle demande à partir de demain le fait partir.",
+      "approved": "Approuvé. Rentular termine la connexion.",
+      "connected": "Connecté",
+      "connectedSince": "Connecté le",
+      "requestLabel": "Demande",
+      "declinedTitle": "Vous avez refusé cette connexion",
+      "declinedBody": "Vous avez refusé la connexion le {declinedAt}. Holosign garde cette adresse bloquée jusqu'au {lockedUntil} et personne ne peut raccourcir ce délai, ni Rentular ni Holosign. Redemandez à partir du {lockedUntil}, ou connectez une autre adresse e-mail dès maintenant.",
+      "useOtherEmailButton": "Utiliser une autre adresse e-mail",
+      "expiredTitle": "La demande a expiré",
+      "expiredBody": "Cette demande n'a pas été approuvée dans les sept jours accordés par Holosign, elle a donc expiré. Rien n'est bloqué et rien n'a mal tourné. Redemandez et un nouvel e-mail partira.",
+      "reconnectTitle": "Reconnectez votre compte de signature",
+      "reconnectBody": "Votre compte de signature n'est plus connecté. Rien n'a été envoyé. Reconnectez-le et le document partira tel quel.",
+      "reconnectButton": "Reconnecter",
+      "disconnectButton": "Déconnecter",
+      "disconnectTitle": "Déconnecter le compte de signature ?",
+      "disconnectAction": "Déconnecter",
+      "disconnectBody": "Les documents déjà envoyés continuent chez Holosign et restent dans votre compte là-bas. Rentular supprime la clé qu'il détient, il ne peut donc plus rien envoyer jusqu'à une nouvelle connexion, et se reconnecter demande un nouvel e-mail d'approbation.",
+      "emailLabel": "Adresse e-mail à connecter",
+      "emailHint": "L'adresse refusée, {lockedEmail}, ne peut pas être utilisée avant le {lockedUntil}. Toute autre adresse où vous lisez votre courrier convient.",
+      "emailInvalid": "Cela ne ressemble pas à une adresse e-mail.",
+      "emailStillLocked": "C'est justement l'adresse que Holosign a bloquée. Utilisez-en une autre jusqu'au {lockedUntil}."
+    },
+    "documents": {
+      "title": "Documents à signer",
+      "agreementName": "Contrat de bail",
+      "keyReceiptName": "Reçu de remise des clés",
+      "sendButton": "Envoyer pour signature",
+      "sendAgainButton": "Renvoyer",
+      "withdrawButton": "Retirer",
+      "downloadButton": "Télécharger le PDF signé",
+      "openSettings": "Ouvrir les réglages de signature",
+      "withdrawAgreementTitle": "Retirer le contrat de bail ?",
+      "withdrawAgreementBody": "Le lien de signature cesse de fonctionner pour ceux qui n'ont pas encore signé. Les signatures déjà données restent dans votre piste d'audit chez Holosign. Un nouvel envoi est un envoi de plus et consomme donc un document supplémentaire de votre quota mensuel.",
+      "withdrawKeyReceiptTitle": "Retirer le reçu de remise des clés ?",
+      "withdrawKeyReceiptBody": "Le lien de signature cesse de fonctionner pour ceux qui n'ont pas encore signé, et ce bail se retrouve sans preuve signée de la remise. Les signatures déjà données restent dans votre piste d'audit chez Holosign. Un nouvel envoi est un envoi de plus et consomme donc un document supplémentaire de votre quota mensuel.",
+      "withdrawAction": "Retirer le document",
+      "emptyHeading": "Rien n'a encore été envoyé pour signature",
+      "emptyBody": "Rentular rédige le contrat de bail et le reçu de remise des clés à partir de ce bail, ou vous téléversez un contrat que vous avez déjà. Les deux partent séparément et votre locataire signe dans le navigateur, sans compte.",
+      "notConnectedHint": "Connectez votre compte de signature une fois et vous enverrez les deux documents d'ici.",
+      "signedBy": "Signé : {names}",
+      "awaitingFrom": "Doit encore signer : {names}",
+      "expiresOn": "Le lien de signature expire le {date}.",
+      "expiredOn": "Expiré le {date}, personne n'avait signé.",
+      "completedOn": "Signé par tous le {date}.",
+      "waitingToSend": "Ce document est prêt et n'est pas encore parti. Renvoyez-le et il partira tel quel.",
+      "discardButton": "Supprimer",
+      "discardConfirmTitle": "Supprimer ce document ?",
+      "discardConfirmBody": "Il n'a jamais été envoyé, personne n'a donc rien reçu. Vous pourrez ensuite en préparer un nouveau.",
+      "undelivered": "Rentular n'a pas pu envoyer le document signé par e-mail à {names}. Téléchargez-le et transmettez-le vous-même.",
+      "incompleteDraft": "Ce document n'a pas été enregistré en entier et ne peut donc pas être envoyé. Supprimez-le et préparez-en un nouveau. Rien n'a été envoyé.",
+      "sendingSlow": "Rentular vérifie encore auprès de Holosign si ce document est parti. La vérification a lieu tous les quarts d'heure, cela peut donc prendre jusqu'à vingt minutes. Vous n'avez rien à faire."
+    },
+    "status": {
+      "draft": "Pas encore envoyé",
+      "sending": "Envoi en cours",
+      "sent": "En attente de signatures",
+      "partially_signed": "Partiellement signé",
+      "completed": "Signé par tous",
+      "send_failed": "L'envoi n'a pas abouti",
+      "expired": "Expiré sans signature",
+      "voided": "Retiré"
+    },
+    "send": {
+      "agreementDialogTitle": "Envoyer le contrat de bail",
+      "agreementDialogDescription": "Votre locataire reçoit un lien par e-mail et signe dans le navigateur. Vous signez aussi, et le PDF signé revient ici.",
+      "keyReceiptDialogTitle": "Envoyer le reçu de remise des clés",
+      "keyReceiptDialogDescription": "Indiquez à Rentular quelles clés ont été remises et quand, et il rédige le reçu que vous signerez tous les deux.",
+      "recipientsHeading": "Qui sera invité à signer",
+      "recipientMissingEmail": "Aucune adresse e-mail n'est enregistrée pour {name}, il n'y a donc nulle part où envoyer le lien de signature.",
+      "recipientFixHint": "Ajoutez une adresse e-mail à {name} et revenez ici.",
+      "directionIn": "Clés remises au locataire",
+      "directionOut": "Clés rendues par le locataire",
+      "handoverDate": "Date de la remise",
+      "keysHeading": "Clés, badges et télécommandes",
+      "keyDescription": "Ce que cela ouvre",
+      "keyCount": "Combien",
+      "addKey": "Ajouter une clé",
+      "metersHeading": "Relevés de compteurs (facultatif)",
+      "meterName": "Compteur",
+      "meterIndex": "Index",
+      "addMeter": "Ajouter un relevé",
+      "lockHeading": "Serrures",
+      "lockNone": "Aucune serrure n'a été changée",
+      "lockByLandlord": "Le bailleur a changé une serrure",
+      "lockByTenant": "Le locataire a changé une serrure",
+      "remove": "Supprimer cette ligne",
+      "routeGenerate": "Générer à partir de ce bail",
+      "routeGenerateHint": "Correct pour {region} et pour ce type de bail, dans la langue de votre locataire.",
+      "routeUpload": "Téléverser mon propre contrat",
+      "routeUploadHint": "Un PDF que vous avez déjà. Rentular y ajoute sa propre page de signature à la fin.",
+      "sendButton": "Envoyer pour signature",
+      "sending": "Envoi en cours...",
+      "inventoryNote": "Ce reçu atteste que les clés ont changé de mains à la date indiquée. Ce n'est pas un état des lieux et il n'en tient pas lieu.",
+      "annexNote": "La législation de {region} exige que l'annexe explicative officielle soit jointe à ce bail. Rentular ne la joint pas. Remettez-la à votre locataire avec le bail."
+    },
+    "clauses": {
+      "heading": "Clauses optionnelles",
+      "unavailableHeading": "Impossible sur ce bail",
+      "verdictsFor": "Apprécié pour {region}, {leaseType}",
+      "none": "Aucune clause optionnelle n'est proposée pour ce type de bail.",
+      "name": {
+        "pets_banned": "Animaux non autorisés",
+        "pets_conditional": "Animaux autorisés s'ils ne causent ni nuisance ni dégâts",
+        "tenant_year_one_no_indemnity": "Le locataire peut partir la première année sans indemnité",
+        "landlord_year_one_exit": "Le bailleur peut mettre fin au bail la première année",
+        "inventory_fixed_expert": "Un expert désigné établit les deux états des lieux",
+        "subletting_banned": "Sous-location et cession non autorisées",
+        "tenant_insurance": "Le locataire s'assure contre l'incendie et les dégâts des eaux, avec preuve annuelle",
+        "smoking_banned": "Interdiction de fumer",
+        "garden_maintenance": "Qui entretient le jardin et qui fait les petites réparations",
+        "inventory_deadline": "Délai pour l'état des lieux d'entrée",
+        "tenant_works": "Travaux et transformations par le locataire",
+        "house_rules": "Le règlement d'ordre intérieur et les décisions de la copropriété s'appliquent",
+        "student_tacit_renewal": "Le bail étudiant se reconduit tacitement",
+        "student_separate_charges": "Charges facturées séparément du loyer"
+      },
+      "reason": {
+        "pets_banned": {
+          "flanders": "Le décret flamand ne dit rien des animaux, un interdit général ne repose donc que sur le droit commun. Un juge le suivra difficilement, et la clause sur les nuisances et les dégâts est la version qui tient.",
+          "wallonia": "Le décret wallon ne parle pas davantage des animaux, un interdit général ne repose donc que sur le droit commun. Un juge le suivra difficilement, et la clause sur les nuisances et les dégâts est la version qui tient.",
+          "brussels": "Une clause qui interdit purement et simplement la détention d'un animal n'est pas valable pour les baux conclus ou renouvelés à partir du 1er novembre 2024. Les conditions relatives aux nuisances restent valables : imprimez plutôt la clause sur les nuisances et les dégâts."
+        },
+        "pets_conditional": {
+          "flanders": "En Flandre, des conditions portant sur les nuisances et les dégâts tiennent là où un interdit général ne tient pas. C'est la version à imprimer.",
+          "wallonia": "La Wallonie n'a pas de législation sur les animaux, et une clause construite autour des nuisances et des dégâts est celle qu'un juge suivra. C'est la version à imprimer.",
+          "brussels": "Le Code bruxellois du logement permet expressément de conditionner la détention d'un animal à l'absence de nuisance et de limiter raisonnablement le nombre ou les espèces."
+        },
+        "tenant_year_one_no_indemnity": {
+          "flanders": "L'indemnité de rupture anticipée est une créance du bailleur, y renoncer est donc une concession en faveur du locataire. Le droit flamand n'interdit que les dérogations qui jouent contre le locataire.",
+          "wallonia": "Le droit wallon protège le locataire : un bailleur peut donc renoncer à une créance qui lui appartient. L'indemnité en est précisément une, et la renonciation tient.",
+          "brussels": "Le Code bruxellois du logement est impératif en faveur du locataire : un bailleur peut donc renoncer à une indemnité qui lui reviendrait. Sur un bail étudiant, la clause n'ajoute rien, le Code prévoyant déjà un préavis sans indemnité."
+        },
+        "landlord_year_one_exit": {
+          "flanders": "Le décret flamand énumère de manière exhaustive les congés anticipés du bailleur, et un congé la première année n'en fait pas partie. L'imprimer vous promettrait un droit que vous n'avez pas.",
+          "wallonia": "Le décret wallon énumère de manière exhaustive les congés anticipés du bailleur, et un congé la première année n'en fait pas partie. Pour un bail de courte durée, il va plus loin : le congé anticipé n'est possible qu'après la première année, pour un seul motif, avec préavis et indemnité.",
+          "brussels": "Le Code bruxellois du logement énumère de manière exhaustive les congés anticipés du bailleur, et un congé la première année n'en fait pas partie. Le Code permet aux parties d'exclure ou de limiter ces motifs, jamais d'en ajouter."
+        },
+        "inventory_fixed_expert": {
+          "flanders": "L'état des lieux doit être contradictoire et établi à frais communs, et rien ne vous empêche de désigner à l'avance qui l'établit. Prévoyez aussi un remplaçant : sur neuf ans, un expert peut cesser son activité.",
+          "wallonia": "La désignation conjointe d'un expert est expressément prévue, à condition que les honoraires soient partagés à parts égales. Toute autre répartition mise à charge du locataire est réputée non écrite : les parts égales sont la seule condition sûre.",
+          "brussels": "Le Code bruxellois du logement permet aux deux parties de désigner un tiers spécialisé et de partager ses honoraires. Le constat vous lie contractuellement, sans être à l'abri de toute contestation, et c'est ce que dit le texte de la clause."
+        },
+        "subletting_banned": {
+          "flanders": "Le droit flamand limite déjà la sous-location et la cession, la clause ne fait donc que le répéter. Sur un bail étudiant, l'exception légale pour les programmes d'échange et les stages reste d'application.",
+          "wallonia": "Le droit wallon limite déjà la sous-location et la cession : la clause explicite la règle plutôt qu'elle n'y ajoute quelque chose.",
+          "brussels": "La sous-location et la cession sont déjà limitées par le Code bruxellois du logement. La clause peut répéter cette limite, elle ne peut pas la durcir."
+        },
+        "tenant_insurance": {
+          "flanders": "Rien dans le droit flamand ne vous empêche d'exiger une couverture contre l'incendie et les dégâts des eaux, avec une preuve annuelle. Un locataire qui ne s'assure pas supporte lui-même le dommage.",
+          "wallonia": "Le droit wallon laisse ce point aux parties, l'obligation tient donc. Réclamez l'attestation chaque année : une clause que personne ne contrôle ne prouve rien le jour où cela compte.",
+          "brussels": "Depuis le 1er novembre 2024, un bail bruxellois comporte cette obligation par défaut : la clause ne fait que la rappeler. Les parties peuvent toujours en convenir autrement, c'est pourquoi cela reste un choix ici."
+        },
+        "smoking_banned": {
+          "flanders": "Aucune règle flamande ne traite du tabac, une interdiction se heurte donc à la vie privée du locataire, comme pour les animaux. Une formulation axée sur les nuisances et les dégâts tient mieux qu'une interdiction sèche.",
+          "wallonia": "La Wallonie n'a pas non plus de règle sur le tabac : la même objection vaut, une interdiction sèche touche à la vie privée. Formulez-la autour des dégâts de fumée et des nuisances, elle aura plus de chances.",
+          "brussels": "Le Code bruxellois du logement ne dit rien du tabac, et la règle sur les animaux dans ce même Code montre comment est accueilli un interdit général portant sur la vie privée. Rattachez plutôt la clause aux dégâts de fumée et aux nuisances."
+        },
+        "garden_maintenance": {
+          "flanders": "La répartition entre vous deux doit rester dans les limites de la liste flamande des petites réparations. La Flandre publie une liste distincte pour les baux étudiants : vérifiez laquelle s'applique.",
+          "wallonia": "La répartition doit rester dans les limites des règles wallonnes sur l'entretien et les petites réparations. La clause peut préciser qui fait quoi, elle ne peut pas faire passer une réparation de votre côté à celui du locataire.",
+          "brussels": "La répartition doit rester dans ce que le Code bruxellois du logement prévoit en matière d'entretien et de petites réparations. Détaillez le jardin, les gouttières et la cheminée : c'est là que naissent les discussions."
+        },
+        "inventory_deadline": {
+          "flanders": "Vous pouvez fixer une date pour l'état des lieux d'entrée, mais pas au-delà du mois d'occupation prévu par la loi. En Flandre, le juge ne peut être saisi pour désigner un expert qu'avant l'expiration de ce mois.",
+          "wallonia": "Vous pouvez fixer une date pour l'état des lieux d'entrée, pour autant qu'elle tombe dans le premier mois d'occupation. Une date plus tardive dans la clause est sans effet : choisissez-en une qui laisse la place à un report.",
+          "brussels": "Vous pouvez fixer une date pour l'état des lieux d'entrée, pour autant qu'elle tombe dans le premier mois d'occupation. Pour un bail bruxellois, faites figurer les numéros de compteur et les codes EAN dans le même état des lieux."
+        },
+        "tenant_works": {
+          "flanders": "Le droit flamand laisse ce point aux parties : vous pouvez donc fixer comment le locataire demande l'autorisation et ce qu'il advient des travaux à la fin du bail.",
+          "wallonia": "Le droit wallon laisse ce point aux parties. Écrivez si les travaux restent sans indemnité à la fin, car c'est le silence qu'un juge devra combler ensuite.",
+          "brussels": "Vous pouvez fixer comment le locataire demande l'autorisation et ce qu'il advient des travaux à la fin. Sur un bail de neuf ans, la clause doit laisser intacts les travaux d'énergie et d'accessibilité du bailleur lui-même."
+        },
+        "house_rules": {
+          "flanders": "Usuel pour un appartement en copropriété. Un locataire n'est tenu que par les règles qui lui ont été remises : annexez donc le règlement d'ordre intérieur au bail.",
+          "wallonia": "Usuel pour un appartement en copropriété. En Wallonie, la clause fonctionne tant que le règlement accompagne le bail : nul n'est lié par un document qu'il n'a jamais vu.",
+          "brussels": "Usuel pour un appartement en copropriété. À Bruxelles, annexez le règlement et les décisions de copropriété que vous invoquez, sinon le locataire n'en est pas tenu."
+        },
+        "student_tacit_renewal": {
+          "flanders": "Une clause de reconduction tacite dans un bail étudiant flamand est réputée non écrite. La reconduction doit être convenue à nouveau chaque fois, par écrit.",
+          "wallonia": "Le décret wallon règle lui-même la fin et la reconduction du bail étudiant : une clause à ce sujet n'ajoute rien et ne peut que finir par contredire le texte.",
+          "brussels": "Le Code bruxellois du logement règle lui-même la fin et la reconduction du bail étudiant : une clause à ce sujet n'ajoute rien et ne peut que finir par contredire le Code."
+        },
+        "student_separate_charges": {
+          "flanders": "Un bail étudiant flamand doit prévoir un loyer tout compris couvrant la jouissance et tous les frais, à l'exception des consommations d'énergie, d'eau et de télécoms et de la taxe sur les secondes résidences. Les charges ne peuvent pas être facturées en plus.",
+          "wallonia": "La règle du tout compris pour les baux étudiants n'existe qu'en Flandre. Un bail wallon doit en revanche indiquer ce que couvrent les charges et comment elles sont calculées : la clause doit donc porter ce détail.",
+          "brussels": "La règle du tout compris pour les baux étudiants n'existe qu'en Flandre : sur un bail bruxellois, les charges peuvent donc figurer à côté du loyer. Précisez ce qu'elles couvrent, sinon le locataire n'a rien pour vérifier le décompte."
+        }
+      }
+    },
+    "verdict": {
+      "enforceable": "Opposable",
+      "permitted_unenforceable": "Autorisée, non opposable",
+      "void": "Non autorisée sur ce bail"
+    },
+    "upload": {
+      "drop": "Déposez votre PDF ici",
+      "pick": "ou choisissez un fichier",
+      "fileChosen": "{name} sélectionné",
+      "limits": "PDF uniquement, 4 Mo au maximum (4 000 000 octets).",
+      "signaturePageNote": "Rentular ajoute sa propre page de signature à la fin de votre PDF, de sorte que les cadres de signature se trouvent là où Rentular les a dessinés et non là où nous les aurions devinés dans votre mise en page."
+    },
+    "paste": {
+      "title": "Coller une clé à la main",
+      "intro": "C'est la voie d'entrée lorsque l'e-mail d'approbation n'arrive jamais. Normalement, vous ne touchez aucune clé. Si le support vous a envoyé ici, générez une clé dans Holosign sous Settings, API Key, et collez-la ci-dessous. Rentular la conserve chiffrée et ne vous la montre plus jamais.",
+      "fieldLabel": "Clé API Holosign",
+      "fieldHint": "Commence par hsk_live_. Rentular ne vous la remontre jamais.",
+      "saveButton": "Enregistrer la clé",
+      "badKey": "Holosign n'a pas accepté cette clé. Vérifiez que vous l'avez copiée en entier, hsk_live_ compris, et que vous n'en avez pas généré une plus récente depuis, car générer une clé révoque la précédente."
+    },
+    "toasts": {
+      "requestSent": "La demande est partie. Guettez l'e-mail de Holosign.",
+      "connected": "Votre compte de signature est connecté.",
+      "disconnected": "Déconnecté. La clé a été supprimée de Rentular.",
+      "sent": "Le lien de signature est en route.",
+      "withdrawn": "Retiré. Le lien de signature ne fonctionne plus.",
+      "keySaved": "La clé est enregistrée et votre compte de signature est connecté."
+    },
+    "errors": {
+      "QUOTA_EXCEEDED": "Vous avez utilisé les cinq documents que votre plan gratuit Holosign autorise par mois. Rien n'a été envoyé. Le plan lui-même se change dans votre propre compte Holosign, pas dans Rentular.",
+      "RATE_LIMITED": "Holosign traite trop de documents à la fois en ce moment. Réessayez dans {minutes} minutes. Rien n'a été envoyé et rien n'a été consommé.",
+      "FORBIDDEN": "Rentular ne peut pas demander de connexion à Holosign pour le moment. Cela vient de chez nous, pas de chez vous, et rien de ce que vous faites ici n'y changera quelque chose. Signalez-le au support et nous le réglerons.",
+      "SEND_FORBIDDEN": "Holosign a refusé d'envoyer ce document depuis votre compte, sans préciser pourquoi. Rien n'a été envoyé. Connectez-vous à Holosign, vérifiez que votre compte est en ordre, puis renvoyez.",
+      "INVALID_STATE": "Ce document n'en est plus à cette étape. Rechargez la page pour voir où il en est.",
+      "IDEMPOTENCY_IN_PROGRESS": "Cet envoi est encore en cours de traitement. Patientez un instant et rechargez, plutôt que de renvoyer.",
+      "VALIDATION_ERROR": "Holosign a refusé ce document parce que Rentular l'a mal construit. Rien n'a été envoyé et le bail est inchangé. Signalez-le au support, avec ce bail sous les yeux.",
+      "INVALID_UPLOAD": "Ce fichier n'est pas un PDF. Rentular lit les premiers octets du fichier, donc un document Word renommé ne passera pas. Exportez-le en PDF et téléversez-le à nouveau.",
+      "ENCRYPTED_PDF": "Ce PDF est protégé par un mot de passe, Rentular ne peut donc pas y ajouter de page de signature. Ouvrez-le, enregistrez une copie sans mot de passe et téléversez celle-ci.",
+      "FILE_TOO_LARGE": "Ce PDF dépasse 4 Mo, le maximum accepté par Holosign. Enregistrez-le à nouveau en qualité inférieure, ou laissez les annexes de côté et remettez-les séparément.",
+      "FILE_TOO_LARGE_AFTER_SIGNATURE_PAGE": "Votre PDF tient tout seul, mais plus une fois que Rentular y ajoute sa page de signature : ensemble, ils dépassent les 4 Mo acceptés par Holosign. Enregistrez le PDF à nouveau en qualité inférieure, ou laissez les annexes de côté et remettez-les séparément.",
+      "NO_FILE": "Choisissez d'abord un PDF.",
+      "MISSING_PARTICULARS": "Il manque à ce bail des informations que la loi exige par écrit. Complétez les champs indiqués et renvoyez. Rien n'a été envoyé.",
+      "DEPOSIT_OVER_CAP": "La garantie de ce bail dépasse les {months} mois de loyer que la loi autorise ici, Rentular ne l'imprime donc pas. Réduisez la garantie dans le bail et renvoyez. Rien n'a été envoyé.",
+      "CLAUSE_VOID": "L'une des clauses choisies n'est pas autorisée sur ce bail. Rechargez la page et choisissez à nouveau. Rien n'a été envoyé.",
+      "RECIPIENT_MISSING_EMAIL": "Une personne qui doit signer n'a pas d'adresse e-mail enregistrée. Ajoutez-la et renvoyez. Rien n'a été envoyé.",
+      "DOCUMENT_IN_FLIGHT": "Ce bail a déjà un document de ce type en cours. Retirez-le ou supprimez-le d'abord, ou attendez qu'il soit terminé. Rien de nouveau n'a été envoyé.",
+      "NOT_CONNECTED": "Aucun compte de signature n'est encore connecté, rien n'a donc été envoyé.",
+      "PROVIDER_DOCUMENT_GONE": "Holosign n'a pas ce document sous le compte actuellement connecté, Rentular l'a donc clôturé ici. S'il était déjà parti pour signature depuis un autre compte Holosign, il peut y être encore ouvert. Vous pouvez en préparer un nouveau.",
+      "INTERNAL_ERROR": "Holosign n'a pas pu traiter cela pour l'instant. Rechargez la page et vérifiez où en est le document avant de renvoyer, car un envoi qui a expiré a pu malgré tout aboutir.",
+      "failed": "Cela n'a pas fonctionné. Rechargez la page et vérifiez où en est le document avant de réessayer, car d'ici nous ne pouvons pas savoir s'il est parti. Signalez-le au support si cela se reproduit."
+    },
+    "particulars": {
+      "heading": "Informations encore nécessaires pour ce bail",
+      "hint": "La législation de {region} exige ces informations dans un bail écrit. Rentular ne les a pas, elles sont donc demandées une fois ici et imprimées dans le document.",
+      "label": {
+        "premisesDescription": "Pièces et parties louées",
+        "permittedActivity": "Activité autorisée",
+        "nationalRegister": "Numéro de registre national de {name}",
+        "birthDate": "Date de naissance de {name}",
+        "birthPlace": "Lieu de naissance de {name}",
+        "secondGivenName": "Deuxième prénom de {name}",
+        "enterpriseNumber": "Numéro d'entreprise de {name}",
+        "epcCertificateDate": "Date du dernier certificat PEB",
+        "epcIndex": "Indice de performance énergétique",
+        "referenceRent": "Loyer de référence selon loyers.brussels",
+        "chargesBreakdown": "Ce que couvrent les charges",
+        "meters": "Numéros de compteur et codes EAN",
+        "inventoryExpertName": "Nom de l'expert pour les deux états des lieux",
+        "domicile": "Domicile de {name}",
+        "registeredOffice": "Siège social de {name}",
+        "metersKind": "Compteurs d'eau, de gaz et d'électricité",
+        "chargesType": "Mode de facturation des charges",
+        "chargesAllocation": "Mode de calcul et de répartition des charges",
+        "chargesCommon": "Charges communes : nature et montant mensuel",
+        "chargesPrivate": "Charges privatives : nature et montant mensuel",
+        "quotities": "Quotités de ce bien dans la copropriété"
+      },
+      "option": {
+        "metersKind": {
+          "individual": "Compteurs individuels",
+          "collective": "Compteurs collectifs",
+          "mixed": "En partie individuels, en partie collectifs"
+        },
+        "chargesType": {
+          "fixed": "Forfait fixe",
+          "provision": "Provisions avec décompte des frais réels"
+        }
+      },
+      "noSecondGivenName": "{name} n'a qu'un seul prénom",
+      "noCommonCharges": "Il n'y a pas de charges communes",
+      "noPrivateCharges": "Il n'y a pas de charges privatives",
+      "noCoOwnership": "Ce bien ne fait pas partie d'une copropriété",
+      "domicileHint": "Reprise de l'adresse enregistrée. Vérifiez que {name} y est officiellement domicilié(e) et corrigez-la sinon.",
+      "registerOrBirthHint": "Indiquez le numéro de registre national. À défaut, indiquez la date et le lieu de naissance."
+    },
+    "region": {
+      "flanders": "Flandre",
+      "wallonia": "Wallonie",
+      "brussels": "Bruxelles"
+    },
+    "role": {
+      "tenant": "Locataire",
+      "landlord": "Bailleur"
     }
   }
 }
