@@ -407,10 +407,31 @@ Plans:
 **Owner checkpoint (gates its own criterion, does not block the code):** the lease clause text is approved per language and per region before any generated lease reaches a real tenant.
 **Answered 2026-12-23:** provisioning now exists. Holosign published an account-request flow (three endpoints, no OAuth) that lets Rentular ask a landlord by email to connect their account and collect that account's key once they approve, so the landlord never generates or copies anything. What it does not give us is a sandbox, so this flow cannot be exercised end to end without sending a real approval email to a real address. Still worth asking: where documents are hosted, the retention policy, whether the once-daily webhook retry drain will be replaced, and whether expired and send_failed will get webhook events.
 **Depends on:** Phase 10 (production deploy on the canonical origin, for the HTTPS webhook receiver)
-**Plans:** 0 plans
+**Plans:** 22 plans
 
 Plans:
-- [ ] TBD (run /bm:plan-phase 14 to break down)
+- [ ] 14-01-PLAN.md: schema for connections, account requests and lease documents, hand-written DDL with parity test, binary-protocol byte helpers
+- [ ] 14-02-PLAN.md: Holosign API client with deterministic idempotency keys, and the error code mapping
+- [ ] 14-03-PLAN.md: contract block kinds, anchor-returning renderer, points-to-percent field conversion with the SIG-04 guard
+- [ ] 14-04-PLAN.md: document contracts, per-region particulars and deposit caps, clause catalogue with verdict matrix and clause text
+- [ ] 14-05-PLAN.md: signing copy in four languages, extended i18n and banned-wording test, shared web types, reconnect banner
+- [ ] 14-06-PLAN.md: encrypted connection store, status projection, the single path for calls on a landlord's key
+- [ ] 14-07-PLAN.md: document row store with monotonic status, lease-to-document loader, recipient ordering
+- [ ] 14-08-PLAN.md: residential lease text: Flanders, Wallonia and Brussels modules behind one builder
+- [ ] 14-09-PLAN.md: student lease as its own document per region, and the minimal commercial lease
+- [ ] 14-10-PLAN.md: key receipt, signature page content and the completion email, in four languages
+- [ ] 14-11-PLAN.md: send, resend and withdraw pipeline and the lease signing routes behind the access gate
+- [ ] 14-12-PLAN.md: account-request connect flow as polled durable state, disconnect, hidden key paste API, poll worker
+- [ ] 14-13-PLAN.md: reconciler with completed-PDF storage and delivery to every signer, raw-body webhook receiver, reconcile worker
+- [ ] 14-14-PLAN.md: pdf-lib legitimacy check (blocking human checkpoint), exact-pin install, upload fixtures
+- [ ] 14-15-PLAN.md: upload of a landlord's own PDF with an appended signature page
+- [ ] 14-16-PLAN.md: mount routers, protect the prefix, register schedules, document the env
+- [ ] 14-17-PLAN.md: Settings: the connection card with the decline-lock dialog, and the hidden paste card
+- [ ] 14-18-PLAN.md: lease page: signing card, agreement dialog with clause verdicts and upload, key receipt dialog
+- [ ] 14-19-PLAN.md: browser suite against a local Holosign stand-in
+- [ ] 14-20-PLAN.md: sample documents and verdict matrix, owner approval of clauses and wording (checkpoint, gates SIG-09 and SIG-11)
+- [ ] 14-21-PLAN.md: release readiness, then operator applies the DDL on m1 and deploys, restore check for PDF rows (checkpoints)
+- [ ] 14-22-PLAN.md: production UAT against the live provider, observed provider facts recorded (checkpoints)
 
 ### Phase 15: Tenant accounts: tenants register and see their lease, payments, outstanding balance and how to pay
 

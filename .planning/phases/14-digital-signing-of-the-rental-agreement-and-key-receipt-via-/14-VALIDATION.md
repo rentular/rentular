@@ -42,30 +42,30 @@ created: 2026-12-26
 Task ids are assigned when the plans are written. This map is the contract each
 plan's tasks must satisfy; the planner fills the Task ID and Plan columns.
 
-| Requirement | Behaviour | Test Type | Automated Command | File Exists | Status |
-|---|---|---|---|---|---|
-| SIG-03 | Each region's mandatory particulars appear in the rendered text, for every language and type | unit | `vitest run src/services/__tests__/leaseText.test.ts` | W0 | pending |
-| SIG-03 | Belgian dates and amounts, and a non-Latin-1 name surviving into extracted text | unit | `vitest run src/lib/__tests__/leasePdf.test.ts` | W0 | pending |
-| SIG-04 | Holosign fields derive from the anchors of the pass that produced the bytes; a points value fails | unit | `vitest run src/lib/__tests__/holosignAnchors.test.ts` | W0 | pending |
-| SIG-05 | A completed document with no webhook is finished by one reconciliation run | unit | `vitest run src/jobs/__tests__/holosignReconcile.test.ts` | W0 | pending |
-| SIG-05 | Stored bytes start with `%PDF-` and the stored length matches | unit | same file | W0 | pending |
-| SIG-06 | A forged, altered or stale signature changes nothing and is recorded as rejected | unit | `vitest run src/routes/__tests__/holosignWebhook.test.ts` | W0 | pending |
-| SIG-06 | A redelivered envelope is acknowledged once | unit | same file | W0 | pending |
-| SIG-07 | Each error code maps to its own message, branching on `code` not on text | unit | `vitest run src/lib/__tests__/holosignErrors.test.ts` | W0 | pending |
-| SIG-08 | No locale string and no document footer contains qualified, gekwalificeerd, qualifiee or qualifiziert | unit | `vitest run src/__tests__/i18n-completeness.test.ts` | exists, extend | pending |
-| SIG-09 | Every clause off, then every permitted clause on, renders exactly the expected set; a void clause never appears | unit | `vitest run src/services/__tests__/leaseClauses.test.ts` | W0 | pending |
-| SIG-10 | The student document differs structurally per region and carries no separate charges provision in Flanders | unit | `vitest run src/services/__tests__/studentLeaseText.test.ts` | W0 | pending |
-| SIG-11 | No clause text string is reused across two regions unless the catalogue records the sharing | unit | same file as SIG-09 | W0 | pending |
-| SIG-12 | An oversize upload is refused, a non-PDF is refused, an encrypted PDF is named, a 3 page upload yields a 4 page document with anchors on page 4 | unit | `vitest run src/routes/__tests__/leaseDocumentUpload.test.ts` | W0 | pending |
-| SIG-13 | The inventory clause names one entity for both inventories and never claims the finding is beyond review | unit | same file as SIG-09 | W0 | pending |
-| SIG-14 | The key never appears in any API response or log line | unit | `vitest run src/lib/__tests__/holosignConnections.test.ts` | W0 | pending |
-| SIG-15 | A 401 on any call sets reconnect-required and never surfaces as a send failure | unit | same file | W0 | pending |
-| SIG-16 | The collector reads the request's own status and key_collected and never branches on the 409 | unit | `vitest run src/jobs/__tests__/holosignConnectPoll.test.ts` | W0 | pending |
-| SIG-16 | A pending request survives a restart and is visible on a fresh session | e2e | `pnpm --filter @rentular/e2e test` | W0 | pending |
-| SIG-17 | The decline lock is named before any control that can decline | e2e | same | W0 | pending |
-| SIG-01, SIG-02 | A lease and a key receipt each reach completed and are served from Rentular storage | e2e | same | W0 | pending |
-| DDL | The hand-written SQL and the Drizzle schema agree | unit | `vitest run src/__tests__/holosignDdl.test.ts` | W0 | pending |
-| Idempotency | The `Idempotency-Key` header value is the intended string, not `[object Object]` | unit | `vitest run src/lib/__tests__/holosign.test.ts` | W0 | pending |
+| Requirement | Behaviour | Test Type | Automated Command | File Exists | Status | Plan / Task |
+|---|---|---|---|---|---|---|
+| SIG-03 | Each region's mandatory particulars appear in the rendered text, for every language and type | unit | `vitest run src/services/__tests__/leaseText.test.ts` | W0 | pending | 14-08 / T1, T2, T3 |
+| SIG-03 | Belgian dates and amounts, and a non-Latin-1 name surviving into extracted text | unit | `vitest run src/lib/__tests__/leasePdf.test.ts` | W0 | pending | 14-08 / T3 |
+| SIG-04 | Holosign fields derive from the anchors of the pass that produced the bytes; a points value fails | unit | `vitest run src/lib/__tests__/holosignAnchors.test.ts` | W0 | pending | 14-03 / T2 |
+| SIG-05 | A completed document with no webhook is finished by one reconciliation run | unit | `vitest run src/jobs/__tests__/holosignReconcile.test.ts` | W0 | pending | 14-13 / T1 |
+| SIG-05 | Stored bytes start with `%PDF-` and the stored length matches | unit | same file | W0 | pending | 14-13 / T1 |
+| SIG-06 | A forged, altered or stale signature changes nothing and is recorded as rejected | unit | `vitest run src/routes/__tests__/holosignWebhook.test.ts` | W0 | pending | 14-13 / T2 |
+| SIG-06 | A redelivered envelope is acknowledged once | unit | same file | W0 | pending | 14-13 / T2 |
+| SIG-07 | Each error code maps to its own message, branching on `code` not on text | unit | `vitest run src/lib/__tests__/holosignErrors.test.ts` | W0 | pending | 14-02 / T2 |
+| SIG-08 | No locale string and no document footer contains qualified, gekwalificeerd, qualifiee or qualifiziert | unit | `vitest run src/__tests__/i18n-completeness.test.ts` | exists, extend | pending | 14-05 / T2 |
+| SIG-09 | Every clause off, then every permitted clause on, renders exactly the expected set; a void clause never appears | unit | `vitest run src/services/__tests__/leaseClauses.test.ts` | W0 | pending | 14-04 / T2 |
+| SIG-10 | The student document differs structurally per region and carries no separate charges provision in Flanders | unit | `vitest run src/services/__tests__/studentLeaseText.test.ts` | W0 | pending | 14-09 / T1 |
+| SIG-11 | No clause text string is reused across two regions unless the catalogue records the sharing | unit | same file as SIG-09 | W0 | pending | 14-04 / T2 |
+| SIG-12 | An oversize upload is refused, a non-PDF is refused, an encrypted PDF is named, a 3 page upload yields a 4 page document with anchors on page 4 | unit | `vitest run src/routes/__tests__/leaseDocumentUpload.test.ts` | W0 | pending | 14-15 / T2 |
+| SIG-13 | The inventory clause names one entity for both inventories and never claims the finding is beyond review | unit | same file as SIG-09 | W0 | pending | 14-04 / T2 |
+| SIG-14 | The key never appears in any API response or log line | unit | `vitest run src/lib/__tests__/holosignConnections.test.ts` | W0 | pending | 14-06 / T1, T2 |
+| SIG-15 | A 401 on any call sets reconnect-required and never surfaces as a send failure | unit | same file | W0 | pending | 14-06 / T1, T2 |
+| SIG-16 | The collector reads the request's own status and key_collected and never branches on the 409 | unit | `vitest run src/jobs/__tests__/holosignConnectPoll.test.ts` | W0 | pending | 14-12 / T1 |
+| SIG-16 | A pending request survives a restart and is visible on a fresh session | e2e | `pnpm --filter @rentular/e2e test` | W0 | pending | 14-19 / T2 |
+| SIG-17 | The decline lock is named before any control that can decline | e2e | same | W0 | pending | 14-19 / T2 |
+| SIG-01, SIG-02 | A lease and a key receipt each reach completed and are served from Rentular storage | e2e | same | W0 | pending | 14-19 / T2 |
+| DDL | The hand-written SQL and the Drizzle schema agree | unit | `vitest run src/__tests__/holosignDdl.test.ts` | W0 | pending | 14-01 / T2 |
+| Idempotency | The `Idempotency-Key` header value is the intended string, not `[object Object]` | unit | `vitest run src/lib/__tests__/holosign.test.ts` | W0 | pending | 14-02 / T1 |
 
 *Status: pending, green, red, flaky*
 
