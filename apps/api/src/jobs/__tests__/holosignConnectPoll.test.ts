@@ -359,6 +359,31 @@ describe("startConnect: the thirty day decline lock", () => {
     expect(client.createAccountRequest).not.toHaveBeenCalled();
   });
 
+  it("refuses a reconnect at a stored address that is inside its own decline lock", async () => {
+    // The landlord's panel still reads reconnect_required here, which is the
+    // precedence the projection has had since plan 06. The lock is enforced on
+    // the address rather than on the state, so the reconnect is refused with
+    // the reason rather than quietly costing a provider call that would come
+    // back as the same declined request.
+    seedConnection({ status: "reconnect_required", email: "stored@example.com" });
+    seedRequest({
+      status: "declined",
+      email: "stored@example.com",
+      declinedAt: new Date(NOW.getTime() - 86_400_000),
+      lockedUntil: new Date(NOW.getTime() + 29 * 86_400_000),
+    });
+    const client = fakeClient();
+
+    const result = await startConnect(
+      { ownerId: OWNER, accountEmail: ACCOUNT_EMAIL },
+      depsWith(client),
+    );
+
+    expect(result).toEqual({ ok: false, code: "EMAIL_LOCKED" });
+    expect(client.createAccountRequest).not.toHaveBeenCalled();
+    expect(await getConnectionStatus(OWNER)).toMatchObject({ state: "reconnect_required" });
+  });
+
   it("asks a different address after a decline", async () => {
     seedRequest({
       status: "declined",
