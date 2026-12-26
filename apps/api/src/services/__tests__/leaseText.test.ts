@@ -18,15 +18,24 @@ import type { LetterBlock, LetterDocument } from "../../lib/letterDocument";
 import { buildResidentialLease } from "../leaseText";
 import { CLAUSE_IDS, listClauses, type ClauseId } from "../leaseClauses";
 import {
-  signerKeyFor,
+  LEASE_REGIONS,
   type DocumentBuildResult,
   type LeaseDocumentParams,
-  type LeaseMoney,
   type LeaseParty,
-  type LeasePremises,
   type LeaseRegion,
   type LeaseType,
 } from "../leaseDocumentTypes";
+import {
+  CHARGES_ALLOCATION,
+  CHARGES_BREAKDOWN,
+  COMMON_CHARGES,
+  completeParams,
+  landlordParty,
+  METER_CODES,
+  PRIVATE_CHARGES,
+  tenantParty,
+  type ParamsOverride,
+} from "./fixtures/residentialLease";
 
 const LANGUAGES: LetterLanguage[] = ["nl", "fr", "de", "en"];
 
@@ -42,111 +51,6 @@ const DASHES = /[\u2014\u2013]/;
 /** The signature level Holosign does not produce, in four languages. */
 const BANNED_WORDING =
   /qualified|gekwalificeerd|qualifi[ée]e?|qualifizierte[sr]?|qualifiziert|\bQES\b/i;
-
-/** An override that may touch one field of `premises` or `money`. */
-type ParamsOverride = Partial<
-  Omit<LeaseDocumentParams, "premises" | "money">
-> & {
-  premises?: Partial<LeasePremises>;
-  money?: Partial<LeaseMoney>;
-};
-
-function tenantParty(
-  index: number,
-  over: Partial<LeaseParty> = {},
-): LeaseParty {
-  return {
-    role: "tenant",
-    signerKey: signerKeyFor("tenant", index),
-    firstName: "Jan",
-    lastName: "Peeters",
-    secondGivenName: "Maria",
-    email: "jan.peeters@example.com",
-    addressLines: ["Kerkstraat 1", "3000 Leuven"],
-    domicile: "Kerkstraat 1, 3000 Leuven",
-    nationalRegister: "85.01.01-123.45",
-    birthDate: "1985-01-01",
-    birthPlace: "Leuven",
-    companyName: null,
-    enterpriseNumber: null,
-    ...over,
-  };
-}
-
-function landlordParty(over: Partial<LeaseParty> = {}): LeaseParty {
-  return {
-    role: "landlord",
-    signerKey: signerKeyFor("landlord", 0),
-    firstName: "Els",
-    lastName: "Janssens",
-    // The landlord confirmed there is no second given name.
-    secondGivenName: "",
-    email: "els.janssens@example.com",
-    addressLines: ["Hoogstraat 12", "3000 Leuven"],
-    domicile: "Hoogstraat 12, 3000 Leuven",
-    nationalRegister: "70.03.12-234.56",
-    birthDate: "1970-03-12",
-    birthPlace: "Hasselt",
-    companyName: null,
-    enterpriseNumber: null,
-    ...over,
-  };
-}
-
-/**
- * A params object with every particular of every region answered, so that a
- * test which removes one value is testing that one value.
- */
-export function completeParams(
-  region: LeaseRegion,
-  over: ParamsOverride = {},
-): LeaseDocumentParams {
-  const { premises, money, ...rest } = over;
-  return {
-    region,
-    leaseType: "residential_long",
-    language: "nl",
-    landlord: landlordParty(),
-    tenants: [tenantParty(0)],
-    premises: {
-      addressLines: ["Hoogstraat 12", "3000 Leuven"],
-      description:
-        "een appartement op de tweede verdieping met twee slaapkamers, een badkamer, een keuken, een woonkamer en een kelderberging",
-      permittedActivity: null,
-      epcCertificateDate: "2023-05-14",
-      epcIndex: "168 kWh/m2",
-      metersKind: "individual",
-      meters:
-        "elektriciteit 541234567 met EAN 541448800000012345, aardgas 598765432 met EAN 541448800000054321",
-      ...premises,
-    },
-    money: {
-      monthlyRent: 1150,
-      monthlyCharges: 100,
-      chargesType: "fixed",
-      chargesBreakdown:
-        "onderhoud van de gemeenschappelijke delen, lift, gemeenschappelijke verlichting en water",
-      chargesAllocation:
-        "volgens de aandelen van het goed in de gemeenschappelijke delen",
-      chargesCommon:
-        "onderhoud van de gemeenschappelijke delen en de lift, 60,00 euro per maand",
-      chargesPrivate: "water en verwarming, 40,00 euro per maand",
-      quotities: "85/1000",
-      deposit: 2300,
-      depositAccount: "BE68 5390 0754 7034",
-      paymentDay: 5,
-      referenceRent: "1.040,00 euro tot 1.260,00 euro",
-      ...money,
-    },
-    signingDate: "2026-12-01",
-    startDate: "2027-01-01",
-    endDate: "2035-12-31",
-    documentDate: "2026-12-01",
-    selectedClauseIds: [],
-    clauseInputs: {},
-    ...rest,
-  };
-}
 
 /** A params object with one tenant field changed. */
 function withTenantField(
@@ -181,7 +85,7 @@ function blockText(block: LetterBlock): string {
 }
 
 /** Every drawable string of a document, as one searchable blob. */
-export function flatten(document: LetterDocument): string {
+function flatten(document: LetterDocument): string {
   return document.blocks.map(blockText).join("\n");
 }
 
@@ -201,11 +105,6 @@ function regionParagraphs(params: LeaseDocumentParams): string[] {
   // region shares by design, so a cross-region comparison leaves it out.
   return all.slice(0, all.length - 2);
 }
-
-/** The fixture value of the Walloon common and private charges items. */
-const COMMON_CHARGES =
-  "onderhoud van de gemeenschappelijke delen en de lift, 60,00 euro per maand";
-const PRIVATE_CHARGES = "water en verwarming, 40,00 euro per maand";
 
 /**
  * Per language, the words a text would use if it claimed the explanatory annex
@@ -269,7 +168,7 @@ function expectNoAttachmentClaim(
   }
 }
 
-export function built(params: LeaseDocumentParams): LetterDocument {
+function built(params: LeaseDocumentParams): LetterDocument {
   const result = buildResidentialLease(params);
   if (!result.ok) {
     throw new Error(`expected a document, got ${JSON.stringify(result)}`);
@@ -872,6 +771,572 @@ describe("buildResidentialLease, Walloon leases", () => {
         );
         expect(DASHES.test(text)).toBe(false);
         expect(BANNED_WORDING.test(text)).toBe(false);
+      }
+    }
+  });
+});
+
+describe("buildResidentialLease, Brussels leases", () => {
+  it("builds all three residential types in all four languages", () => {
+    for (const leaseType of RESIDENTIAL_TYPES) {
+      for (const language of LANGUAGES) {
+        const document = built(
+          completeParams("brussels", { leaseType, language }),
+        );
+        expect(document.layout).toBe("contract");
+        expect(
+          document.blocks.filter((b) => b.kind === "article").length,
+        ).toBeGreaterThan(8);
+      }
+    }
+  });
+
+  it("states the rent excluding private and common charges", () => {
+    const text = flatten(built(completeParams("brussels")));
+    expect(text).toContain(formatEur(1150));
+    expect(text).toContain("zonder de privatieve en de gemeenschappelijke kosten");
+  });
+
+  it("states the reference rent and where it is published", () => {
+    const text = flatten(built(completeParams("brussels")));
+    expect(text).toContain("1.040,00 euro tot 1.260,00 euro");
+    expect(text).toContain("loyers.brussels");
+  });
+
+  it("states the charges list, its basis and, for provisions, the method", () => {
+    const fixed = flatten(built(completeParams("brussels")));
+    expect(fixed).toContain(CHARGES_BREAKDOWN);
+    expect(fixed).toContain("Berekeningsbasis");
+    expect(fixed).not.toContain(CHARGES_ALLOCATION);
+
+    const provision = flatten(
+      built(
+        completeParams("brussels", { money: { chargesType: "provision" } }),
+      ),
+    );
+    expect(provision).toContain(CHARGES_ALLOCATION);
+  });
+
+  it("states the quotities, or that there is no co-ownership", () => {
+    expect(flatten(built(completeParams("brussels")))).toContain("85/1000");
+    const none = flatten(
+      built(completeParams("brussels", { money: { quotities: "" } })),
+    );
+    expect(none).toContain("geen deel uit van een mede-eigendom");
+  });
+
+  it("refuses an unanswered quotities answer, with charges and without", () => {
+    for (const monthlyCharges of [120, 0]) {
+      const money =
+        monthlyCharges === 0
+          ? { monthlyCharges: 0, chargesType: null, quotities: null }
+          : { monthlyCharges, quotities: null };
+      expect(missingKeys(completeParams("brussels", { money }))).toContain(
+        "money.quotities",
+      );
+    }
+  });
+
+  it("lists the meter numbers and EAN codes where individual meters exist", () => {
+    const text = flatten(built(completeParams("brussels")));
+    expect(text).toContain(METER_CODES);
+  });
+
+  it("says there are no individual meters on a collective building", () => {
+    const text = flatten(
+      built(
+        completeParams("brussels", {
+          premises: { metersKind: "collective", meters: null },
+        }),
+      ),
+    );
+    expect(text).toContain("niet over individuele meters");
+  });
+
+  it("names both registries", () => {
+    for (const language of LANGUAGES) {
+      const text = flatten(built(completeParams("brussels", { language })));
+      expect(text).toContain("MyRent");
+      expect(text).toContain("IRISrent");
+    }
+  });
+
+  it("states the two month deposit for the regime from 1 November 2024", () => {
+    const text = flatten(
+      built(completeParams("brussels", { signingDate: "2024-11-01" })),
+    );
+    expect(text).toContain("twee maanden huur");
+    const old = flatten(
+      built(completeParams("brussels", { signingDate: "2024-10-31" })),
+    );
+    expect(old).not.toEqual(text);
+  });
+
+  it("claims no attachment for the explanatory annex, in every language", () => {
+    for (const language of LANGUAGES) {
+      expectNoAttachmentClaim(
+        completeParams("brussels", { language }),
+        language,
+      );
+    }
+  });
+
+  it("names the statutory annex article", () => {
+    expect(flatten(built(completeParams("brussels")))).toContain("218, par. 5");
+  });
+
+  it("refuses charges with no list and no billing method", () => {
+    expect(
+      missingKeys(
+        completeParams("brussels", {
+          money: { monthlyCharges: 120, chargesBreakdown: null },
+        }),
+      ),
+    ).toContain("money.chargesBreakdown");
+    expect(
+      missingKeys(
+        completeParams("brussels", {
+          money: { monthlyCharges: 120, chargesType: null },
+        }),
+      ),
+    ).toContain("money.chargesType");
+  });
+
+  it("refuses individual meters with no meter numbers", () => {
+    expect(
+      missingKeys(
+        completeParams("brussels", {
+          premises: { metersKind: "individual", meters: null },
+        }),
+      ),
+    ).toContain("premises.meters");
+  });
+
+  it("refuses a Brussels lease with no reference rent", () => {
+    expect(
+      missingKeys(
+        completeParams("brussels", { money: { referenceRent: null } }),
+      ),
+    ).toContain("money.referenceRent");
+  });
+
+  it("prints a domicile when supplied and builds without one", () => {
+    expect(flatten(built(completeParams("brussels")))).toContain(
+      "Kerkstraat 1, 3000 Leuven",
+    );
+    const without = built(withTenantField("brussels", { domicile: null }));
+    expect(flatten(without)).not.toContain("Kerkstraat 1, 3000 Leuven");
+  });
+
+  it("refuses a blanket pet ban and prints the conditional one", () => {
+    const signingDate = "2026-01-10";
+    const banned = refusal(
+      completeParams("brussels", {
+        signingDate,
+        selectedClauseIds: ["pets_banned"],
+      }),
+    );
+    expect(banned.code).toBe("CLAUSE_VOID");
+
+    const conditional = buildResidentialLease(
+      completeParams("brussels", {
+        signingDate,
+        selectedClauseIds: ["pets_conditional"],
+      }),
+    );
+    if (!conditional.ok) throw new Error(JSON.stringify(conditional));
+    expect(conditional.printedClauseIds).toEqual(["pets_conditional"]);
+  });
+
+  it("shares no article paragraph with the Flemish or the Walloon module", () => {
+    for (const leaseType of RESIDENTIAL_TYPES) {
+      for (const language of LANGUAGES) {
+        const others = new Set([
+          ...regionParagraphs(completeParams("flanders", { leaseType, language })),
+          ...regionParagraphs(completeParams("wallonia", { leaseType, language })),
+        ]);
+        for (const paragraph of regionParagraphs(
+          completeParams("brussels", { leaseType, language }),
+        )) {
+          expect(
+            others.has(paragraph),
+            `${language} ${leaseType}: ${paragraph}`,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("carries no dash character and no banned wording", () => {
+    for (const leaseType of RESIDENTIAL_TYPES) {
+      for (const language of LANGUAGES) {
+        const text = flatten(
+          built(completeParams("brussels", { leaseType, language })),
+        );
+        expect(DASHES.test(text)).toBe(false);
+        expect(BANNED_WORDING.test(text)).toBe(false);
+      }
+    }
+  });
+});
+
+/** Merge overrides that may each touch `premises` or `money`. */
+function mergeOverrides(...parts: ParamsOverride[]): ParamsOverride {
+  const out: ParamsOverride = {};
+  for (const part of parts) {
+    const { premises, money, ...plain } = part;
+    Object.assign(out, plain);
+    if (premises) out.premises = { ...out.premises, ...premises };
+    if (money) out.money = { ...out.money, ...money };
+  }
+  return out;
+}
+
+/**
+ * One cell of the research table "Mandatory written particulars, side by
+ * side", walked from both sides: with the value supplied the built text
+ * carries it, and with the value removed the builder refuses by name.
+ *
+ * A cell with no `clear` is one the lease record always holds, such as the
+ * start date or the rent, where only the first half can be asserted. The
+ * charges row is walked item by item rather than as one cell, and the Flemish
+ * identity cell has one entry per statutory route.
+ */
+interface SweepCell {
+  region: LeaseRegion;
+  what: string;
+  contains: string;
+  base?: ParamsOverride;
+  clear?: ParamsOverride;
+  missingKey?: string;
+}
+
+const PARTICULARS_SWEEP: SweepCell[] = [
+  // Flanders, decree art. 8.
+  { region: "flanders", what: "party name", contains: "Jan Maria Peeters" },
+  {
+    region: "flanders",
+    what: "first two given names",
+    contains: "Jan Maria",
+    clear: { tenants: [tenantParty(0, { secondGivenName: null })] },
+    missingKey: "tenant-0.secondGivenName",
+  },
+  {
+    region: "flanders",
+    what: "domicile",
+    contains: "Kerkstraat 1, 3000 Leuven",
+    clear: { tenants: [tenantParty(0, { domicile: null })] },
+    missingKey: "tenant-0.domicile",
+  },
+  {
+    region: "flanders",
+    what: "identity by national register number",
+    contains: "85.01.01-123.45",
+    clear: {
+      tenants: [
+        tenantParty(0, {
+          nationalRegister: null,
+          birthDate: null,
+          birthPlace: null,
+        }),
+      ],
+    },
+    missingKey: "tenant-0.nationalRegister",
+  },
+  {
+    region: "flanders",
+    what: "identity by date and place of birth",
+    contains: formatLongDate("1985-01-01", "nl"),
+    base: { tenants: [tenantParty(0, { nationalRegister: null })] },
+    clear: {
+      tenants: [
+        tenantParty(0, {
+          nationalRegister: null,
+          birthDate: null,
+          birthPlace: null,
+        }),
+      ],
+    },
+    missingKey: "tenant-0.nationalRegister",
+  },
+  {
+    region: "flanders",
+    what: "start date",
+    contains: formatLongDate("2027-01-01", "nl"),
+  },
+  {
+    region: "flanders",
+    what: "duration",
+    contains: formatLongDate("2035-12-31", "nl"),
+  },
+  {
+    region: "flanders",
+    what: "designation of the premises",
+    contains: "twee slaapkamers",
+    clear: { premises: { description: null } },
+    missingKey: "premises.description",
+  },
+  { region: "flanders", what: "rent amount", contains: formatEur(1150) },
+  {
+    region: "flanders",
+    what: "charges billing method",
+    contains: "vast forfait",
+    clear: { money: { chargesType: null } },
+    missingKey: "money.chargesType",
+  },
+
+  // Wallonia, decree art. 3 par. 1.
+  {
+    region: "wallonia",
+    what: "first two given names",
+    contains: "Jan Maria",
+    clear: { tenants: [tenantParty(0, { secondGivenName: null })] },
+    missingKey: "tenant-0.secondGivenName",
+  },
+  {
+    region: "wallonia",
+    what: "domicile",
+    contains: "Kerkstraat 1, 3000 Leuven",
+    clear: { tenants: [tenantParty(0, { domicile: null })] },
+    missingKey: "tenant-0.domicile",
+  },
+  {
+    region: "wallonia",
+    what: "date and place of birth",
+    contains: formatLongDate("1985-01-01", "nl"),
+    clear: { tenants: [tenantParty(0, { birthDate: null })] },
+    missingKey: "tenant-0.birthDate",
+  },
+  { region: "wallonia", what: "lease type", contains: "negen jaar" },
+  {
+    region: "wallonia",
+    what: "designation of the premises",
+    contains: "twee slaapkamers",
+    clear: { premises: { description: null } },
+    missingKey: "premises.description",
+  },
+  {
+    region: "wallonia",
+    what: "rent excluding charges",
+    contains: "zonder de kosten",
+  },
+  {
+    region: "wallonia",
+    what: "common charges item",
+    contains: COMMON_CHARGES,
+    clear: { money: { chargesCommon: null } },
+    missingKey: "money.chargesCommon",
+  },
+  {
+    region: "wallonia",
+    what: "private charges item",
+    contains: PRIVATE_CHARGES,
+    clear: { money: { chargesPrivate: null } },
+    missingKey: "money.chargesPrivate",
+  },
+  {
+    region: "wallonia",
+    what: "charges billing method",
+    contains: "Wijze van aanrekening",
+    clear: { money: { chargesType: null } },
+    missingKey: "money.chargesType",
+  },
+  {
+    region: "wallonia",
+    what: "charges calculation and allocation method",
+    contains: "Wijze van berekening en verdeling",
+    base: { money: { chargesType: "provision" } },
+    clear: { money: { chargesType: "provision", chargesAllocation: null } },
+    missingKey: "money.chargesAllocation",
+  },
+  {
+    region: "wallonia",
+    what: "meter arrangement",
+    contains: "individuele meters",
+    clear: { premises: { metersKind: null } },
+    missingKey: "premises.metersKind",
+  },
+  {
+    region: "wallonia",
+    what: "date of the last PEB certificate",
+    contains: formatLongDate("2023-05-14", "nl"),
+    clear: { premises: { epcCertificateDate: null } },
+    missingKey: "premises.epcCertificateDate",
+  },
+  {
+    region: "wallonia",
+    what: "energy performance index",
+    contains: "168 kWh/m2",
+    clear: { premises: { epcIndex: null } },
+    missingKey: "premises.epcIndex",
+  },
+  {
+    region: "wallonia",
+    what: "reference to the explanatory annex",
+    contains: "toelichtende bijlage",
+  },
+
+  // Brussels, Housing Code art. 218.
+  { region: "brussels", what: "complete identity", contains: "Jan Maria Peeters" },
+  {
+    region: "brussels",
+    what: "domicile, offered and not demanded",
+    contains: "Kerkstraat 1, 3000 Leuven",
+  },
+  {
+    region: "brussels",
+    what: "start date",
+    contains: formatLongDate("2027-01-01", "nl"),
+  },
+  {
+    region: "brussels",
+    what: "designation of the premises",
+    contains: "twee slaapkamers",
+    clear: { premises: { description: null } },
+    missingKey: "premises.description",
+  },
+  {
+    region: "brussels",
+    what: "rent excluding private and common charges",
+    contains: "zonder de privatieve en de gemeenschappelijke kosten",
+  },
+  {
+    region: "brussels",
+    what: "reference rent",
+    contains: "1.040,00 euro tot 1.260,00 euro",
+    clear: { money: { referenceRent: null } },
+    missingKey: "money.referenceRent",
+  },
+  {
+    region: "brussels",
+    what: "charges list",
+    contains: CHARGES_BREAKDOWN,
+    clear: { money: { chargesBreakdown: null } },
+    missingKey: "money.chargesBreakdown",
+  },
+  {
+    region: "brussels",
+    what: "charges calculation basis",
+    contains: "Berekeningsbasis",
+    clear: { money: { chargesType: null } },
+    missingKey: "money.chargesType",
+  },
+  {
+    region: "brussels",
+    what: "charges calculation method",
+    contains: CHARGES_ALLOCATION,
+    base: { money: { chargesType: "provision" } },
+    clear: { money: { chargesType: "provision", chargesAllocation: null } },
+    missingKey: "money.chargesAllocation",
+  },
+  {
+    region: "brussels",
+    what: "quotities in the co-ownership",
+    contains: "85/1000",
+    clear: { money: { quotities: null } },
+    missingKey: "money.quotities",
+  },
+  {
+    region: "brussels",
+    what: "existence of individual meters",
+    contains: "individuele meters",
+    clear: { premises: { metersKind: null } },
+    missingKey: "premises.metersKind",
+  },
+  {
+    region: "brussels",
+    what: "meter numbers and EAN codes",
+    contains: METER_CODES,
+    clear: { premises: { meters: null } },
+    missingKey: "premises.meters",
+  },
+  {
+    region: "brussels",
+    what: "number of originals",
+    contains: "elektronische originelen",
+  },
+  {
+    region: "brussels",
+    what: "reference to the explanatory annex",
+    contains: "toelichtende bijlage",
+  },
+];
+
+describe("mandatory written particulars, side by side", () => {
+  it("prints every particular its region requires in writing", () => {
+    for (const cell of PARTICULARS_SWEEP) {
+      const params = completeParams(cell.region, cell.base ?? {});
+      expect(
+        flatten(built(params)),
+        `${cell.region}: ${cell.what}`,
+      ).toContain(cell.contains);
+    }
+  });
+
+  it("refuses by name every particular that can be removed", () => {
+    const checked: string[] = [];
+    for (const cell of PARTICULARS_SWEEP) {
+      if (!cell.clear || !cell.missingKey) continue;
+      const params = completeParams(
+        cell.region,
+        mergeOverrides(cell.base ?? {}, cell.clear),
+      );
+      expect(missingKeys(params), `${cell.region}: ${cell.what}`).toContain(
+        cell.missingKey,
+      );
+      checked.push(`${cell.region}:${cell.what}`);
+    }
+    // The table is walked, not sampled: every region contributes refusals.
+    expect(checked.filter((k) => k.startsWith("flanders:")).length,
+    ).toBeGreaterThan(3);
+    expect(checked.filter((k) => k.startsWith("wallonia:")).length,
+    ).toBeGreaterThan(7);
+    expect(checked.filter((k) => k.startsWith("brussels:")).length,
+    ).toBeGreaterThan(6);
+  });
+});
+
+describe("the clause set printed is exactly the set permitted and switched on", () => {
+  it("prints no clause with every clause off, in all nine configurations", () => {
+    for (const region of LEASE_REGIONS) {
+      for (const leaseType of RESIDENTIAL_TYPES) {
+        const result = buildResidentialLease(
+          completeParams(region, { leaseType }),
+        );
+        if (!result.ok) throw new Error(JSON.stringify(result));
+        expect(result.printedClauseIds).toEqual([]);
+        expect(
+          result.document.blocks.filter(
+            (b) => b.kind === "heading" && b.level === 2,
+          ),
+        ).toHaveLength(0);
+      }
+    }
+  });
+
+  it("prints exactly the non-void set with every permitted clause on", () => {
+    for (const region of LEASE_REGIONS) {
+      for (const leaseType of RESIDENTIAL_TYPES) {
+        const params = completeParams(region, {
+          leaseType,
+          clauseInputs: { inventoryExpertName: "Expertisebureau Vermeulen" },
+        });
+        const permitted = permittedClauseIds(params);
+        expect(permitted.length).toBeGreaterThan(0);
+        const result = buildResidentialLease({
+          ...params,
+          selectedClauseIds: permitted,
+        });
+        if (!result.ok) throw new Error(JSON.stringify(result));
+        expect(result.printedClauseIds, `${region} ${leaseType}`).toEqual(
+          permitted,
+        );
+        const clauseArticles = result.document.blocks.filter(
+          (b) => b.kind === "article",
+        ).length;
+        // Every permitted clause is one article, plus the region's own
+        // articles and the one closing article.
+        expect(clauseArticles).toBeGreaterThan(permitted.length);
       }
     }
   });
