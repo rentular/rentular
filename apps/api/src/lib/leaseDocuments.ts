@@ -950,6 +950,30 @@ export async function markCompletedDelivered(documentId: string): Promise<void> 
   );
 }
 
+/**
+ * Leave a reason on an open row without moving its status.
+ *
+ * The reconciler needs this for the two failures that are neither a status
+ * change nor a close: a completed document whose bytes came back as something
+ * other than a PDF, and one that is over the blob cap. The row stays where it
+ * is so the next run asks again, and the code is what the landlord's view
+ * shows in the meantime. The four open statuses are in the WHERE, so a row
+ * that completed or was closed in the meantime is not touched.
+ */
+export async function recordReconcileError(documentId: string, code: string): Promise<void> {
+  await dbCall("reconcile error write", () =>
+    getDb()
+      .update(leaseDocuments)
+      .set({ errorCode: code, updatedAt: new Date() })
+      .where(
+        and(
+          eq(leaseDocuments.id, documentId),
+          inArray(leaseDocuments.status, [...NON_TERMINAL_STATUSES]),
+        ),
+      ),
+  );
+}
+
 /** Move a row to the back of the reconciler batch. */
 export async function touchReconciled(documentId: string): Promise<void> {
   const now = new Date();

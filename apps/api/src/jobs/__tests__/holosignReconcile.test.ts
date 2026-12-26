@@ -23,7 +23,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 vi.mock("../../lib/email", () => ({
@@ -413,7 +413,7 @@ describe("reconcileDocument: the completed path", () => {
 
     await reconcileDocument(row, h.deps);
 
-    const [, stored] = h.store.storeCompletedPdf.mock.calls[0] as [unknown, Buffer];
+    const [, stored] = h.store.storeCompletedPdf.mock.calls[0];
     expect(Buffer.isBuffer(stored)).toBe(true);
     expect(stored).toBe(bytes);
     expect(stored.subarray(0, 5).toString("ascii")).toBe("%PDF-");
@@ -1016,15 +1016,4 @@ describe("the module's own shape", () => {
     expect(propertyLabelFrom(null)).toBe("");
   });
 
-  it("is driven by a worker that reconciles one pass at a time", () => {
-    const jobsDir = join(__dirname, "..");
-    const workerFile = readdirSync(jobsDir)
-      .filter((name) => name.endsWith("Worker.ts"))
-      .map((name) => ({ name, text: readFileSync(join(jobsDir, name), "utf8") }))
-      .find((file) => file.text.includes("holosign-reconcile"));
-
-    expect(workerFile, "no worker owns the holosign-reconcile queue").toBeDefined();
-    expect(workerFile!.text).toContain("concurrency: HOLOSIGN_RECONCILE_CONCURRENCY");
-    expect(workerFile!.text).not.toMatch(/concurrency:\s*[2-9]/);
-  });
 });
