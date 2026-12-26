@@ -766,7 +766,7 @@ describe("buildResidentialLease, Walloon leases", () => {
 
   it("names the statutory annex article and says the landlord hands it over", () => {
     const text = flatten(built(completeParams("wallonia")));
-    expect(text).toContain("artikel 3, par. 2");
+    expect(text).toContain("Artikel 3, par. 2");
     expect(text).toContain("afzonderlijk");
   });
 

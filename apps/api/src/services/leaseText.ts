@@ -33,6 +33,7 @@ import type {
 } from "./leaseDocumentTypes";
 import { depositCapMonths, listParticulars } from "./leaseParticulars";
 import { FLANDERS_LEASE } from "./leaseTextFlanders";
+import { WALLONIA_LEASE } from "./leaseTextWallonia";
 
 /** One numbered article as a region module writes it. */
 export interface LeaseArticle {
@@ -61,6 +62,7 @@ export type RegionLeaseText = Record<LetterLanguage, RegionLeaseContent>;
  */
 const REGION_LEASE: Partial<Record<LeaseRegion, RegionLeaseText>> = {
   flanders: FLANDERS_LEASE,
+  wallonia: WALLONIA_LEASE,
 };
 
 /** The closing article, which says nothing region specific. */
