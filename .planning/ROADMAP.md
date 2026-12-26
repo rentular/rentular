@@ -465,7 +465,7 @@ Plans:
 **Owner checkpoint (gates its own criterion, does not block the code):** the lease clause text is approved per language and per region before any generated lease reaches a real tenant.
 **Answered 2026-12-23:** provisioning now exists. Holosign published an account-request flow (three endpoints, no OAuth) that lets Rentular ask a landlord by email to connect their account and collect that account's key once they approve, so the landlord never generates or copies anything. What it does not give us is a sandbox, so this flow cannot be exercised end to end without sending a real approval email to a real address. Still worth asking: where documents are hosted, the retention policy, whether the once-daily webhook retry drain will be replaced, and whether expired and send_failed will get webhook events.
 **Depends on:** Phase 10 (production deploy on the canonical origin, for the HTTPS webhook receiver)
-**Plans:** 6/22 plans executed
+**Plans:** 11/22 plans executed
 
 Plans:
 **Wave 1**
@@ -479,11 +479,11 @@ Plans:
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] 14-06-PLAN.md: encrypted connection store, status projection, the single path for calls on a landlord's key
-- [ ] 14-07-PLAN.md: document row store with monotonic status, lease-to-document loader, recipient ordering
-- [ ] 14-08-PLAN.md: residential lease text: Flanders, Wallonia and Brussels modules behind one builder
-- [ ] 14-09-PLAN.md: student lease as its own document per region, and the minimal commercial lease
-- [ ] 14-10-PLAN.md: key receipt, signature page content and the completion email, in four languages
+- [x] 14-06-PLAN.md: encrypted connection store, status projection, the single path for calls on a landlord's key
+- [x] 14-07-PLAN.md: document row store with monotonic status, lease-to-document loader, recipient ordering
+- [x] 14-08-PLAN.md: residential lease text: Flanders, Wallonia and Brussels modules behind one builder
+- [x] 14-09-PLAN.md: student lease as its own document per region, and the minimal commercial lease
+- [x] 14-10-PLAN.md: key receipt, signature page content and the completion email, in four languages
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
