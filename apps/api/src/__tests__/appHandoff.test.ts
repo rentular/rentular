@@ -638,10 +638,38 @@ describe("appHandoff rate limiter", () => {
     expect(limiter.hit("a", T0.getTime())).toBe(false);
   });
 
-  it("reads the client address in the proxy order of the API", () => {
+  it("keys only on the hop our own proxy appended", () => {
     const headers = (values: Record<string, string>) => (name: string) =>
       values[name] ?? null;
 
+    // Caddy appends the peer, so the rightmost entry is ours and the rest is
+    // whatever the caller sent. 4.4.4.4 is the real one here.
+    expect(
+      clientKeyFromHeaders(headers({ "x-forwarded-for": "3.3.3.3, 4.4.4.4" })),
+    ).toBe("4.4.4.4");
+
+    // A single entry behind one proxy is that proxy's view of the peer.
+    expect(clientKeyFromHeaders(headers({ "x-forwarded-for": "3.3.3.3" }))).toBe(
+      "3.3.3.3",
+    );
+
+    // Two trusted hops, for example Cloudflare in front of Caddy.
+    expect(
+      clientKeyFromHeaders(
+        headers({ "x-forwarded-for": "9.9.9.9, 3.3.3.3, 4.4.4.4" }),
+        2,
+      ),
+    ).toBe("3.3.3.3");
+
+    expect(clientKeyFromHeaders(headers({}))).toBe("unknown");
+  });
+
+  it("ignores the headers a caller can set for itself", () => {
+    const headers = (values: Record<string, string>) => (name: string) =>
+      values[name] ?? null;
+
+    // The whole point of WR-04: a caller supplying these picks its own bucket.
+    // Nothing in front of the web app writes either, so neither is evidence.
     expect(
       clientKeyFromHeaders(
         headers({
@@ -650,16 +678,30 @@ describe("appHandoff rate limiter", () => {
           "x-forwarded-for": "3.3.3.3",
         }),
       ),
-    ).toBe("1.1.1.1");
+    ).toBe("3.3.3.3");
+
+    // With no forwarded chain at all they buy nothing either.
     expect(
       clientKeyFromHeaders(
-        headers({ "x-real-ip": "2.2.2.2", "x-forwarded-for": "3.3.3.3" }),
+        headers({ "cf-connecting-ip": "1.1.1.1", "x-real-ip": "2.2.2.2" }),
       ),
-    ).toBe("2.2.2.2");
+    ).toBe("unknown");
+  });
+
+  it("refuses to guess when the chain is shorter than the trusted depth", () => {
+    const headers = (values: Record<string, string>) => (name: string) =>
+      values[name] ?? null;
+
+    // Misconfiguration or a request that bypassed the proxy. One shared bucket
+    // is a visible failure; trusting hops[0] would be an invisible one.
     expect(
-      clientKeyFromHeaders(headers({ "x-forwarded-for": "3.3.3.3, 4.4.4.4" })),
-    ).toBe("3.3.3.3");
-    expect(clientKeyFromHeaders(headers({}))).toBe("unknown");
+      clientKeyFromHeaders(headers({ "x-forwarded-for": "3.3.3.3" }), 2),
+    ).toBe("unknown");
+
+    // A caller cannot shorten its way out of the limiter by padding either.
+    expect(
+      clientKeyFromHeaders(headers({ "x-forwarded-for": " , , " }), 1),
+    ).toBe("unknown");
   });
 });
 

@@ -226,19 +226,49 @@ export function createRateLimiter(options: {
 }
 
 /**
- * The client address, in the precedence clientKey uses in inbound.ts: Caddy
- * sits in front of PM2, so x-forwarded-for is the one that matters here, and
- * cf-connecting-ip is present because of the Cloudflare email worker.
+ * The client address for rate limiting, taken only from a header a proxy we run
+ * actually writes.
+ *
+ * Caddy's reverse_proxy APPENDS the peer it saw to x-forwarded-for, so the
+ * rightmost entry is the one our own proxy put there and everything to its left
+ * arrived from the caller. Reading the leftmost entry, which this used to do,
+ * let any caller choose its own rate-limit bucket just by sending the header,
+ * and so did preferring cf-connecting-ip and x-real-ip: nothing in front of the
+ * web app writes either of those, so both arrive exactly as sent. All three
+ * together meant the start, claim and exchange limiters counted whatever the
+ * caller wanted them to count.
+ *
+ * trustedHops is how many proxies stand in front of this app, counted from the
+ * right. It is 1 for Caddy alone, which is production today. Putting
+ * Cloudflare's HTTP proxy in front of Caddy makes it 2, and leaving it at 1
+ * would then key every visitor on Cloudflare's edge address and collapse them
+ * into one bucket.
+ *
+ * When the chain is shorter than trustedHops the answer is "unknown" rather than
+ * a guess. That shares one bucket, which is a visible failure, instead of
+ * honouring a value the caller may have chosen, which is an invisible one.
+ *
+ * The API's own clientKey in routes/inbound.ts deliberately still prefers
+ * cf-connecting-ip: the Cloudflare email worker really does set it on that
+ * route, so that precedence is correct there and wrong here.
  */
 export function clientKeyFromHeaders(
   get: (name: string) => string | null | undefined,
+  trustedHops = 1,
 ): string {
-  return (
-    get("cf-connecting-ip") ||
-    get("x-real-ip") ||
-    get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    "unknown"
-  );
+  const forwarded = get("x-forwarded-for");
+  if (!forwarded) return "unknown";
+
+  const hops = forwarded
+    .split(",")
+    .map((hop) => hop.trim())
+    .filter((hop) => hop.length > 0);
+
+  const depth = Math.max(1, Math.trunc(trustedHops));
+  const index = hops.length - depth;
+  if (index < 0) return "unknown";
+
+  return hops[index] ?? "unknown";
 }
 
 /** The columns the exchange needs, and nothing else. */

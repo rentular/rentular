@@ -161,9 +161,30 @@ export const exchangeLimiter = createRateLimiter({
   windowMs: WINDOW_MS,
 });
 
-/** The client address, in the header precedence the API uses. */
+/**
+ * How many proxies stand in front of the web app, counted from the right of
+ * x-forwarded-for. Production is one containerized Caddy reaching PM2 over
+ * host.docker.internal, so the default is 1. Set TRUSTED_PROXY_HOPS to 2 if
+ * Cloudflare's HTTP proxy is ever switched on in front of Caddy, otherwise
+ * every visitor is keyed on Cloudflare's edge address and shares one bucket.
+ */
+const TRUSTED_PROXY_HOPS = ((): number => {
+  const raw = Number.parseInt(process.env.TRUSTED_PROXY_HOPS ?? "", 10);
+  return Number.isFinite(raw) && raw >= 1 ? raw : 1;
+})();
+
+/**
+ * The client address the handoff limiters count.
+ *
+ * Deliberately NOT the header precedence the API uses: see clientKeyFromHeaders
+ * for why cf-connecting-ip and x-real-ip are evidence on the API's inbound
+ * route and are not evidence here.
+ */
 export function clientKey(request: Request): string {
-  return clientKeyFromHeaders((name) => request.headers.get(name));
+  return clientKeyFromHeaders(
+    (name) => request.headers.get(name),
+    TRUSTED_PROXY_HOPS,
+  );
 }
 
 /**
