@@ -185,6 +185,90 @@ export function flatten(document: LetterDocument): string {
   return document.blocks.map(blockText).join("\n");
 }
 
+/** Every paragraph of every article, as separate entries. */
+function articleParagraphs(document: LetterDocument): string[] {
+  const out: string[] = [];
+  for (const block of document.blocks) {
+    if (block.kind === "article") out.push(...block.paragraphs);
+  }
+  return out;
+}
+
+/** The paragraphs of a region's own articles, without the shared closing. */
+function regionParagraphs(params: LeaseDocumentParams): string[] {
+  const all = articleParagraphs(built(params));
+  // The dispatcher appends one closing article of two paragraphs that every
+  // region shares by design, so a cross-region comparison leaves it out.
+  return all.slice(0, all.length - 2);
+}
+
+/** The fixture value of the Walloon common and private charges items. */
+const COMMON_CHARGES =
+  "onderhoud van de gemeenschappelijke delen en de lift, 60,00 euro per maand";
+const PRIVATE_CHARGES = "water en verwarming, 40,00 euro per maand";
+
+/**
+ * Per language, the words a text would use if it claimed the explanatory annex
+ * were inside this file. Rentular does not hold the government annex, so a
+ * lease that said any of these would have the tenant sign an untruth.
+ */
+const ATTACHMENT_CLAIMS: Record<LetterLanguage, string[]> = {
+  nl: [
+    "is bij deze overeenkomst gevoegd",
+    "wordt bij deze overeenkomst gevoegd",
+    "maakt deel uit van deze overeenkomst",
+    "is aan deze overeenkomst gehecht",
+    "als bijlage bij deze overeenkomst",
+  ],
+  fr: [
+    "est annexée au présent",
+    "est jointe au présent",
+    "fait partie du présent",
+    "fait partie intégrante du présent",
+    "ci-annexée",
+  ],
+  de: [
+    "ist diesem Vertrag beigefügt",
+    "wird diesem Vertrag beigefügt",
+    "ist Bestandteil dieses Vertrags",
+    "als Anlage beigefügt",
+  ],
+  en: [
+    "is annexed to this agreement",
+    "is attached to this agreement",
+    "forms part of this agreement",
+    "is part of this agreement",
+  ],
+};
+
+/** The word each language uses for the government explanatory annex. */
+const ANNEX_KEYWORD: Record<LetterLanguage, string> = {
+  nl: "toelichtende bijlage",
+  fr: "annexe explicative",
+  de: "erläuternde Anlage",
+  en: "explanatory annex",
+};
+
+/** Assert the annex paragraphs exist and claim no attachment. */
+function expectNoAttachmentClaim(
+  params: LeaseDocumentParams,
+  language: LetterLanguage,
+): void {
+  const keyword = ANNEX_KEYWORD[language];
+  const annexParagraphs = articleParagraphs(built(params)).filter((p) =>
+    p.includes(keyword),
+  );
+  expect(
+    annexParagraphs.length,
+    `${language} says nothing about the explanatory annex`,
+  ).toBeGreaterThan(0);
+  for (const paragraph of annexParagraphs) {
+    for (const claim of ATTACHMENT_CLAIMS[language]) {
+      expect(paragraph.includes(claim), `${language}: ${claim}`).toBe(false);
+    }
+  }
+}
+
 export function built(params: LeaseDocumentParams): LetterDocument {
   const result = buildResidentialLease(params);
   if (!result.ok) {
@@ -545,6 +629,250 @@ describe("buildResidentialLease, Flemish leases", () => {
       );
       expect(closing).toContain("3");
       expect(closing).toContain("910/2014");
+    }
+  });
+});
+
+describe("buildResidentialLease, Walloon leases", () => {
+  it("builds all three residential types in all four languages", () => {
+    for (const leaseType of RESIDENTIAL_TYPES) {
+      for (const language of LANGUAGES) {
+        const document = built(
+          completeParams("wallonia", { leaseType, language }),
+        );
+        expect(document.layout).toBe("contract");
+        expect(document.blocks.filter((b) => b.kind === "article").length,
+        ).toBeGreaterThan(8);
+      }
+    }
+  });
+
+  it("states the lease type, which the Walloon decree requires in writing", () => {
+    const markers: Record<string, string> = {
+      residential_long: "negen jaar",
+      residential_short: "korte duur",
+      residential_lifetime: "levenslange",
+    };
+    for (const leaseType of RESIDENTIAL_TYPES) {
+      const text = flatten(built(completeParams("wallonia", { leaseType })));
+      expect(text).toContain(markers[leaseType]);
+    }
+  });
+
+  it("prints both given names, the domicile and the date and place of birth", () => {
+    for (const language of LANGUAGES) {
+      const text = flatten(built(completeParams("wallonia", { language })));
+      expect(text).toContain("Jan Maria Peeters");
+      expect(text).toContain("Kerkstraat 1, 3000 Leuven");
+      expect(text).toContain(formatLongDate("1985-01-01", language));
+      expect(text).toContain("Leuven");
+    }
+  });
+
+  it("states the rent excluding charges", () => {
+    const text = flatten(built(completeParams("wallonia")));
+    expect(text).toContain(formatEur(1150));
+    expect(text).toContain("zonder de kosten");
+  });
+
+  it("prints the common and the private charges as two separate entries", () => {
+    for (const language of LANGUAGES) {
+      const paragraphs = articleParagraphs(
+        built(completeParams("wallonia", { language })),
+      );
+      const common = paragraphs.filter((p) => p.includes(COMMON_CHARGES));
+      const privateItems = paragraphs.filter((p) =>
+        p.includes(PRIVATE_CHARGES),
+      );
+      expect(common).toHaveLength(1);
+      expect(privateItems).toHaveLength(1);
+      expect(common[0]).not.toBe(privateItems[0]);
+    }
+  });
+
+  it("prints a charges item the landlord confirmed as none", () => {
+    for (const language of LANGUAGES) {
+      const text = flatten(
+        built(
+          completeParams("wallonia", {
+            language,
+            money: { chargesCommon: "" },
+          }),
+        ),
+      );
+      expect(text).toContain(PRIVATE_CHARGES);
+      expect(text).not.toContain(COMMON_CHARGES);
+      // The item is stated, not silently dropped: the paragraph count holds.
+      const paragraphs = articleParagraphs(
+        built(
+          completeParams("wallonia", {
+            language,
+            money: { chargesCommon: "" },
+          }),
+        ),
+      );
+      const full = articleParagraphs(
+        built(completeParams("wallonia", { language })),
+      );
+      expect(paragraphs).toHaveLength(full.length);
+    }
+  });
+
+  it("states the allocation method only for provisional charges", () => {
+    const provision = flatten(
+      built(
+        completeParams("wallonia", { money: { chargesType: "provision" } }),
+      ),
+    );
+    expect(provision).toContain(
+      "volgens de aandelen van het goed in de gemeenschappelijke delen",
+    );
+    const fixed = flatten(built(completeParams("wallonia")));
+    expect(fixed).not.toEqual(provision);
+  });
+
+  it("states the meter arrangement with a different sentence per kind", () => {
+    for (const language of LANGUAGES) {
+      const texts = (["individual", "collective", "mixed"] as const).map(
+        (metersKind) =>
+          flatten(
+            built(completeParams("wallonia", { language, premises: { metersKind } })),
+          ),
+      );
+      expect(new Set(texts).size).toBe(3);
+    }
+  });
+
+  it("states the PEB certificate date and the performance index", () => {
+    for (const language of LANGUAGES) {
+      const text = flatten(built(completeParams("wallonia", { language })));
+      expect(text).toContain(formatLongDate("2023-05-14", language));
+      expect(text).toContain("168 kWh/m2");
+      expect(text.toUpperCase()).toContain("PEB");
+    }
+  });
+
+  it("states the two month deposit", () => {
+    const text = flatten(built(completeParams("wallonia")));
+    expect(text).toContain(formatEur(2300));
+    expect(text).toContain("twee maanden huur");
+  });
+
+  it("claims no attachment for the explanatory annex, in every language", () => {
+    for (const language of LANGUAGES) {
+      expectNoAttachmentClaim(completeParams("wallonia", { language }), language);
+    }
+  });
+
+  it("names the statutory annex article and says the landlord hands it over", () => {
+    const text = flatten(built(completeParams("wallonia")));
+    expect(text).toContain("artikel 3, par. 2");
+    expect(text).toContain("afzonderlijk");
+  });
+
+  it("refuses a Walloon lease with no meter arrangement", () => {
+    expect(
+      missingKeys(completeParams("wallonia", { premises: { metersKind: null } })),
+    ).toContain("premises.metersKind");
+  });
+
+  it("refuses a Walloon lease with no domicile", () => {
+    expect(
+      missingKeys(withTenantField("wallonia", { domicile: null })),
+    ).toContain("tenant-0.domicile");
+  });
+
+  it("refuses provisional charges with no allocation method", () => {
+    expect(
+      missingKeys(
+        completeParams("wallonia", {
+          money: { chargesType: "provision", chargesAllocation: null },
+        }),
+      ),
+    ).toContain("money.chargesAllocation");
+  });
+
+  it("refuses charges with no billing method", () => {
+    expect(
+      missingKeys(completeParams("wallonia", { money: { chargesType: null } })),
+    ).toContain("money.chargesType");
+  });
+
+  it("refuses charges with no common or no private item", () => {
+    expect(
+      missingKeys(
+        completeParams("wallonia", { money: { chargesCommon: null } }),
+      ),
+    ).toContain("money.chargesCommon");
+    expect(
+      missingKeys(
+        completeParams("wallonia", { money: { chargesPrivate: null } }),
+      ),
+    ).toContain("money.chargesPrivate");
+    const both = missingKeys(
+      completeParams("wallonia", {
+        money: { chargesCommon: "", chargesPrivate: "" },
+      }),
+    );
+    expect(both).toContain("money.chargesCommon");
+    expect(both).toContain("money.chargesPrivate");
+  });
+
+  it("refuses a Walloon lease with no PEB certificate date", () => {
+    expect(
+      missingKeys(
+        completeParams("wallonia", { premises: { epcCertificateDate: null } }),
+      ),
+    ).toContain("premises.epcCertificateDate");
+  });
+
+  it("states the narrow landlord exit on a short lease", () => {
+    const text = flatten(
+      built(
+        completeParams("wallonia", { leaseType: "residential_short" }),
+      ),
+    );
+    expect(text).toContain("eerste jaar");
+    expect(text).toContain("drie maanden");
+    expect(text).toContain("één maand");
+    expect(text).toContain("artikel 55, par. 6");
+  });
+
+  it("refuses a deposit over the two month Walloon cap", () => {
+    const result = refusal(
+      completeParams("wallonia", { money: { deposit: 2875 } }),
+    );
+    expect(result.code).toBe("DEPOSIT_OVER_CAP");
+    if (result.code === "DEPOSIT_OVER_CAP") expect(result.capMonths).toBe(2);
+  });
+
+  it("shares no article paragraph with the Flemish module", () => {
+    for (const leaseType of RESIDENTIAL_TYPES) {
+      for (const language of LANGUAGES) {
+        const flemish = new Set(
+          regionParagraphs(completeParams("flanders", { leaseType, language })),
+        );
+        for (const paragraph of regionParagraphs(
+          completeParams("wallonia", { leaseType, language }),
+        )) {
+          expect(
+            flemish.has(paragraph),
+            `${language} ${leaseType}: ${paragraph}`,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("carries no dash character and no banned wording", () => {
+    for (const leaseType of RESIDENTIAL_TYPES) {
+      for (const language of LANGUAGES) {
+        const text = flatten(
+          built(completeParams("wallonia", { leaseType, language })),
+        );
+        expect(DASHES.test(text)).toBe(false);
+        expect(BANNED_WORDING.test(text)).toBe(false);
+      }
     }
   });
 });
