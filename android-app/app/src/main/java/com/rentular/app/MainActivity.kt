@@ -352,6 +352,8 @@ class MainActivity : AppCompatActivity() {
         val verifier = Handoff.newVerifier()
         val startedAtMs = System.currentTimeMillis()
         ServerPrefs.savePendingHandoff(this, Handoff.Pending(verifier, provider, startedAtMs))
+        // Authenticates the return intent back from HandoffActivity (WR-03).
+        ServerPrefs.armReturnToken(this)
 
         // Launch first and catch the failure, rather than asking the package
         // manager up front: from Android 11 on that needs a queries element and
@@ -438,12 +440,27 @@ class MainActivity : AppCompatActivity() {
     /**
      * Takes the code [HandoffActivity] forwarded. When the link arrived without
      * one the poll takes over at once, which is the fallback path.
+     *
+     * The token check is what makes this safe to leave on an exported activity.
+     * This activity is exported because a LAUNCHER activity has to be, and an
+     * explicit intent ignores intent filters, so any installed app can send
+     * ACTION_HANDOFF_RETURN with a hex64 extra. Acting on that would clear the
+     * pending handoff and stop the poll, aborting a real sign-in and stranding
+     * its code on the server (WR-03). An intent without the armed token falls
+     * through to the poll instead, which is where an intent carrying no code at
+     * all has always gone, so a forged one now achieves exactly nothing.
      */
     private fun handleHandoffReturn(intent: Intent) {
         val received = intent.getStringExtra(EXTRA_HANDOFF_CODE)
-        // Do not let it linger in the activity's intent.
+        val token = intent.getStringExtra(EXTRA_HANDOFF_TOKEN)
+        // Do not let either linger in the activity's intent.
         intent.removeExtra(EXTRA_HANDOFF_CODE)
-        if (received != null && Handoff.isHex64(received)) {
+        intent.removeExtra(EXTRA_HANDOFF_TOKEN)
+        if (
+            received != null &&
+            Handoff.isHex64(received) &&
+            ServerPrefs.consumeReturnToken(this, token)
+        ) {
             onHandoffCode(received)
         } else {
             resumeHandoff()
@@ -593,8 +610,17 @@ class MainActivity : AppCompatActivity() {
         /** This activity bringing itself forward to clear the browser tab. */
         const val ACTION_HANDOFF_FOREGROUND = "com.rentular.app.HANDOFF_FOREGROUND"
 
-        /** Carries the handoff code inside this app's own process and nowhere else. */
+        /**
+         * Carries the handoff code inside this app's own process and nowhere
+         * else.
+         */
         const val EXTRA_HANDOFF_CODE = "com.rentular.app.extra.HANDOFF_CODE"
+
+        /**
+         * Proves the intent carrying that code came from this app's own
+         * HandoffActivity. See handleHandoffReturn (WR-03).
+         */
+        const val EXTRA_HANDOFF_TOKEN = "com.rentular.app.extra.HANDOFF_TOKEN"
 
         private const val STATE_ORIGIN = "rentular_origin"
         // Check versions again when resuming after this long (1 hour).

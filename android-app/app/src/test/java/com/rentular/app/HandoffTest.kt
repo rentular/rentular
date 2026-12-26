@@ -240,4 +240,34 @@ class HandoffTest {
         assertFalse(Handoff.exchangeUrl().contains(verifier))
         assertFalse(Handoff.startUrl("google", Handoff.challengeFor(verifier)).contains(verifier))
     }
+
+    @Test
+    fun returnTokenIsAFreshHex64EachTime() {
+        val first = Handoff.newReturnToken()
+        val second = Handoff.newReturnToken()
+        assertTrue(Handoff.isHex64(first))
+        assertTrue(Handoff.isHex64(second))
+        assertFalse(first == second)
+    }
+
+    @Test
+    fun tokensMatchOnlyTheExactToken() {
+        val token = Handoff.newReturnToken()
+        assertTrue(Handoff.tokensMatch(token, token))
+        assertTrue(Handoff.tokensMatch(token, String(token.toCharArray())))
+
+        // What a forging app can actually supply: nothing, or a guess.
+        assertFalse(Handoff.tokensMatch(token, null))
+        assertFalse(Handoff.tokensMatch(null, token))
+        assertFalse(Handoff.tokensMatch(null, null))
+        assertFalse(Handoff.tokensMatch(token, Handoff.newReturnToken()))
+
+        // A prefix, a suffix and a single flipped character are all refused,
+        // including the length-equal case the length check does not cover.
+        assertFalse(Handoff.tokensMatch(token, token.dropLast(1)))
+        assertFalse(Handoff.tokensMatch(token, token + "0"))
+        val flipped = (if (token[0] == 'a') "b" else "a") + token.substring(1)
+        assertEquals(token.length, flipped.length)
+        assertFalse(Handoff.tokensMatch(token, flipped))
+    }
 }

@@ -14,6 +14,7 @@ object ServerPrefs {
     private const val KEY_HANDOFF_VERIFIER = "handoff_verifier"
     private const val KEY_HANDOFF_PROVIDER = "handoff_provider"
     private const val KEY_HANDOFF_STARTED_AT = "handoff_started_at"
+    private const val KEY_HANDOFF_RETURN_TOKEN = "handoff_return_token"
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -104,11 +105,38 @@ object ServerPrefs {
         return Handoff.Pending(verifier, provider, p.getLong(KEY_HANDOFF_STARTED_AT, 0L))
     }
 
+    /**
+     * Mints the token that authenticates the return intent and stores it beside
+     * the pending handoff, returning it to nobody: only this app can read it
+     * back. Called once per handoff, from startHandoff.
+     */
+    fun armReturnToken(context: Context) {
+        prefs(context).edit()
+            .putString(KEY_HANDOFF_RETURN_TOKEN, Handoff.newReturnToken())
+            .apply()
+    }
+
+    /** The armed token, for HandoffActivity to put on the intent it forwards. */
+    fun returnToken(context: Context): String? =
+        prefs(context).getString(KEY_HANDOFF_RETURN_TOKEN, null)
+
+    /**
+     * True when [candidate] is the armed token, which is then spent: a second
+     * intent carrying the same token is refused, so a forged replay of a real
+     * one buys nothing either (WR-03).
+     */
+    fun consumeReturnToken(context: Context, candidate: String?): Boolean {
+        val matched = Handoff.tokensMatch(returnToken(context), candidate)
+        prefs(context).edit().remove(KEY_HANDOFF_RETURN_TOKEN).apply()
+        return matched
+    }
+
     fun clearPendingHandoff(context: Context) {
         prefs(context).edit()
             .remove(KEY_HANDOFF_VERIFIER)
             .remove(KEY_HANDOFF_PROVIDER)
             .remove(KEY_HANDOFF_STARTED_AT)
+            .remove(KEY_HANDOFF_RETURN_TOKEN)
             .apply()
     }
 }

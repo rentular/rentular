@@ -77,6 +77,39 @@ object Handoff {
     fun isHex64(value: String?): Boolean = value != null && HEX64.matches(value)
 
     /**
+     * A fresh token proving an ACTION_HANDOFF_RETURN intent came from this
+     * app's own HandoffActivity rather than from another app on the device.
+     *
+     * MainActivity is exported, as a LAUNCHER activity must be, and an explicit
+     * intent ignores intent filters entirely, so any installed app can send it
+     * ACTION_HANDOFF_RETURN carrying a hex64 extra of its own choosing. Without
+     * this check that forged intent reaches onHandoffCode, which clears the
+     * pending handoff and stops the poll, aborting a sign-in that was about to
+     * succeed and leaving the real code on the server unclaimed (review finding
+     * WR-03).
+     *
+     * The token is written to the app's private preferences beside the
+     * verifier, which no other app can read, so a forged intent cannot carry a
+     * matching one. Same generator as a verifier: 32 bytes of SecureRandom.
+     */
+    fun newReturnToken(random: SecureRandom = SecureRandom()): String = newVerifier(random)
+
+    /**
+     * Constant-time comparison of the return token. The token is not guessable
+     * byte by byte over this path, since a wrong one simply falls through to the
+     * poll with nothing learned, but a comparison that short-circuits is the
+     * kind of thing that gets copied to somewhere it does matter.
+     */
+    fun tokensMatch(expected: String?, candidate: String?): Boolean {
+        if (expected == null || candidate == null) return false
+        if (expected.length != candidate.length) return false
+        return MessageDigest.isEqual(
+            expected.toByteArray(Charsets.US_ASCII),
+            candidate.toByteArray(Charsets.US_ASCII),
+        )
+    }
+
+    /**
      * The WebView user agent for [origin]. The extra token is added only on a
      * canonical origin, and this is the one place the user agent is built, so
      * switching servers recomputes it instead of leaving a stale token behind.

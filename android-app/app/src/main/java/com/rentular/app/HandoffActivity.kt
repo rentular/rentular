@@ -50,7 +50,13 @@ class HandoffActivity : Activity() {
         val next = Intent(this, MainActivity::class.java)
         if (matched) next.action = MainActivity.ACTION_HANDOFF_RETURN
         next.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        if (forward != null) next.putExtra(MainActivity.EXTRA_HANDOFF_CODE, forward)
+        if (forward != null) {
+            next.putExtra(MainActivity.EXTRA_HANDOFF_CODE, forward)
+            // Proves to MainActivity that this intent is ours and not another
+            // app's forgery (WR-03). Read from private preferences, which only
+            // this app can open.
+            next.putExtra(MainActivity.EXTRA_HANDOFF_TOKEN, ServerPrefs.returnToken(this))
+        }
         startActivity(next)
 
         // Theme.NoDisplay requires finishing before onCreate returns.
