@@ -144,7 +144,7 @@ const COMMERCIAL_LEASE_COPY: Record<LetterLanguage, CommercialLeaseCopy> = {
         ? `De overeenkomst gaat in op ${start}.`
         : `De overeenkomst gaat in op ${start} en eindigt op ${end}.`,
       "Deze overeenkomst legt geen opzeggingstermijn vast en regelt het recht op hernieuwing niet. Daarvoor geldt de wetgeving die op de handelshuur van toepassing is.",
-      "Een handelshuurovereenkomst van meer dan negen jaar moet bij notariele akte worden gesloten. Deze overeenkomst wordt daarom niet voor een langere duur opgemaakt.",
+      "Een handelshuurovereenkomst van meer dan negen jaar moet bij notariële akte worden gesloten. Deze overeenkomst wordt daarom niet voor een langere duur opgemaakt.",
     ],
 
     rentTitle: "Huurprijs",

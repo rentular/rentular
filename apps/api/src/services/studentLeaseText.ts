@@ -272,17 +272,17 @@ const FLANDERS_STUDENT_COPY: Record<LetterLanguage, FlandersStudentCopy> = {
       "Raken partijen het niet eens, dan kan elk van hen voor het verstrijken van die termijn van een maand de vrederechter vragen een deskundige aan te stellen.",
     ],
 
-    tenantExitTitle: "Beeindiging door de huurder",
+    tenantExitTitle: "Beëindiging door de huurder",
     tenantExitParagraphs: [
-      "De huurder kan deze overeenkomst alleen in de drie gevallen van artikel 64 van het Vlaams Woninghuurdecreet vroegtijdig beeindigen.",
-      "Eerste geval: voor de overeenkomst in werking treedt. Beeindigt de huurder minder dan drie maanden voor de inwerkingtreding, dan betaalt hij een vergoeding van twee maanden huur.",
+      "De huurder kan deze overeenkomst alleen in de drie gevallen van artikel 64 van het Vlaams Woninghuurdecreet vroegtijdig beëindigen.",
+      "Eerste geval: voor de overeenkomst in werking treedt. Beëindigt de huurder minder dan drie maanden voor de inwerkingtreding, dan betaalt hij een vergoeding van twee maanden huur.",
       "Tweede geval: bij de definitieve stopzetting van zijn studies, met een bewijs daarvan en met een opzeggingstermijn van twee maanden.",
       "Derde geval: bij het overlijden van een ouder of van een andere persoon die in zijn onderhoud voorziet, met een opzeggingstermijn van twee maanden.",
     ],
 
-    landlordExitTitle: "Beeindiging door de verhuurder",
+    landlordExitTitle: "Beëindiging door de verhuurder",
     landlordExitParagraphs: [
-      "Het decreet geeft de verhuurder geen recht om deze overeenkomst vroegtijdig te beeindigen.",
+      "Het decreet geeft de verhuurder geen recht om deze overeenkomst vroegtijdig te beëindigen.",
       "De verhuurder kan de overeenkomst dus niet opzeggen voor het einde van de overeengekomen termijn.",
     ],
 
@@ -852,16 +852,16 @@ const WALLONIA_STUDENT_COPY: Record<LetterLanguage, WalloniaStudentCopy> = {
       "Artikel 25/1 van het decreet houdt elk beding dat de kosten van de tussenkomst van een derde ten laste van de huurder legt voor niet geschreven, tenzij de huurder die tussenkomst zelf heeft besteld.",
     ],
 
-    tenantExitTitle: "Beeindiging door de huurder",
+    tenantExitTitle: "Beëindiging door de huurder",
     tenantExitParagraphs: [
-      "De huurder kan de overeenkomst op elk ogenblik beeindigen met een opzeggingstermijn van twee maanden en een vergoeding van drie maanden huur (artikel 81 van het decreet).",
+      "De huurder kan de overeenkomst op elk ogenblik beëindigen met een opzeggingstermijn van twee maanden en een vergoeding van drie maanden huur (artikel 81 van het decreet).",
       "De opzegging kan niet na 15 maart worden gegeven.",
       "De vergoeding is niet verschuldigd wanneer de inschrijving van de huurder wordt geweigerd of opgegeven, wanneer een overdracht van de huurovereenkomst wordt aanvaard, of bij het overlijden van een ouder of van een andere persoon die in zijn onderhoud voorziet.",
     ],
 
-    landlordExitTitle: "Beeindiging door de verhuurder",
+    landlordExitTitle: "Beëindiging door de verhuurder",
     landlordExitParagraphs: [
-      "Hoofdstuk V van het decreet geeft de verhuurder geen recht om de studentenhuurovereenkomst vroegtijdig te beeindigen.",
+      "Hoofdstuk V van het decreet geeft de verhuurder geen recht om de studentenhuurovereenkomst vroegtijdig te beëindigen.",
       "De verhuurder kan de overeenkomst dus niet opzeggen voor de overeengekomen vervaldag.",
     ],
 
@@ -873,7 +873,7 @@ const WALLONIA_STUDENT_COPY: Record<LetterLanguage, WalloniaStudentCopy> = {
 
     annexTitle: "Toelichtingsbijlage",
     annexParagraphs: [
-      "Artikel 3 par. 2 van het decreet van 15 maart 2018 vereist dat de officiele toelichtingsbijlage van het Waalse Gewest de huurovereenkomst vergezelt.",
+      "Artikel 3 par. 2 van het decreet van 15 maart 2018 vereist dat de officiële toelichtingsbijlage van het Waalse Gewest de huurovereenkomst vergezelt.",
       "Die toelichtingsbijlage zit niet in dit elektronische document. De verhuurder overhandigt ze apart aan de huurder.",
     ],
 
@@ -1497,9 +1497,9 @@ const BRUSSELS_STUDENT_COPY: Record<LetterLanguage, BrusselsStudentCopy> = {
         ? `De overeenkomst gaat in op ${start}.`
         : `De overeenkomst gaat in op ${start} en eindigt op ${end}.`,
       "Artikel 256 par. 1 van de Brusselse Huisvestingscode stelt de duur van de studentenhuurovereenkomst op twaalf maanden en laat geen langere duur toe.",
-      "De huurder kan de overeenkomst op elk ogenblik beeindigen met een opzeggingstermijn van twee maanden en zonder vergoeding (artikel 256 par. 2).",
-      "De verhuurder kan de overeenkomst alleen op de vervaldag beeindigen, met een opzeggingstermijn van drie maanden.",
-      "Een overeenkomst van minder dan drie maanden kan niet vroegtijdig worden beeindigd.",
+      "De huurder kan de overeenkomst op elk ogenblik beëindigen met een opzeggingstermijn van twee maanden en zonder vergoeding (artikel 256 par. 2).",
+      "De verhuurder kan de overeenkomst alleen op de vervaldag beëindigen, met een opzeggingstermijn van drie maanden.",
+      "Een overeenkomst van minder dan drie maanden kan niet vroegtijdig worden beëindigd.",
     ],
 
     rentTitle: "Huurprijs",
@@ -1560,12 +1560,12 @@ const BRUSSELS_STUDENT_COPY: Record<LetterLanguage, BrusselsStudentCopy> = {
     registrationParagraphs: [
       "De verhuurder laat deze overeenkomst binnen twee maanden na de ondertekening registreren. De kosten van een laattijdige registratie zijn volledig voor zijn rekening.",
       "Sinds het arrest van het Grondwettelijk Hof van 3 april 2025 wordt een Brusselse huurovereenkomst zowel bij het federale register MyRent als bij het gewestelijke register IRISrent geregistreerd; geen van beide vervangt het andere.",
-      "Zolang de overeenkomst niet is geregistreerd, kan de huurprijs niet worden geindexeerd.",
+      "Zolang de overeenkomst niet is geregistreerd, kan de huurprijs niet worden geïndexeerd.",
     ],
 
     annexTitle: "Toelichtingsbijlage",
     annexParagraphs: [
-      "Artikel 218 par. 5 van de Brusselse Huisvestingscode vereist dat de officiele toelichtingsbijlage van het Brussels Hoofdstedelijk Gewest de huurovereenkomst vergezelt.",
+      "Artikel 218 par. 5 van de Brusselse Huisvestingscode vereist dat de officiële toelichtingsbijlage van het Brussels Hoofdstedelijk Gewest de huurovereenkomst vergezelt.",
       "Die toelichtingsbijlage zit niet in dit elektronische document. De verhuurder overhandigt ze apart aan de huurder.",
     ],
 
