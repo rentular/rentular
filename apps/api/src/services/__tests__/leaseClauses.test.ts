@@ -16,6 +16,7 @@ import {
 import type { RegionClauseText } from "../leaseClauseText";
 import { FLANDERS_CLAUSE_TEXT } from "../leaseClauseTextFlanders";
 import { WALLONIA_CLAUSE_TEXT } from "../leaseClauseTextWallonia";
+import { BRUSSELS_CLAUSE_TEXT } from "../leaseClauseTextBrussels";
 import type { LetterLanguage } from "../../lib/belgianFormat";
 
 const LANGUAGES: LetterLanguage[] = ["nl", "fr", "de", "en"];
@@ -421,6 +422,50 @@ describe("WALLONIA_CLAUSE_TEXT", () => {
       expect(blob, `wallonia joint appointment ${language}`).toContain(
         plain(tokens[language]).toLowerCase(),
       );
+    }
+  });
+});
+
+describe("BRUSSELS_CLAUSE_TEXT", () => {
+  it("has a complete, clean entry for every clause in all four languages", () => {
+    assertRegionTextComplete("brussels", BRUSSELS_CLAUSE_TEXT);
+  });
+
+  it("carries the five elements of the inventory clause in every language", () => {
+    assertInventoryClause("brussels", BRUSSELS_CLAUSE_TEXT);
+  });
+
+  it("mentions the meter readings, the meter numbers and the EAN codes", () => {
+    const tokens: Record<LetterLanguage, string[]> = {
+      nl: ["meterstanden", "meternummers", "ean"],
+      fr: ["releves des compteurs", "numeros de compteur", "ean"],
+      de: ["zahlerstande", "zahlernummern", "ean"],
+      en: ["meter readings", "meter numbers", "ean"],
+    };
+    for (const language of LANGUAGES) {
+      const blob = plain(
+        entryText(BRUSSELS_CLAUSE_TEXT, "inventory_fixed_expert", language),
+      ).toLowerCase();
+      for (const token of tokens[language]) {
+        expect(blob, `brussels meters ${language} ${token}`).toContain(plain(token).toLowerCase());
+      }
+    }
+  });
+
+  it("words the insurance clause as a restatement of the statutory default", () => {
+    const tokens: Record<LetterLanguage, string[]> = {
+      nl: ["1 november 2024", "herneemt"],
+      fr: ["1er novembre 2024", "reprend"],
+      de: ["1. November 2024", "wiederholt"],
+      en: ["1 November 2024", "restates"],
+    };
+    for (const language of LANGUAGES) {
+      const blob = plain(entryText(BRUSSELS_CLAUSE_TEXT, "tenant_insurance", language)).toLowerCase();
+      for (const token of tokens[language]) {
+        expect(blob, `brussels insurance ${language} ${token}`).toContain(
+          plain(token).toLowerCase(),
+        );
+      }
     }
   });
 });
