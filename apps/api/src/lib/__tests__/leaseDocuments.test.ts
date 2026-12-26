@@ -105,7 +105,10 @@ const fakeDb = {
   },
 };
 
-const writeBytes = vi.fn(async () => ({ bytes: 1234, sha256: "a".repeat(64) }));
+const writeBytes = vi.fn(async (..._args: unknown[]) => ({
+  bytes: 1234,
+  sha256: "a".repeat(64),
+}));
 
 vi.mock("@rentular/db", async (importOriginal) => {
   const actual = (await importOriginal()) as Record<string, unknown>;
@@ -448,7 +451,8 @@ describe("closeOrphanDrafts", () => {
     expect(sql).toMatch(/`created_at`\s*<=\s*\?/);
     expect(params[0]).toBe("draft");
 
-    const cutoff = params[1] as Date;
+    // Drizzle binds a timestamp as the UTC string the driver sends.
+    const cutoff = new Date(`${String(params[1]).replace(" ", "T")}Z`);
     expect(cutoff.getTime()).toBe(NOW.getTime() - ORPHAN_DRAFT_GRACE_SECONDS * 1000);
 
     // The boundary, read off the cutoff the statement actually binds.
