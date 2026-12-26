@@ -75,6 +75,7 @@ vi.mock("@rentular/db", () => {
 });
 
 import { encrypt } from "../encryption";
+import { HolosignApiError, type HolosignClient } from "../holosign";
 import {
   toConnectionStatus,
   getConnectionStatus,
@@ -89,6 +90,7 @@ import {
   saveWebhookSecret,
   loadWebhookVerifier,
   webhookEndpointFor,
+  withLandlordClient,
   type HolosignConnectionRow,
   type HolosignRequestRow,
 } from "../holosignConnections";
@@ -452,5 +454,106 @@ describe("the webhook endpoint", () => {
     connectionRows = [conn({ webhookSecretEncrypted: null })];
     expect(await webhookEndpointFor("landlord-a")).toEqual({ token: "a".repeat(64), configured: false });
     expect(await webhookEndpointFor("landlord-z")).toBeNull();
+  });
+});
+
+/** The five document calls a 401 can come back from. */
+const DOCUMENT_CALLS = [
+  "createDocument",
+  "sendDocument",
+  "getDocument",
+  "voidDocument",
+  "downloadDocument",
+] as const;
+
+/** A client that answers every document call with `outcome`. */
+function fakeClient(outcome: () => Promise<unknown>): HolosignClient {
+  const stub: Record<string, () => Promise<unknown>> = {};
+  for (const call of DOCUMENT_CALLS) stub[call] = outcome;
+  return stub as unknown as HolosignClient;
+}
+
+const reconnectWrites = () =>
+  writes.filter((w) => w.values.status === "reconnect_required");
+
+describe("withLandlordClient", () => {
+  it("does not invoke the callback when there are no active credentials", async () => {
+    const fn = vi.fn();
+    const result = await withLandlordClient("landlord-a", fn);
+    expect(result).toEqual({ ok: false, code: "NOT_CONNECTED" });
+    expect(fn).not.toHaveBeenCalled();
+    expect(writes).toHaveLength(0);
+  });
+
+  it("flips the connection once on a 401 and reports RECONNECT_REQUIRED", async () => {
+    connectionRows = [conn()];
+    const result = await withLandlordClient(
+      "landlord-a",
+      async (client) => client.getDocument("doc-1"),
+      { makeClient: () => fakeClient(() => Promise.reject(new HolosignApiError(401, "UNAUTHORIZED"))) },
+    );
+    expect(result).toEqual({ ok: false, code: "RECONNECT_REQUIRED" });
+    expect(reconnectWrites()).toHaveLength(1);
+  });
+
+  it.each(DOCUMENT_CALLS)("treats a 401 from %s identically", async (call) => {
+    connectionRows = [conn()];
+    const result = await withLandlordClient(
+      "landlord-a",
+      async (client) => (client as unknown as Record<string, () => Promise<unknown>>)[call](),
+      { makeClient: () => fakeClient(() => Promise.reject(new HolosignApiError(401, "UNAUTHORIZED"))) },
+    );
+    expect(result).toEqual({ ok: false, code: "RECONNECT_REQUIRED" });
+    expect(reconnectWrites()).toHaveLength(1);
+  });
+
+  it.each([402, 409, 429, 500])("rethrows a %i unchanged and leaves the row alone", async (status) => {
+    connectionRows = [conn()];
+    const thrown = new HolosignApiError(status, "QUOTA_EXCEEDED");
+    await expect(
+      withLandlordClient("landlord-a", async (client) => client.getDocument("doc-1"), {
+        makeClient: () => fakeClient(() => Promise.reject(thrown)),
+      }),
+    ).rejects.toBe(thrown);
+    expect(writes).toHaveLength(0);
+  });
+
+  it("returns the callback's value and writes nothing on success", async () => {
+    connectionRows = [conn()];
+    const result = await withLandlordClient(
+      "landlord-a",
+      async () => ({ id: "doc-1" }),
+      { makeClient: () => fakeClient(() => Promise.resolve(null)) },
+    );
+    expect(result).toEqual({ ok: true, value: { id: "doc-1" } });
+    expect(writes).toHaveLength(0);
+  });
+
+  it("builds the client with the decrypted key of the owner id it was given", async () => {
+    const otherKey = encrypt("hsk_live_OTHER");
+    connectionRows = [
+      conn(),
+      conn({
+        id: "conn-b",
+        ownerId: "landlord-b",
+        apiKeyEncrypted: otherKey.encrypted,
+        apiKeyIv: otherKey.iv,
+        apiKeyAuthTag: otherKey.tag,
+      }),
+    ];
+    const keys: string[] = [];
+    const makeClient = (apiKey: string) => {
+      keys.push(apiKey);
+      return fakeClient(() => Promise.resolve(null));
+    };
+    await withLandlordClient("landlord-a", async () => null, { makeClient });
+    await withLandlordClient("landlord-b", async () => null, { makeClient });
+    expect(keys).toEqual([PLAINTEXT_KEY, "hsk_live_OTHER"]);
+  });
+
+  it("takes an owner id and a callback, and no document or lease id", () => {
+    // Arity, not a type assertion: a document id parameter would be the way one
+    // landlord's key gets selected by naming another landlord's document.
+    expect(withLandlordClient.length).toBe(2);
   });
 });
