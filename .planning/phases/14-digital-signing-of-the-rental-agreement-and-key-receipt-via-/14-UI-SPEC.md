@@ -55,7 +55,7 @@ that a two-state Switch cannot express. See Clause Verdict Controls.
 | S1 | Holosign connect panel | new `signing` tab on `apps/web/app/(dashboard)/settings/page.tsx` | `apps/web/components/GoCardlessConnectionCard.tsx` |
 | S2 | Send and status panel, two documents | `apps/web/app/(dashboard)/leases/[id]/page.tsx`, a card in the existing stack | `FormalNoticeCard` in `apps/web/components/leases/FormalNotice.tsx` |
 | S3 | Send dialog, rental agreement (route choice, clause toggles, upload) | opened from S2 | `FormalNoticeDialog`, same file |
-| S3b | Send dialog, key receipt (no clauses, no upload) | opened from S2 | same |
+| S3b | Send dialog, key receipt (no clauses, no upload, but its own inputs: direction, date, keys, meters, locks) | opened from S2 | same |
 | S4 | Reconnect banner | top of `leases/[id]` and of the settings `signing` tab | `apps/web/components/BankReauthBanner.tsx` |
 | S5 | Hidden key paste path | `/settings?signing=paste` only | `apps/web/components/enableBanking/EnableBankingWizard.tsx` key block |
 
@@ -152,10 +152,12 @@ this list and nothing else is:
 1. **The one primary `Button` per surface.** `signing.connect.connectButton` (S1
    `not_connected`), `signing.connect.reconnectButton` (S1 `reconnect_required`),
    `signing.connect.askAgainButton` (S1 `expired`), `signing.connect.useOtherEmailButton`
-   (S1 `declined`), `signing.documents.sendButton` on a `draft` row (S2),
-   `signing.send.sendButton` (S3 and S3b), `signing.paste.saveButton` (S5). Every other
-   button in these surfaces is `variant="outline"`, including Withdraw, Download, Send again,
-   Ask again when it appears as the secondary in `pending`, and Disconnect.
+   (S1 `declined`), `signing.connect.connectConfirmAction` (the `AlertDialogAction` in the
+   connect confirmation, which is a primary and is reached from three of those four states),
+   `signing.documents.sendButton` on a `draft` row (S2), `signing.send.sendButton` (S3 and
+   S3b), `signing.paste.saveButton` (S5). Every other button in these surfaces is
+   `variant="outline"`, including Withdraw, Download, Send again, Ask again when it appears
+   as the secondary in `pending`, Disconnect, and every `AlertDialogCancel`.
 2. The green status dot when the connection is live (`bg-green-500`, the dot from `GoCardlessConnectionCard.tsx:144`).
 3. The `completed` document status badge and the `enforceable` clause verdict badge, both `Badge variant="default"` which resolves to `bg-tint-green text-green-dark`.
 4. The clause toggle track when the clause is switched on (`bg-primary`).
@@ -241,6 +243,30 @@ each of those also ends in an approval email with a Decline button on it.
 `window.confirm` is not used. `GoCardlessConnectionCard.tsx:108` still uses it; that is the
 older pattern and is not copied.
 
+**The dialog has two shapes, because one of the three entry points has to change the
+address.** From `connectButton` and `reconnectButton` the address is the landlord's own
+account email, so the dialog shows it in the description and takes no input. From
+`useOtherEmailButton` in the `declined` state the whole point is that the old address is
+locked for thirty days and cannot be used, so the dialog carries an editable field:
+
+| Element | Detail |
+|---------|--------|
+| Field | `Input type="email" id="signing-connect-email" autoComplete="email" spellCheck={false}`, prefilled empty, never prefilled with the declined address |
+| Label | `signing.connect.emailLabel`, the `Label` primitive |
+| Hint | `signing.connect.emailHint` in `text-xs text-muted-foreground`, naming the locked address so the landlord sees which one not to retype |
+| Invalid | `signing.connect.emailInvalid` in `text-xs text-red-700` under the field |
+| Same address | `signing.connect.emailStillLocked`, shown when the typed address matches the declined one, with the action disabled |
+| Action | `connectConfirmAction`, disabled until the field holds a syntactically valid address that is not the locked one |
+
+Validation is deliberately shallow: a non-empty value with one `@` and a dot in the domain,
+which is all `tenants.email` is checked against elsewhere in this app. Holosign is the only
+party that can say whether an address can receive the approval, and it will not say, so a
+stricter client-side rule would only block addresses that work.
+
+The description in this shape is string 2 with the typed address interpolated, rendered live
+as the landlord types, because the thirty day lock applies to whatever they are about to
+submit and not to the address they already lost.
+
 ---
 
 ## Document Status Display (S2)
@@ -285,12 +311,87 @@ even if the next read already says `sent`, because a status that flickers throug
 in 300ms reads as a glitch. Poll at `5000` while `sending`, `60000` while `sent` or
 `partially_signed`, and `false` on every terminal status.
 
+**The empty state sits above the rows and never replaces them.** Both rows always render,
+because both are always actionable: a lease with nothing sent has two `draft` rows with a
+send button each, and hiding them behind an explanation would take the send button away at
+the exact moment it is needed. `signing.documents.emptyHeading` and `emptyBody` render as a
+`rounded-lg bg-muted p-3` block between the `CardDescription` and the first row, and both
+disappear once either document leaves `draft`. This follows `FormalNotice.tsx`, which uses
+the same muted block for its explanatory copy rather than swapping the content out.
+
+---
+
+## Recipients (S3 and S3b)
+
+Both dialogs show who will be asked to sign, before the send, above everything else. The
+landlord is signing too and is sending to a named person, so a dialog that says only "send
+for signature" is asking them to trust a list they cannot see.
+
+The block is `rounded-lg bg-muted p-3` under the `DialogDescription`, headed
+`signing.send.recipientsHeading`, listing one row per signer: name, email, and the signing
+order. Signers come from the lease's own tenants (`tenants.firstName`, `lastName`, `email`)
+plus the landlord, in the order the payload will carry, which makes pitfall 4's zero-based
+`order` visible to a human before it reaches the API.
+
+**A tenant with no email address blocks the send, and says so by name.**
+`packages/db/src/schema/tenants.ts:19` has `email: varchar("email", { length: 255 })` with
+no `notNull`, so this is a real row in this database and not a theoretical one. That tenant's
+row renders with `AlertTriangle` and `signing.send.recipientMissingEmail` in
+`text-xs text-red-700`, the send button is disabled, and `signing.send.recipientFixHint`
+links to the tenant record. No send is attempted, because Holosign's `signers[].email` is
+required and the refusal would come back as a `VALIDATION_ERROR` that reads like a Rentular
+bug.
+
+---
+
+## Key Receipt Inputs (S3b)
+
+**The lease schema holds none of this.** There is no key count, no handover date, no meter
+reading and no lock-change field anywhere in `packages/db/src/schema/`, and the key receipt
+has no statutory form to fall back on either, which `14-RESEARCH.md` establishes from line
+287. So the document's content has to come from somewhere, and the honest answer is that the
+landlord enters it here, once per receipt.
+
+**Where it is stored.** On the signing document row, not on the lease. A key receipt is a
+point-in-time record and a lease normally produces two of them, one when the keys go out and
+one when they come back, with different values. Putting these on `leases` would make the
+second one overwrite the first.
+
+| Input | Control | Required | Source for including it |
+|-------|---------|----------|-------------------------|
+| Direction | `RadioGroup`, `signing.send.directionIn` / `directionOut` | yes, no default | Research line 287: an ingoing handover and an outgoing return are different documents, and the document must say which |
+| Handover date | `components/LocaleDateInput.tsx`, controlled ISO, dd/mm/yyyy on screen | yes | The Brussels exit inventory must precede the handover, and the Flemish and Walloon entry inventory window runs from it |
+| Keys | repeatable rows: description `Input` plus count `Input type="number" min={1}`, with `signing.send.addKey` and a `Trash2` remove per row. One empty row to start | at least one row | Flemish art. 39's return obligation is what a dispute turns on, so counts matter |
+| Meter readings | repeatable rows: meter `Input` plus index `Input`, collapsed behind `signing.send.addMeter`, none to start | no | Brussels carries meter numbers and EAN codes in the inventories by statute, and it is good practice elsewhere. Optional because a key receipt is not the inventory |
+| Lock change | `RadioGroup` of three: `lockNone` (default), `lockByLandlord`, `lockByTenant` | yes, defaulted | A lock change by the landlord during the lease interferes with quiet enjoyment (Flemish art. 14), so the document states explicitly that none was made, or who made one |
+
+**What is deliberately left out, and why.** The cross-reference to the inventory of the same
+date, which research line 287 also lists. Rentular has no inventory record to point at: there
+is no `plaatsbeschrijving` table and the inventory is not in this phase's scope. Rather than
+invent a reference or ask the landlord to type a document id for a document Rentular does not
+hold, the generated receipt carries `signing.send.inventoryNote`, which states in plain words
+that the receipt records a fact and is not a substitute for the inventory. That sentence is
+also SIG-13's accuracy requirement applied to this document, so it earns its place twice.
+
+**The repeatable row has no precedent in this app**, so its shape is settled here rather
+than inherited: a `space-y-2` stack of `flex gap-2` rows, an outline `addKey` or `addMeter`
+button beneath, and one remove button per row styled
+`variant="outline" size="icon" className="text-muted-foreground hover:text-destructive"`
+with a `Trash2 className="h-4 w-4"` inside, which is the icon-button treatment at
+`settings/page.tsx:1518`. The remove button is hidden when only one row remains, and unlike
+the settings precedent it opens no confirmation: nothing is persisted until the send, so a
+confirm on an unsaved row would be noise.
+
 ---
 
 ## Clause Verdict Controls (S3)
 
 Each optional clause is one row. The verdict is computed for **this lease's own region and
 type** and arrives from the API with the row; the browser never derives it.
+
+Each row carries, left to right: the clause name from `signing.clauses.name.{clauseId}` in
+`text-sm`, the verdict badge, and the control or its absence. The reason line sits beneath in
+`text-xs`.
 
 | Verdict | Control | Badge | Reason line | Can be included |
 |---------|---------|-------|-------------|-----------------|
@@ -426,6 +527,24 @@ the other tab labels.
 | `status.voided` | Withdrawn | Ingetrokken | Retiré | Zurückgezogen |
 | `send.agreementDialogTitle` | Send the rental agreement | De huurovereenkomst versturen | Envoyer le contrat de bail | Den Mietvertrag senden |
 | `send.keyReceiptDialogTitle` | Send the key receipt | Het sleutelontvangstbewijs versturen | Envoyer le reçu de remise des clés | Die Schlüsselübergabebestätigung senden |
+| `connect.emailLabel` | Email address to connect | E-mailadres om te koppelen | Adresse e-mail à connecter | Zu verbindende E-Mail-Adresse |
+| `send.recipientsHeading` | Who will be asked to sign | Wie gevraagd wordt te tekenen | Qui sera invité à signer | Wer unterschreiben soll |
+| `send.directionIn` | Keys handed to the tenant | Sleutels aan de huurder gegeven | Clés remises au locataire | Schlüssel an den Mieter übergeben |
+| `send.directionOut` | Keys returned by the tenant | Sleutels door de huurder teruggegeven | Clés rendues par le locataire | Schlüssel vom Mieter zurückgegeben |
+| `send.handoverDate` | Date of the handover | Datum van de overdracht | Date de la remise | Datum der Übergabe |
+| `send.keysHeading` | Keys, badges and remotes | Sleutels, badges en afstandsbedieningen | Clés, badges et télécommandes | Schlüssel, Badges und Fernbedienungen |
+| `send.keyDescription` | What it opens | Wat het opent | Ce que cela ouvre | Was es öffnet |
+| `send.keyCount` | How many | Hoeveel | Combien | Wie viele |
+| `send.addKey` | Add a key | Een sleutel toevoegen | Ajouter une clé | Schlüssel hinzufügen |
+| `send.metersHeading` | Meter readings (optional) | Meterstanden (optioneel) | Relevés de compteurs (facultatif) | Zählerstände (optional) |
+| `send.meterName` | Meter | Meter | Compteur | Zähler |
+| `send.meterIndex` | Reading | Stand | Index | Stand |
+| `send.addMeter` | Add a meter reading | Een meterstand toevoegen | Ajouter un relevé | Zählerstand hinzufügen |
+| `send.lockHeading` | Locks | Sloten | Serrures | Schlösser |
+| `send.lockNone` | No lock was changed | Er is geen slot vervangen | Aucune serrure n'a été changée | Es wurde kein Schloss ausgetauscht |
+| `send.lockByLandlord` | The landlord changed a lock | De verhuurder heeft een slot vervangen | Le bailleur a changé une serrure | Der Vermieter hat ein Schloss ausgetauscht |
+| `send.lockByTenant` | The tenant changed a lock | De huurder heeft een slot vervangen | Le locataire a changé une serrure | Der Mieter hat ein Schloss ausgetauscht |
+| `send.remove` | Remove this row | Deze regel verwijderen | Supprimer cette ligne | Diese Zeile entfernen |
 | `send.routeGenerate` | Generate from this lease | Opstellen uit dit contract | Générer à partir de ce bail | Aus diesem Vertrag erstellen |
 | `send.routeUpload` | Upload my own agreement | Mijn eigen overeenkomst opladen | Téléverser mon propre contrat | Eigenen Vertrag hochladen |
 | `send.sendButton` | Send for signature | Versturen ter ondertekening | Envoyer pour signature | Zur Unterschrift senden |
@@ -509,12 +628,23 @@ being withdrawn is the only signed record that they did.
 - fr: Le lien de signature cesse de fonctionner pour ceux qui n'ont pas encore signé, et ce bail se retrouve sans preuve signée de la remise. Les signatures déjà données restent dans votre piste d'audit chez Holosign. Un nouvel envoi est un envoi de plus et consomme donc un document supplémentaire de votre quota mensuel.
 - de: Der Signaturlink funktioniert nicht mehr für alle, die noch nicht unterschrieben haben, und zu diesem Vertrag bleibt kein unterschriebener Nachweis der Übergabe. Bereits geleistete Unterschriften bleiben in Ihrem Prüfpfad bei Holosign. Erneutes Senden ist ein neuer Versand und verbraucht daher ein weiteres Dokument Ihres monatlichen Kontingents.
 
-**7. Disconnect the signing account.** Key `signing.connect.disconnectBody`.
+**7. Disconnect the signing account.** Key `signing.connect.disconnectBody`, under the title
+`connect.disconnectTitle`. The title asks the question, so the body does not repeat it, the
+way 6a and 6b do not.
 
-- en: Disconnect the signing account? Documents already sent keep running at Holosign and stay in your account there. Rentular can send nothing until you connect again, and connecting again means another approval email.
-- nl: Het ondertekenaccount ontkoppelen? Documenten die al verstuurd zijn, lopen gewoon door bij Holosign en blijven in je account daar staan. Rentular kan niets meer versturen tot je opnieuw koppelt, en opnieuw koppelen betekent opnieuw een goedkeuringsmail.
-- fr: Déconnecter le compte de signature ? Les documents déjà envoyés continuent chez Holosign et restent dans votre compte là-bas. Rentular ne peut plus rien envoyer jusqu'à une nouvelle connexion, et se reconnecter demande un nouvel e-mail d'approbation.
-- de: Das Signaturkonto trennen? Bereits gesendete Dokumente laufen bei Holosign weiter und bleiben dort in Ihrem Konto. Rentular kann nichts mehr senden, bis Sie erneut verbinden, und das erfordert eine neue Zustimmungs-E-Mail.
+- en: Documents already sent keep running at Holosign and stay in your account there. Rentular deletes the key it holds, so it can send nothing until you connect again, and connecting again means another approval email.
+- nl: Documenten die al verstuurd zijn, lopen gewoon door bij Holosign en blijven in je account daar staan. Rentular verwijdert de sleutel die het bewaart, dus Rentular kan niets meer versturen tot je opnieuw koppelt, en opnieuw koppelen betekent opnieuw een goedkeuringsmail.
+- fr: Les documents déjà envoyés continuent chez Holosign et restent dans votre compte là-bas. Rentular supprime la clé qu'il détient, il ne peut donc plus rien envoyer jusqu'à une nouvelle connexion, et se reconnecter demande un nouvel e-mail d'approbation.
+- de: Bereits gesendete Dokumente laufen bei Holosign weiter und bleiben dort in Ihrem Konto. Rentular löscht den gespeicherten Schlüssel und kann deshalb nichts mehr senden, bis Sie erneut verbinden, und das erfordert eine neue Zustimmungs-E-Mail.
+
+**Disconnect deletes the key, and that is a requirement, not a description.** Holosign
+publishes no revoke endpoint, so Rentular cannot make the key stop working at the provider;
+the only thing within Rentular's power is to stop holding it. Disconnect therefore clears the
+encrypted key, its iv and its auth tag on the connection row, following
+`revokeConnection(ownerId, reason)` in `apps/api/src/lib/gocardlessConnections.ts`. Both the
+body above and the toast below say the key was removed from Rentular rather than claiming
+Rentular has lost access to the account, because a landlord who wants the key itself dead has
+to regenerate it in Holosign, and the copy should not let them think otherwise.
 
 **8. Declined, with the lock date.** Key `signing.connect.declinedBody`.
 
@@ -548,22 +678,25 @@ and the response does not say which.
 - de: Sie haben noch kein Signaturkonto verbunden. / Rentular bittet Holosign um die Verbindung, Holosign schickt Ihnen eine E-Mail zur Zustimmung, und damit ist Ihr Teil erledigt. Einen Schlüssel bekommen Sie nie zu sehen und kopieren auch keinen. Noch kein Holosign-Konto? Mit der Zustimmung bekommen Sie ein kostenloses.
 
 **12. Pending detail.** Keys `signing.connect.pendingSentTo` and
-`signing.connect.pendingApproveBy`.
+`signing.connect.pendingApproveBy`. The first line says what Rentular did, not what Holosign
+did, because the provider's response does not say whether an email was sent. Sentence 3
+renders directly beneath this one in the same state, and the two have to agree.
 
-- en: Holosign emailed {email}. / Approve by {date}. After that the request lapses and you can ask again.
-- nl: Holosign heeft een e-mail gestuurd naar {email}. / Keur goed tegen {date}. Daarna vervalt de aanvraag en kun je opnieuw vragen.
-- fr: Holosign a envoyé un e-mail à {email}. / Approuvez avant le {date}. Passé ce délai, la demande expire et vous pouvez redemander.
-- de: Holosign hat eine E-Mail an {email} geschickt. / Stimmen Sie bis zum {date} zu. Danach verfällt die Anfrage und Sie können erneut fragen.
+- en: We asked Holosign to email {email}. / Approve by {date}. After that the request lapses and you can ask again.
+- nl: We hebben Holosign gevraagd een e-mail te sturen naar {email}. / Keur goed tegen {date}. Daarna vervalt de aanvraag en kun je opnieuw vragen.
+- fr: Nous avons demandé à Holosign d'envoyer un e-mail à {email}. / Approuvez avant le {date}. Passé ce délai, la demande expire et vous pouvez redemander.
+- de: Wir haben Holosign gebeten, eine E-Mail an {email} zu schicken. / Stimmen Sie bis zum {date} zu. Danach verfällt die Anfrage und Sie können erneut fragen.
 
 **13. Ask again is not available today.** Key `signing.connect.askAgainTomorrow`, the hint
-under the disabled `askAgainButton` in `pending`. The provider states that repeating an open
-request the same day returns the same request and sends no second email, while an email held
-back by the daily cap is sent on a repeat a day later.
+under the disabled `askAgainButton` in `pending`. The provider states two things that have to
+both survive in this sentence: repeating an open request returns the same request and sends
+no second email, and an email that was held back is sent on a repeat a day later. The second
+is conditional on the first one having been held back, which the copy does not promise.
 
-- en: Asking again today changes nothing, because Holosign returns the same request and sends no second email. From tomorrow a repeat does send one.
-- nl: Vandaag opnieuw vragen verandert niets: Holosign geeft dezelfde aanvraag terug en stuurt geen tweede e-mail. Vanaf morgen levert een herhaling er wel een op.
-- fr: Redemander aujourd'hui ne change rien : Holosign renvoie la même demande et n'envoie pas de deuxième e-mail. À partir de demain, une nouvelle demande en envoie bien un.
-- de: Heute erneut zu fragen ändert nichts: Holosign gibt dieselbe Anfrage zurück und schickt keine zweite E-Mail. Ab morgen löst eine Wiederholung eine neue E-Mail aus.
+- en: Asking again today sends no second email. If Holosign held the first one back, asking again from tomorrow sends it.
+- nl: Vandaag opnieuw vragen stuurt geen tweede e-mail. Heeft Holosign de eerste tegengehouden, dan wordt die verstuurd als je het vanaf morgen opnieuw vraagt.
+- fr: Redemander aujourd'hui n'envoie pas de deuxième e-mail. Si Holosign a retenu le premier, une nouvelle demande à partir de demain le fait partir.
+- de: Heute erneut zu fragen schickt keine zweite E-Mail. Hat Holosign die erste zurückgehalten, geht sie raus, wenn Sie ab morgen erneut fragen.
 
 **14. Empty state on S2.** Keys `signing.documents.emptyHeading` and
 `signing.documents.emptyBody`. Shown when neither document has ever been sent.
@@ -599,7 +732,7 @@ back by the daily cap is sent on a repeat a day later.
 | Key | en | nl | fr | de |
 |-----|----|----|----|-----|
 | `agreementDialogDescription` | Your tenant gets an email link and signs in the browser. You sign too, and the signed PDF comes back here. | Je huurder krijgt een link per e-mail en tekent in de browser. Jij tekent ook, en de getekende PDF komt hier terug. | Votre locataire reçoit un lien par e-mail et signe dans le navigateur. Vous signez aussi, et le PDF signé revient ici. | Ihr Mieter erhält einen Link per E-Mail und unterschreibt im Browser. Sie unterschreiben ebenfalls, und das signierte PDF kommt hierher zurück. |
-| `keyReceiptDialogDescription` | Rentular writes the key receipt from this lease: which keys, how many, and the date they changed hands. | Rentular stelt het sleutelontvangstbewijs op uit dit contract: welke sleutels, hoeveel, en op welke datum ze zijn overhandigd. | Rentular rédige le reçu de remise des clés à partir de ce bail : quelles clés, combien, et la date de la remise. | Rentular erstellt die Schlüsselübergabebestätigung aus diesem Vertrag: welche Schlüssel, wie viele, und an welchem Datum sie übergeben wurden. |
+| `keyReceiptDialogDescription` | Tell Rentular which keys changed hands and when, and it writes the receipt for both of you to sign. | Vertel Rentular welke sleutels overhandigd zijn en wanneer, dan stelt het het bewijs op dat jullie allebei tekenen. | Indiquez à Rentular quelles clés ont été remises et quand, et il rédige le reçu que vous signerez tous les deux. | Sagen Sie Rentular, welche Schlüssel wann übergeben wurden, dann erstellt es die Bestätigung, die Sie beide unterschreiben. |
 | `routeGenerateHint` | Correct for {region} and for this lease type, in your tenant's own language. | Correct voor {region} en voor dit contracttype, in de eigen taal van je huurder. | Correct pour {region} et pour ce type de bail, dans la langue de votre locataire. | Passend für {region} und für diesen Vertragstyp, in der Sprache Ihres Mieters. |
 | `routeUploadHint` | A PDF you already have. Rentular adds its own signature page at the end. | Een PDF die je al hebt. Rentular zet er zijn eigen handtekeningpagina achteraan. | Un PDF que vous avez déjà. Rentular y ajoute sa propre page de signature à la fin. | Ein PDF, das Sie schon haben. Rentular hängt am Ende seine eigene Signaturseite an. |
 
@@ -649,10 +782,73 @@ back by the daily cap is sent on a repeat a day later.
 |-----|----|----|----|-----|
 | `requestSent` | The request is on its way. Watch for Holosign's email. | De aanvraag is onderweg. Kijk uit naar de e-mail van Holosign. | La demande est partie. Guettez l'e-mail de Holosign. | Die Anfrage ist unterwegs. Achten Sie auf die E-Mail von Holosign. |
 | `connected` | Your signing account is connected. | Je ondertekenaccount is gekoppeld. | Votre compte de signature est connecté. | Ihr Signaturkonto ist verbunden. |
-| `disconnected` | The signing account is disconnected. Rentular has no access to it any more. | Het ondertekenaccount is ontkoppeld. Rentular heeft er geen toegang meer toe. | Le compte de signature est déconnecté. Rentular n'y a plus accès. | Das Signaturkonto ist getrennt. Rentular hat keinen Zugriff mehr darauf. |
-| `sent` | Sent. Your tenant has the signing link. | Verstuurd. Je huurder heeft de ondertekenlink. | Envoyé. Votre locataire a le lien de signature. | Gesendet. Ihr Mieter hat den Signaturlink. |
+| `disconnected` | Disconnected. The key has been removed from Rentular. | Ontkoppeld. De sleutel is uit Rentular verwijderd. | Déconnecté. La clé a été supprimée de Rentular. | Getrennt. Der Schlüssel wurde aus Rentular entfernt. |
+| `sent` | The signing link is on its way. | De ondertekenlink is onderweg. | Le lien de signature est en route. | Der Signaturlink ist unterwegs. |
 | `withdrawn` | Withdrawn. The signing link no longer works. | Ingetrokken. De ondertekenlink werkt niet meer. | Retiré. Le lien de signature ne fonctionne plus. | Zurückgezogen. Der Signaturlink funktioniert nicht mehr. |
 | `keySaved` | The key is saved and your signing account is connected. | De sleutel is bewaard en je ondertekenaccount is gekoppeld. | La clé est enregistrée et votre compte de signature est connecté. | Der Schlüssel ist gespeichert und Ihr Signaturkonto ist verbunden. |
+
+**22. The email field in the declined state (R2).** Keys `signing.connect.emailHint`,
+`emailInvalid` and `emailStillLocked`.
+
+- en hint: The address that was declined, {lockedEmail}, cannot be used until {lockedUntil}. Any other address you can read email at will do.
+- nl hint: Het adres dat geweigerd is, {lockedEmail}, kan niet gebruikt worden tot {lockedUntil}. Elk ander adres waarop je e-mail leest, is goed.
+- fr hint: L'adresse refusée, {lockedEmail}, ne peut pas être utilisée avant le {lockedUntil}. Toute autre adresse où vous lisez votre courrier convient.
+- de hint: Die abgelehnte Adresse {lockedEmail} kann bis zum {lockedUntil} nicht verwendet werden. Jede andere Adresse, auf der Sie E-Mails lesen, geht.
+
+- en invalid: That does not look like an email address.
+- nl invalid: Dat lijkt niet op een e-mailadres.
+- fr invalid: Cela ne ressemble pas à une adresse e-mail.
+- de invalid: Das sieht nicht nach einer E-Mail-Adresse aus.
+
+- en stillLocked: That is the address Holosign locked. Use a different one until {lockedUntil}.
+- nl stillLocked: Dat is net het adres dat Holosign geblokkeerd heeft. Gebruik een ander tot {lockedUntil}.
+- fr stillLocked: C'est justement l'adresse que Holosign a bloquée. Utilisez-en une autre jusqu'au {lockedUntil}.
+- de stillLocked: Das ist genau die Adresse, die Holosign gesperrt hat. Nehmen Sie bis zum {lockedUntil} eine andere.
+
+**23. A recipient with no email address.** Keys `signing.send.recipientMissingEmail` and
+`recipientFixHint`.
+
+- en: {name} has no email address on file, so there is nowhere to send the signing link. / Add an email address to {name} and come back here.
+- nl: Van {name} staat er geen e-mailadres in het systeem, dus er is nergens om de ondertekenlink naartoe te sturen. / Vul een e-mailadres in bij {name} en kom hier terug.
+- fr: Aucune adresse e-mail n'est enregistrée pour {name}, il n'y a donc nulle part où envoyer le lien de signature. / Ajoutez une adresse e-mail à {name} et revenez ici.
+- de: Für {name} ist keine E-Mail-Adresse hinterlegt, es gibt also kein Ziel für den Signaturlink. / Hinterlegen Sie eine E-Mail-Adresse bei {name} und kommen Sie hierher zurück.
+
+**24. What the key receipt is and is not.** Key `signing.send.inventoryNote`. Printed in the
+generated key receipt and shown once in S3b under the inputs, so the landlord knows what they
+are producing. This is SIG-13's accuracy requirement applied to this document.
+
+- en: This receipt records that the keys changed hands on the date above. It is not an inventory of fixtures and does not take the place of one.
+- nl: Dit bewijs legt vast dat de sleutels op de datum hierboven overhandigd zijn. Het is geen plaatsbeschrijving en komt niet in de plaats van een plaatsbeschrijving.
+- fr: Ce reçu atteste que les clés ont changé de mains à la date indiquée. Ce n'est pas un état des lieux et il n'en tient pas lieu.
+- de: Diese Bestätigung hält fest, dass die Schlüssel am oben genannten Datum übergeben wurden. Sie ist kein Zustandsbericht und ersetzt keinen.
+
+**25. Clause names (R4).** Keys `signing.clauses.name.{clauseId}`. These are the visible row
+titles and the `aria-label` on the toggle, so they are **not** under the owner checkpoint: a
+row with no name cannot be built or read by a screen reader, and naming a clause is not the
+same act as judging it. The clause set is the three the owner named plus the candidates in
+`14-RESEARCH.md`.
+
+| `clauseId` | en | nl | fr | de |
+|------------|----|----|----|-----|
+| `pets_banned` | Pets not allowed | Huisdieren niet toegelaten | Animaux non autorisés | Haustiere nicht erlaubt |
+| `pets_conditional` | Pets allowed if they cause no nuisance or damage | Huisdieren toegelaten zolang ze geen overlast of schade veroorzaken | Animaux autorisés s'ils ne causent ni nuisance ni dégâts | Haustiere erlaubt, solange sie keine Belästigung oder Schäden verursachen |
+| `tenant_year_one_no_indemnity` | Tenant may leave in the first year without paying an indemnity | Huurder mag in het eerste jaar opzeggen zonder opzegvergoeding | Le locataire peut partir la première année sans indemnité | Mieter darf im ersten Jahr ohne Entschädigung kündigen |
+| `landlord_year_one_exit` | Landlord may end the lease in the first year | Verhuurder mag de huur in het eerste jaar beëindigen | Le bailleur peut mettre fin au bail la première année | Vermieter darf den Vertrag im ersten Jahr beenden |
+| `inventory_fixed_expert` | One named expert draws up both inventories | Eén aangeduide deskundige maakt beide plaatsbeschrijvingen op | Un expert désigné établit les deux états des lieux | Ein benannter Sachverständiger erstellt beide Zustandsberichte |
+| `subletting_banned` | Subletting and assignment not allowed | Onderhuur en overdracht niet toegelaten | Sous-location et cession non autorisées | Untervermietung und Übertragung nicht erlaubt |
+| `tenant_insurance` | Tenant insures against fire and water damage, with proof each year | Huurder verzekert zich tegen brand- en waterschade, met jaarlijks bewijs | Le locataire s'assure contre l'incendie et les dégâts des eaux, avec preuve annuelle | Mieter versichert sich gegen Brand- und Wasserschäden, mit jährlichem Nachweis |
+| `smoking_banned` | Smoking not allowed | Roken niet toegelaten | Interdiction de fumer | Rauchen nicht erlaubt |
+| `garden_maintenance` | Who keeps the garden and who does the small repairs | Wie de tuin onderhoudt en wie de kleine herstellingen doet | Qui entretient le jardin et qui fait les petites réparations | Wer den Garten pflegt und wer die kleinen Reparaturen macht |
+| `inventory_deadline` | Deadline for the entry inventory | Termijn voor de intredende plaatsbeschrijving | Délai pour l'état des lieux d'entrée | Frist für den Einzugszustandsbericht |
+| `tenant_works` | Works and alterations by the tenant | Werken en verbouwingen door de huurder | Travaux et transformations par le locataire | Arbeiten und Umbauten durch den Mieter |
+| `house_rules` | House rules and co-ownership decisions apply | Huishoudelijk reglement en beslissingen van de mede-eigendom gelden | Le règlement d'ordre intérieur et les décisions de la copropriété s'appliquent | Hausordnung und Beschlüsse der Eigentümergemeinschaft gelten |
+| `student_tacit_renewal` | The student lease renews tacitly | De studentenhuurovereenkomst wordt stilzwijgend verlengd | Le bail étudiant se reconduit tacitement | Der Studentenmietvertrag verlängert sich stillschweigend |
+| `student_separate_charges` | Charges billed separately from the rent | Kosten apart aangerekend naast de huur | Charges facturées séparément du loyer | Kosten getrennt von der Miete abgerechnet |
+
+The name is neutral on purpose: it says what the clause is about, never whether it works.
+Whether it works is the badge and the reason line, which is where the verdict belongs. A name
+like "Pets not allowed, but unenforceable" would put the verdict in two places and they would
+drift apart.
 
 ### Clause reason text: owner checkpoint
 
@@ -837,7 +1033,7 @@ Two more rules in the same test file:
 
 ## Accessibility and Interaction
 
-- The clause toggle is `button type="button" role="switch" aria-checked={on} aria-label={clauseName}`, the pattern at `leases/page.tsx:1222`. A void clause has no button, so there is nothing to label.
+- The clause toggle is `button type="button" role="switch" aria-checked={on} aria-label={t(\`clauses.name.${clauseId}\`)}`, the pattern at `leases/page.tsx:1222`, with the name from sentence 25. A void clause has no button, so there is nothing to label.
 - The reconnect banner, the declined state and the expired state are `role="alert"`, following `BankReauthBanner.tsx:95`.
 - Status is never colour alone: every badge carries its own text label, and the dot in S1 is always paired with a word.
 - The polled `pending` and `approved` states use `aria-live="polite"` on the status line, so a change to connected is announced without stealing focus.
@@ -911,6 +1107,38 @@ is appended got its own code and message, the banned-wording glob now names the 
 templates and the signature page footer that SIG-08 also covers, a focal point is declared
 per surface, every primary action is listed in the accent reserved-for list with a rule for
 two drafts on one card, and the unused 700 weight row left the typography table.
+
+**2026-12-26, after the second checker pass.** Four more blocking fixes, two of which this
+contract introduced in its own first revision.
+
+- **Sentences 12 and 13 claimed things Holosign does not say.** Sentence 12 said "Holosign
+  emailed {email}" while the pinned spec says the response does not report whether an email
+  was sent, and it contradicted sentence 3 rendering directly beneath it. It now says what
+  Rentular did: we asked Holosign to email that address. Sentence 13 said a repeat tomorrow
+  sends an email; the spec says a repeat sends none, and only an email that was **held back**
+  goes out on a later repeat. It now carries that condition instead of dropping it.
+- **The `declined` state's only action had nowhere to type.** `useOtherEmailButton` opened a
+  dialog around a fixed `{email}`, which cannot be the way out of a locked address. The
+  confirm dialog now has two shapes, and the declined one carries an email input with its
+  label, hint, invalid message and a same-address refusal, all in four languages.
+- **The key receipt had no source for its content.** There is no key count, handover date,
+  meter reading or lock field anywhere in `packages/db/src/schema/`, so S3b now specifies the
+  five inputs the landlord fills, where they are stored (the signing document row, not the
+  lease, because a lease produces two receipts with different values), and each input's
+  justification from `14-RESEARCH.md` line 287. The one item on that list which is left out,
+  the cross-reference to the inventory, is named as left out with the reason: Rentular holds
+  no inventory record to point at.
+- **Optional clauses had no names.** `signing.clauses.name.{clauseId}` now carries fourteen
+  clause names in four languages, outside the owner checkpoint, because naming a clause is
+  not judging it and a row with no name has no `aria-label` to give.
+
+Also folded in: `connectConfirmAction` joined the accent reserved-for list, the S2 empty
+state is specified as a muted block above the rows rather than a replacement for them so the
+send buttons survive it, both dialogs now show the recipients before sending with a named
+refusal for a tenant whose `tenants.email` is null, disconnect now requires the stored key to
+be deleted and both strings say the key was removed from Rentular rather than claiming
+Rentular lost access to the account, the sent toast no longer claims the tenant has the link,
+and sentence 7 stopped repeating its own dialog title.
 
 ---
 
