@@ -13,7 +13,7 @@ import {
   selectPrintableClauses,
   type ClauseId,
 } from "../leaseClauses";
-import type { RegionClauseText } from "../leaseClauseText";
+import { CLAUSE_TEXT, clauseText, type RegionClauseText } from "../leaseClauseText";
 import { FLANDERS_CLAUSE_TEXT } from "../leaseClauseTextFlanders";
 import { WALLONIA_CLAUSE_TEXT } from "../leaseClauseTextWallonia";
 import { BRUSSELS_CLAUSE_TEXT } from "../leaseClauseTextBrussels";
@@ -465,6 +465,93 @@ describe("BRUSSELS_CLAUSE_TEXT", () => {
         expect(blob, `brussels insurance ${language} ${token}`).toContain(
           plain(token).toLowerCase(),
         );
+      }
+    }
+  });
+});
+
+describe("CLAUSE_TEXT and clauseText", () => {
+  it("carries the three region modules under their own region", () => {
+    expect(CLAUSE_TEXT.flanders).toBe(FLANDERS_CLAUSE_TEXT);
+    expect(CLAUSE_TEXT.wallonia).toBe(WALLONIA_CLAUSE_TEXT);
+    expect(CLAUSE_TEXT.brussels).toBe(BRUSSELS_CLAUSE_TEXT);
+  });
+
+  it("returns a title and at least one paragraph for every printable clause", () => {
+    for (const region of LEASE_REGIONS) {
+      for (const leaseType of LEASE_TYPES) {
+        const { printable } = selectPrintableClauses([...CLAUSE_IDS], ctx(region, leaseType));
+        for (const clauseId of printable) {
+          for (const language of LANGUAGES) {
+            const entry = clauseText(clauseId, region, language, {
+              inventoryExpertName: "Landmeter Devos",
+            });
+            expect(entry.title.trim(), `${region} ${clauseId} ${language}`).not.toBe("");
+            expect(entry.paragraphs.length).toBeGreaterThan(0);
+          }
+        }
+      }
+    }
+  });
+
+  it("replaces every expert placeholder with the name passed in", () => {
+    for (const region of LEASE_REGIONS) {
+      for (const language of LANGUAGES) {
+        const entry = clauseText("inventory_fixed_expert", region, language, {
+          inventoryExpertName: "Landmeetkantoor Devos en Partners",
+        });
+        const blob = `${entry.title}\n${entry.paragraphs.join("\n")}`;
+        expect(blob, `${region} ${language}`).not.toContain("{expert}");
+        expect(blob).toContain("Landmeetkantoor Devos en Partners");
+      }
+    }
+  });
+
+  it("never needs text for a void clause: the gate refuses it first", () => {
+    for (const region of LEASE_REGIONS) {
+      for (const leaseType of LEASE_TYPES) {
+        const { printable, refused } = selectPrintableClauses(
+          [...CLAUSE_IDS],
+          ctx(region, leaseType),
+        );
+        for (const clauseId of printable) {
+          expect(clauseVerdict(clauseId, ctx(region, leaseType)), `${region} ${leaseType}`).not.toBe(
+            "void",
+          );
+        }
+        for (const clauseId of CLAUSE_IDS) {
+          if (clauseVerdict(clauseId, ctx(region, leaseType)) === "void") {
+            expect(refused, `${region} ${leaseType} ${clauseId}`).toContain(clauseId);
+          }
+        }
+      }
+    }
+  });
+
+  it("shares no paragraph between two regions unless the sharing was reviewed", () => {
+    const reviewed = new Set(
+      REVIEWED_SHARED_TEXT.flatMap((row) =>
+        row.regions.flatMap((a) =>
+          row.regions.map((b) => `${row.clauseId}|${row.language}|${[a, b].sort().join("+")}`),
+        ),
+      ),
+    );
+    for (const clauseId of CLAUSE_IDS) {
+      for (const language of LANGUAGES) {
+        for (let i = 0; i < LEASE_REGIONS.length; i += 1) {
+          for (let j = i + 1; j < LEASE_REGIONS.length; j += 1) {
+            const a = LEASE_REGIONS[i];
+            const b = LEASE_REGIONS[j];
+            const left = CLAUSE_TEXT[a][clauseId][language].paragraphs;
+            const right = CLAUSE_TEXT[b][clauseId][language].paragraphs;
+            const shared = left.filter((paragraph) => right.includes(paragraph));
+            if (shared.length === 0) continue;
+            expect(
+              reviewed.has(`${clauseId}|${language}|${[a, b].sort().join("+")}`),
+              `${clauseId} ${language} shared between ${a} and ${b}: ${shared[0]}`,
+            ).toBe(true);
+          }
+        }
       }
     }
   });
