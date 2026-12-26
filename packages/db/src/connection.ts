@@ -67,12 +67,35 @@ export function applyUtcSession(pool: PoolLike): void {
 function createDb() {
   const pool = mysql.createPool(buildPoolOptions(process.env));
   applyUtcSession(pool as unknown as PoolLike);
+  _pool = pool;
   return drizzleMysql(pool, { schema, mode: "default" });
 }
 
 let _db: ReturnType<typeof createDb>;
+let _pool: mysql.Pool | undefined;
 
 export function getDb() {
   if (!_db) _db = createDb();
   return _db;
+}
+
+/**
+ * The mysql2 pool that getDb() runs on, for the one thing drizzle cannot do:
+ * send a Buffer over the binary protocol.
+ *
+ * Drizzle's mysql2 driver always calls `client.query`, which formats array
+ * parameters client-side and hex-expands a Buffer to two characters per byte,
+ * so a 4 MB PDF becomes an 8 MB statement. `pool.execute` prepares the
+ * statement and writes the bytes once.
+ *
+ * Deliberately not exported from the package barrel: the only caller is
+ * documentBytes.ts in this package, so application code never holds the raw
+ * pool.
+ */
+export function getPool(): mysql.Pool {
+  // The pool is created as part of the database, so there is one pool and one
+  // UTC session contract, not two.
+  getDb();
+  if (!_pool) throw new Error("The mysql2 pool is not initialised.");
+  return _pool;
 }
