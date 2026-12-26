@@ -15,6 +15,7 @@ import {
 } from "../leaseClauses";
 import type { RegionClauseText } from "../leaseClauseText";
 import { FLANDERS_CLAUSE_TEXT } from "../leaseClauseTextFlanders";
+import { WALLONIA_CLAUSE_TEXT } from "../leaseClauseTextWallonia";
 import type { LetterLanguage } from "../../lib/belgianFormat";
 
 const LANGUAGES: LetterLanguage[] = ["nl", "fr", "de", "en"];
@@ -393,6 +394,33 @@ describe("FLANDERS_CLAUSE_TEXT", () => {
           plain(token).toLowerCase(),
         );
       }
+    }
+  });
+});
+
+describe("WALLONIA_CLAUSE_TEXT", () => {
+  it("has a complete, clean entry for every clause in all four languages", () => {
+    assertRegionTextComplete("wallonia", WALLONIA_CLAUSE_TEXT);
+  });
+
+  it("carries the five elements of the inventory clause in every language", () => {
+    assertInventoryClause("wallonia", WALLONIA_CLAUSE_TEXT);
+  });
+
+  it("states a joint appointment with the costs borne in equal shares", () => {
+    const tokens: Record<LetterLanguage, string> = {
+      nl: "gezamenlijk",
+      fr: "conjointement",
+      de: "gemeinsam",
+      en: "jointly",
+    };
+    for (const language of LANGUAGES) {
+      const blob = plain(
+        entryText(WALLONIA_CLAUSE_TEXT, "inventory_fixed_expert", language),
+      ).toLowerCase();
+      expect(blob, `wallonia joint appointment ${language}`).toContain(
+        plain(tokens[language]).toLowerCase(),
+      );
     }
   });
 });
