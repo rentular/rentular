@@ -159,3 +159,7 @@ Ready for plans 06, 11, 12, 13 and 15, which consume these exports. Two notes fo
 ---
 *Phase: 14-digital-signing-of-the-rental-agreement-and-key-receipt-via-*
 *Completed: 2026-12-26*
+
+## Self-Check: PASSED
+
+All four created source files exist on disk and all five commits (`e305566`, `3347a35`, `4225d38`, `e7af67b`, `e134ec2`) are present in the branch history.
