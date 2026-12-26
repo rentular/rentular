@@ -144,7 +144,7 @@ function tenantRow(over: Record<string, unknown> = {}) {
 }
 
 function load(over: {
-  lease?: Record<string, unknown>;
+  lease?: Record<string, unknown> | null;
   property?: Record<string, unknown> | null;
   owner?: Record<string, unknown> | null;
   tenants?: Array<Record<string, unknown>>;
