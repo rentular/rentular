@@ -13,7 +13,11 @@ import {
   selectPrintableClauses,
   type ClauseId,
 } from "../leaseClauses";
-import { CLAUSE_TEXT, clauseText, type RegionClauseText } from "../leaseClauseText";
+import {
+  CLAUSE_TEXT,
+  clauseText,
+  type RegionClauseText,
+} from "../leaseClauseText";
 import { FLANDERS_CLAUSE_TEXT } from "../leaseClauseTextFlanders";
 import { WALLONIA_CLAUSE_TEXT } from "../leaseClauseTextWallonia";
 import { BRUSSELS_CLAUSE_TEXT } from "../leaseClauseTextBrussels";
@@ -447,7 +451,9 @@ describe("BRUSSELS_CLAUSE_TEXT", () => {
         entryText(BRUSSELS_CLAUSE_TEXT, "inventory_fixed_expert", language),
       ).toLowerCase();
       for (const token of tokens[language]) {
-        expect(blob, `brussels meters ${language} ${token}`).toContain(plain(token).toLowerCase());
+        expect(blob, `brussels meters ${language} ${token}`).toContain(
+          plain(token).toLowerCase(),
+        );
       }
     }
   });
@@ -460,7 +466,9 @@ describe("BRUSSELS_CLAUSE_TEXT", () => {
       en: ["1 November 2024", "restates"],
     };
     for (const language of LANGUAGES) {
-      const blob = plain(entryText(BRUSSELS_CLAUSE_TEXT, "tenant_insurance", language)).toLowerCase();
+      const blob = plain(
+        entryText(BRUSSELS_CLAUSE_TEXT, "tenant_insurance", language),
+      ).toLowerCase();
       for (const token of tokens[language]) {
         expect(blob, `brussels insurance ${language} ${token}`).toContain(
           plain(token).toLowerCase(),
@@ -480,13 +488,19 @@ describe("CLAUSE_TEXT and clauseText", () => {
   it("returns a title and at least one paragraph for every printable clause", () => {
     for (const region of LEASE_REGIONS) {
       for (const leaseType of LEASE_TYPES) {
-        const { printable } = selectPrintableClauses([...CLAUSE_IDS], ctx(region, leaseType));
+        const { printable } = selectPrintableClauses(
+          [...CLAUSE_IDS],
+          ctx(region, leaseType),
+        );
         for (const clauseId of printable) {
           for (const language of LANGUAGES) {
             const entry = clauseText(clauseId, region, language, {
               inventoryExpertName: "Landmeter Devos",
             });
-            expect(entry.title.trim(), `${region} ${clauseId} ${language}`).not.toBe("");
+            expect(
+              entry.title.trim(),
+              `${region} ${clauseId} ${language}`,
+            ).not.toBe("");
             expect(entry.paragraphs.length).toBeGreaterThan(0);
           }
         }
@@ -515,13 +529,16 @@ describe("CLAUSE_TEXT and clauseText", () => {
           ctx(region, leaseType),
         );
         for (const clauseId of printable) {
-          expect(clauseVerdict(clauseId, ctx(region, leaseType)), `${region} ${leaseType}`).not.toBe(
-            "void",
-          );
+          expect(
+            clauseVerdict(clauseId, ctx(region, leaseType)),
+            `${region} ${leaseType}`,
+          ).not.toBe("void");
         }
         for (const clauseId of CLAUSE_IDS) {
           if (clauseVerdict(clauseId, ctx(region, leaseType)) === "void") {
-            expect(refused, `${region} ${leaseType} ${clauseId}`).toContain(clauseId);
+            expect(refused, `${region} ${leaseType} ${clauseId}`).toContain(
+              clauseId,
+            );
           }
         }
       }
@@ -532,7 +549,9 @@ describe("CLAUSE_TEXT and clauseText", () => {
     const reviewed = new Set(
       REVIEWED_SHARED_TEXT.flatMap((row) =>
         row.regions.flatMap((a) =>
-          row.regions.map((b) => `${row.clauseId}|${row.language}|${[a, b].sort().join("+")}`),
+          row.regions.map(
+            (b) => `${row.clauseId}|${row.language}|${[a, b].sort().join("+")}`,
+          ),
         ),
       ),
     );
@@ -544,10 +563,14 @@ describe("CLAUSE_TEXT and clauseText", () => {
             const b = LEASE_REGIONS[j];
             const left = CLAUSE_TEXT[a][clauseId][language].paragraphs;
             const right = CLAUSE_TEXT[b][clauseId][language].paragraphs;
-            const shared = left.filter((paragraph) => right.includes(paragraph));
+            const shared = left.filter((paragraph) =>
+              right.includes(paragraph),
+            );
             if (shared.length === 0) continue;
             expect(
-              reviewed.has(`${clauseId}|${language}|${[a, b].sort().join("+")}`),
+              reviewed.has(
+                `${clauseId}|${language}|${[a, b].sort().join("+")}`,
+              ),
               `${clauseId} ${language} shared between ${a} and ${b}: ${shared[0]}`,
             ).toBe(true);
           }
