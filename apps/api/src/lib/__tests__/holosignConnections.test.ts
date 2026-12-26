@@ -13,7 +13,7 @@
  * "the first row in the store".
  */
 
-import { describe, it, expect, vi, beforeAll, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("drizzle-orm", () => ({
   eq: (col: string, value: unknown) => ({ kind: "eq", col, value }),
@@ -104,16 +104,15 @@ let connectionRows: Array<Record<string, unknown>> = [];
 let requestRows: Array<Record<string, unknown>> = [];
 const writes: Write[] = [];
 
-const PLAINTEXT_KEY = "hsk_live_SECRET";
-let keyColumns: { encrypted: string; iv: string; tag: string };
-let webhookColumns: { encrypted: string; iv: string; tag: string };
+// A deterministic secret, the same shape lib/__tests__/encryption.test.ts uses.
+// Set in the module body rather than in beforeAll, because the row fixtures
+// below are real ciphertext and are built while this module evaluates.
+process.env.AUTH_SECRET = "test-secret-for-holosign-connections";
 
-beforeAll(() => {
-  // A deterministic secret, the same shape lib/__tests__/encryption.test.ts uses.
-  process.env.AUTH_SECRET = "test-secret-for-holosign-connections";
-  keyColumns = encrypt(PLAINTEXT_KEY);
-  webhookColumns = encrypt("whsec_SECRET");
-});
+const PLAINTEXT_KEY = "hsk_live_SECRET";
+const PLAINTEXT_WEBHOOK_SECRET = "whsec_SECRET";
+const keyColumns = encrypt(PLAINTEXT_KEY);
+const webhookColumns = encrypt(PLAINTEXT_WEBHOOK_SECRET);
 
 beforeEach(() => {
   connectionRows = [];
@@ -443,7 +442,7 @@ describe("the webhook endpoint", () => {
     connectionRows = [conn()];
     expect(await loadWebhookVerifier("a".repeat(64))).toEqual({
       ownerId: "landlord-a",
-      secret: "whsec_SECRET",
+      secret: PLAINTEXT_WEBHOOK_SECRET,
     });
   });
 
