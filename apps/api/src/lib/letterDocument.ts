@@ -19,7 +19,19 @@ export type LetterBlock =
       rows: string[][];
     }
   | { kind: "amounts"; rows: Array<{ label: string; value: string; bold?: boolean }> }
-  | { kind: "signature"; closing: string; name: string };
+  | { kind: "signature"; closing: string; name: string }
+  | { kind: "heading"; text: string; level: 1 | 2 }
+  | { kind: "article"; number: string; title: string; paragraphs: string[] }
+  | {
+      kind: "signatureFields";
+      intro?: string;
+      /**
+       * One box per signer. The signerKey is what binds a drawn box to a
+       * signature field in the signing request, so it has to survive from
+       * here to the provider payload unchanged.
+       */
+      signers: Array<{ signerKey: string; roleLabel: string; name: string }>;
+    };
 
 /** A complete letter: the postal blocks, the subject and the body blocks. */
 export type LetterDocument = {
@@ -31,5 +43,12 @@ export type LetterDocument = {
   /** "Leuven, 18 november 2026", or empty to leave the line out. */
   placeAndDate: string;
   subject: string;
+  /**
+   * "letter" (the default when absent) draws the postal blocks, the address
+   * window and the subject line. "contract" draws none of them: the body
+   * starts at the top margin, because an agreement is not posted in a window
+   * envelope.
+   */
+  layout?: "letter" | "contract";
   blocks: LetterBlock[];
 };

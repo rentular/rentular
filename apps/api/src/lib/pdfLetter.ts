@@ -28,6 +28,7 @@ import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
+import type { LetterLanguage } from "./belgianFormat";
 import type { LetterBlock, LetterDocument } from "./letterDocument";
 
 const REGULAR_TTF = "LiberationSans-Regular.ttf";
@@ -41,6 +42,12 @@ const BOLD = "letter-bold";
 
 /** A4 in PostScript points. */
 const PAGE_HEIGHT = 841.89;
+/**
+ * The other A4 side, exported because a signature anchor has to carry the
+ * page it was measured against: a percentage without its denominator is not
+ * a coordinate.
+ */
+export const PAGE_WIDTH = 595.28;
 
 const MARGIN_TOP = 57;
 const MARGIN_BOTTOM = 57;
@@ -73,6 +80,35 @@ const AMOUNT_VALUE_WIDTH = 120;
 /** Closing line, room for a pen, name: a signature block needs this much. */
 const SIGNATURE_HEIGHT = 96;
 const SIGNATURE_SPACE = 54;
+/** The pen box of a signature field: wide enough to sign, inside the margin. */
+const SIGNATURE_BOX_WIDTH = 200;
+/** Between the signer's name and the top of the box below it. */
+const SIGNATURE_BOX_GAP = 6;
+
+const HEADING_SIZE: Record<1 | 2, number> = { 1: 14, 2: 12 };
+
+/** Smaller than this on either side is not a page anyone can sign. */
+const MIN_PAGE_SIDE = 300;
+
+/**
+ * One signature box, as the pass that drew it measured it.
+ *
+ * `page` is 1-based, like the signing provider's own field page. `yPt` is the
+ * top edge of the box measured from the top of the page, which is pdfkit's
+ * own origin, so there is no axis flip anywhere downstream. The page size
+ * travels with the anchor because the conversion to percent must divide by
+ * the page the box was actually placed on, never by a module constant.
+ */
+export interface SignatureAnchor {
+  signerKey: string;
+  page: number;
+  xPt: number;
+  yPt: number;
+  widthPt: number;
+  heightPt: number;
+  pageWidthPt: number;
+  pageHeightPt: number;
+}
 
 let cachedFontDir: string | null = null;
 
@@ -132,12 +168,12 @@ function ensureSpace(doc: Doc, height: number): void {
   if (doc.y + height > BOTTOM_LIMIT) doc.addPage();
 }
 
-function rule(doc: Doc, y: number): void {
+function rule(doc: Doc, y: number, right: number = CONTENT_RIGHT): void {
   doc
     .save()
     .lineWidth(RULE_WIDTH)
     .moveTo(MARGIN_LEFT, y)
-    .lineTo(CONTENT_RIGHT, y)
+    .lineTo(right, y)
     .stroke()
     .restore();
 }
@@ -231,7 +267,105 @@ function drawSignature(doc: Doc, block: Extract<LetterBlock, { kind: "signature"
   draw(doc, block.name, MARGIN_LEFT, doc.y, { width: CONTENT_WIDTH });
 }
 
-function drawBlock(doc: Doc, block: LetterBlock): void {
+function drawHeading(doc: Doc, block: Extract<LetterBlock, { kind: "heading" }>): void {
+  doc.font(BOLD).fontSize(HEADING_SIZE[block.level]);
+  const height = doc.heightOfString(normaliseLetterText(block.text), { width: CONTENT_WIDTH });
+  // A heading at the foot of a page belongs to what follows it, not to what
+  // is above it, so it moves with its section.
+  ensureSpace(doc, height + BLOCK_GAP + doc.currentLineHeight());
+  draw(doc, block.text, MARGIN_LEFT, doc.y, {
+    width: CONTENT_WIDTH,
+    align: block.level === 1 ? "center" : "left",
+  });
+}
+
+/**
+ * A numbered article: its number and title on one bold line, its paragraphs
+ * beneath. The title never ends a page on its own.
+ */
+function drawArticle(doc: Doc, block: Extract<LetterBlock, { kind: "article" }>): void {
+  const title = block.title === "" ? block.number : `${block.number} ${block.title}`;
+
+  doc.font(BOLD).fontSize(BODY_SIZE);
+  const titleHeight = doc.heightOfString(normaliseLetterText(title), { width: CONTENT_WIDTH });
+
+  doc.font(BODY).fontSize(BODY_SIZE);
+  const lineHeight = doc.currentLineHeight();
+  const first = block.paragraphs[0];
+  const firstHeight =
+    first === undefined ? 0 : doc.heightOfString(normaliseLetterText(first), { width: CONTENT_WIDTH });
+  // Keep the title with the opening of its first paragraph. A paragraph taller
+  // than a few lines is allowed to break: demanding all of it would push a
+  // long article onto a fresh page and leave the previous one half empty.
+  ensureSpace(doc, titleHeight + BLOCK_GAP + Math.min(firstHeight, lineHeight * 3));
+
+  doc.font(BOLD).fontSize(BODY_SIZE);
+  draw(doc, title, MARGIN_LEFT, doc.y, { width: CONTENT_WIDTH });
+  doc.y += BLOCK_GAP;
+
+  doc.font(BODY).fontSize(BODY_SIZE);
+  block.paragraphs.forEach((paragraph, i) => {
+    if (i > 0) doc.y += BLOCK_GAP;
+    draw(doc, paragraph, MARGIN_LEFT, doc.y, { width: CONTENT_WIDTH, align: "left" });
+  });
+}
+
+/**
+ * The boxes a signing provider places its fields on.
+ *
+ * The anchor of a box can only be taken here, from doc.y at the moment the
+ * box is reserved, and from the page count at that same moment. Anything
+ * re-derived later is a guess about a layout that has already happened.
+ */
+function drawSignatureFields(
+  doc: Doc,
+  block: Extract<LetterBlock, { kind: "signatureFields" }>,
+  anchors?: SignatureAnchor[],
+): void {
+  doc.font(BODY).fontSize(BODY_SIZE);
+  const intro = block.intro ?? "";
+  const introHeight =
+    intro === ""
+      ? 0
+      : doc.heightOfString(normaliseLetterText(intro), { width: CONTENT_WIDTH }) + BLOCK_GAP;
+  // The whole block first: a signature page split between two sheets reads
+  // like a different document was stapled on.
+  ensureSpace(doc, introHeight + block.signers.length * SIGNATURE_HEIGHT);
+
+  if (intro !== "") {
+    draw(doc, intro, MARGIN_LEFT, doc.y, { width: CONTENT_WIDTH });
+    doc.y += BLOCK_GAP;
+  }
+
+  for (const signer of block.signers) {
+    // Belt and braces for a block too tall for any single page: the row-level
+    // check never fires once the block-level one above has succeeded, because
+    // both measure a row as SIGNATURE_HEIGHT.
+    ensureSpace(doc, SIGNATURE_HEIGHT);
+    const rowTop = doc.y;
+
+    doc.font(BODY).fontSize(BODY_SIZE);
+    draw(doc, signer.roleLabel, MARGIN_LEFT, rowTop, { width: CONTENT_WIDTH });
+    doc.font(BOLD).fontSize(BODY_SIZE);
+    draw(doc, signer.name, MARGIN_LEFT, doc.y, { width: CONTENT_WIDTH });
+
+    const boxTop = doc.y + SIGNATURE_BOX_GAP;
+    anchors?.push({
+      signerKey: signer.signerKey,
+      page: doc.bufferedPageRange().count,
+      xPt: MARGIN_LEFT,
+      yPt: boxTop,
+      widthPt: SIGNATURE_BOX_WIDTH,
+      heightPt: SIGNATURE_SPACE,
+      pageWidthPt: PAGE_WIDTH,
+      pageHeightPt: PAGE_HEIGHT,
+    });
+    rule(doc, boxTop + SIGNATURE_SPACE, MARGIN_LEFT + SIGNATURE_BOX_WIDTH);
+    doc.y = rowTop + SIGNATURE_HEIGHT;
+  }
+}
+
+function drawBlock(doc: Doc, block: LetterBlock, anchors?: SignatureAnchor[]): void {
   switch (block.kind) {
     case "paragraph":
       drawParagraph(doc, block);
@@ -244,6 +378,15 @@ function drawBlock(doc: Doc, block: LetterBlock): void {
       return;
     case "signature":
       drawSignature(doc, block);
+      return;
+    case "heading":
+      drawHeading(doc, block);
+      return;
+    case "article":
+      drawArticle(doc, block);
+      return;
+    case "signatureFields":
+      drawSignatureFields(doc, block, anchors);
       return;
   }
 }
@@ -301,25 +444,33 @@ function drawPageNumbers(doc: Doc): void {
   }
 }
 
-function drawLetter(doc: Doc, document: LetterDocument): void {
-  doc.y = drawPostalBlocks(doc, document);
+function drawLetter(doc: Doc, document: LetterDocument, anchors?: SignatureAnchor[]): void {
+  if ((document.layout ?? "letter") === "contract") {
+    // No sender block, no address window, no subject line: the agreement
+    // starts with its own title at the top margin.
+    doc.y = MARGIN_TOP;
+  } else {
+    doc.y = drawPostalBlocks(doc, document);
 
-  if (document.placeAndDate !== "") {
-    doc.font(BODY).fontSize(DATE_SIZE);
-    draw(doc, document.placeAndDate, MARGIN_LEFT, doc.y, { width: CONTENT_WIDTH });
-    doc.y += BLOCK_GAP + 6;
+    if (document.placeAndDate !== "") {
+      doc.font(BODY).fontSize(DATE_SIZE);
+      draw(doc, document.placeAndDate, MARGIN_LEFT, doc.y, { width: CONTENT_WIDTH });
+      doc.y += BLOCK_GAP + 6;
+    }
+
+    doc.font(BOLD).fontSize(SUBJECT_SIZE);
+    draw(doc, document.subject, MARGIN_LEFT, doc.y, { width: CONTENT_WIDTH });
+    doc.y += BLOCK_GAP;
   }
-
-  doc.font(BOLD).fontSize(SUBJECT_SIZE);
-  draw(doc, document.subject, MARGIN_LEFT, doc.y, { width: CONTENT_WIDTH });
-  doc.y += BLOCK_GAP;
 
   document.blocks.forEach((block, i) => {
     keepSignatureWithParagraph(doc, block, document.blocks[i + 1]);
-    drawBlock(doc, block);
+    drawBlock(doc, block, anchors);
     doc.y += BLOCK_GAP;
   });
 
+  // Anchors were collected in the loop above, before switchToPage moves the
+  // cursor off the page that was being drawn. Do not run this any earlier.
   drawPageNumbers(doc);
 }
 
@@ -357,4 +508,165 @@ export async function renderLetterPdf(
   doc.end();
   await done;
   return Buffer.concat(chunks);
+}
+
+/**
+ * The same letter, plus the signature boxes this pass placed.
+ *
+ * A separate entry point on purpose: renderLetterPdf has four production call
+ * sites, one of which ends up in a court file, and none of them needs
+ * anchors. The page count is read before doc.end(), while the buffered pages
+ * still exist.
+ */
+export async function renderSignableLetterPdf(
+  document: LetterDocument,
+  opts: RenderLetterOptions = {},
+): Promise<{ bytes: Buffer; anchors: SignatureAnchor[]; pageCount: number }> {
+  const fontDir = resolveFontDir();
+  const doc = new PDFDocument({
+    size: "A4",
+    margins: { top: MARGIN_TOP, bottom: MARGIN_BOTTOM, left: MARGIN_LEFT, right: MARGIN_RIGHT },
+    info: { Title: document.title },
+    compress: opts.compress !== false,
+    bufferPages: true,
+    autoFirstPage: true,
+  });
+  doc.registerFont(BODY, join(fontDir, REGULAR_TTF));
+  doc.registerFont(BOLD, join(fontDir, BOLD_TTF));
+  doc.font(BODY);
+
+  const chunks: Buffer[] = [];
+  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<void>((resolve, reject) => {
+    doc.on("end", () => resolve());
+    doc.on("error", (err: Error) => reject(err));
+  });
+
+  const anchors: SignatureAnchor[] = [];
+  drawLetter(doc, document, anchors);
+  const pageCount = doc.bufferedPageRange().count;
+  doc.end();
+  await done;
+  return { bytes: Buffer.concat(chunks), anchors, pageCount };
+}
+
+/** A signature page appended to a document this renderer did not draw. */
+export interface SignaturePageContent {
+  language: LetterLanguage;
+  title: string;
+  intro: string;
+  signers: Array<{ signerKey: string; roleLabel: string; name: string }>;
+  footer?: string;
+}
+
+/**
+ * One signature page at the size of the document it will be appended to.
+ *
+ * Self-contained on purpose: an uploaded PDF is not A4, so the geometry here
+ * comes from the given page size, never from the A4 module constants. The
+ * fonts and the NFC guarantee are the same ones the letters use, because the
+ * names on this page are the names on the agreement.
+ */
+export async function renderSignaturePagePdf(
+  content: SignaturePageContent,
+  opts: { size?: [number, number]; compress?: boolean } = {},
+): Promise<{ bytes: Buffer; anchors: SignatureAnchor[] }> {
+  const requested = opts.size;
+  const usable =
+    requested !== undefined && requested[0] >= MIN_PAGE_SIDE && requested[1] >= MIN_PAGE_SIDE;
+  const pageWidth = usable ? requested![0] : PAGE_WIDTH;
+  const pageHeight = usable ? requested![1] : PAGE_HEIGHT;
+
+  const fontDir = resolveFontDir();
+  const doc = new PDFDocument({
+    size: [pageWidth, pageHeight],
+    margins: { top: MARGIN_TOP, bottom: MARGIN_BOTTOM, left: MARGIN_LEFT, right: MARGIN_RIGHT },
+    info: { Title: content.title },
+    compress: opts.compress !== false,
+    bufferPages: true,
+    autoFirstPage: true,
+  });
+  doc.registerFont(BODY, join(fontDir, REGULAR_TTF));
+  doc.registerFont(BOLD, join(fontDir, BOLD_TTF));
+  doc.font(BODY);
+
+  const chunks: Buffer[] = [];
+  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<void>((resolve, reject) => {
+    doc.on("end", () => resolve());
+    doc.on("error", (err: Error) => reject(err));
+  });
+
+  const contentWidth = pageWidth - MARGIN_LEFT - MARGIN_RIGHT;
+  const bottomLimit = pageHeight - MARGIN_BOTTOM;
+  const boxWidth = Math.min(SIGNATURE_BOX_WIDTH, contentWidth);
+  const anchors: SignatureAnchor[] = [];
+
+  doc.y = MARGIN_TOP;
+  doc.font(BOLD).fontSize(SUBJECT_SIZE);
+  draw(doc, content.title, MARGIN_LEFT, doc.y, { width: contentWidth });
+  doc.y += BLOCK_GAP;
+
+  doc.font(BODY).fontSize(BODY_SIZE);
+  if (content.intro !== "") {
+    draw(doc, content.intro, MARGIN_LEFT, doc.y, { width: contentWidth });
+    doc.y += BLOCK_GAP;
+  }
+
+  const footer = content.footer ?? "";
+  doc.font(BODY).fontSize(FOOTER_SIZE);
+  const footerHeight =
+    footer === ""
+      ? 0
+      : doc.heightOfString(normaliseLetterText(footer), { width: contentWidth }) + BLOCK_GAP;
+
+  doc.font(BODY).fontSize(BODY_SIZE);
+  const nameHeight = doc.currentLineHeight() * 2 + SIGNATURE_BOX_GAP;
+  const signerCount = Math.max(content.signers.length, 1);
+  // Everything has to land on this one page: the rows share what is left
+  // after the title, the intro and the footer, and shrink rather than spill.
+  const rowHeight = Math.min(SIGNATURE_HEIGHT, (bottomLimit - doc.y - footerHeight) / signerCount);
+  const boxHeight = Math.min(SIGNATURE_SPACE, rowHeight - nameHeight);
+  if (boxHeight <= 0) {
+    throw new Error(
+      `[SignaturePage] ${content.signers.length} signers do not fit on one ${Math.round(pageWidth)} by ${Math.round(pageHeight)} point page`,
+    );
+  }
+
+  for (const signer of content.signers) {
+    const rowTop = doc.y;
+    doc.font(BODY).fontSize(BODY_SIZE);
+    draw(doc, signer.roleLabel, MARGIN_LEFT, rowTop, { width: contentWidth });
+    doc.font(BOLD).fontSize(BODY_SIZE);
+    draw(doc, signer.name, MARGIN_LEFT, doc.y, { width: contentWidth });
+
+    const boxTop = doc.y + SIGNATURE_BOX_GAP;
+    anchors.push({
+      signerKey: signer.signerKey,
+      page: 1,
+      xPt: MARGIN_LEFT,
+      yPt: boxTop,
+      widthPt: boxWidth,
+      heightPt: boxHeight,
+      pageWidthPt: pageWidth,
+      pageHeightPt: pageHeight,
+    });
+    doc
+      .save()
+      .lineWidth(RULE_WIDTH)
+      .moveTo(MARGIN_LEFT, boxTop + boxHeight)
+      .lineTo(MARGIN_LEFT + boxWidth, boxTop + boxHeight)
+      .stroke()
+      .restore();
+    doc.y = rowTop + rowHeight;
+  }
+
+  if (footer !== "") {
+    doc.font(BODY).fontSize(FOOTER_SIZE);
+    draw(doc, footer, MARGIN_LEFT, doc.y, { width: contentWidth });
+  }
+
+  doc.end();
+  await done;
+  return { bytes: Buffer.concat(chunks), anchors };
 }

@@ -13,8 +13,16 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { LetterDocument } from "../letterDocument";
-import { normaliseLetterText, renderLetterPdf, resolveFontDir } from "../pdfLetter";
+import type { LetterBlock, LetterDocument } from "../letterDocument";
+import {
+  normaliseLetterText,
+  PAGE_WIDTH,
+  renderLetterPdf,
+  renderSignableLetterPdf,
+  renderSignaturePagePdf,
+  resolveFontDir,
+  type SignaturePageContent,
+} from "../pdfLetter";
 import { arrearsNoticeParams, arrearsRows, letterInterest } from "../../services/__tests__/fixtures/arrearsLease";
 import {
   buildFormalNotice,
@@ -203,5 +211,157 @@ describe("resolveFontDir", () => {
 
   it("throws when there is no candidate at all", () => {
     expect(() => resolveFontDir([])).toThrow(/^\[FormalNotice\] letter font not found\./);
+  });
+});
+
+/** A4 height in points, the denominator the anchors have to report. */
+const A4_HEIGHT = 841.89;
+
+const CONTRACT_SIGNERS = [
+  { signerKey: "landlord", roleLabel: "Verhuurder", name: "Jan Peeters" },
+  { signerKey: "tenant", roleLabel: "Huurder", name: "Angèle Dubois" },
+];
+
+function articleBlock(index: number): LetterBlock {
+  return {
+    kind: "article",
+    number: `Artikel ${index}`,
+    title: "Duur en opzegging van de overeenkomst",
+    paragraphs: [
+      "De huurovereenkomst wordt aangegaan voor de duur die in de bijzondere voorwaarden is vermeld en gaat in op de datum van terbeschikkingstelling van het goed, zoals vastgesteld in de plaatsbeschrijving die beide partijen ondertekenen.",
+      "De huurder kan de overeenkomst op elk ogenblik beëindigen met een opzeggingstermijn van drie maanden, die ingaat op de eerste dag van de maand die volgt op de maand waarin de opzegging werd betekend.",
+    ],
+  };
+}
+
+function contractDocument(
+  options: { articles?: number; signers?: typeof CONTRACT_SIGNERS } = {},
+): LetterDocument {
+  const articles = options.articles ?? 2;
+  return {
+    language: "nl",
+    title: "Huurovereenkomst",
+    senderLines: [],
+    addresseeLines: [],
+    placeAndDate: "",
+    subject: "",
+    layout: "contract",
+    blocks: [
+      { kind: "heading", text: "Huurovereenkomst woning", level: 1 },
+      ...Array.from({ length: articles }, (_, i) => articleBlock(i + 1)),
+      {
+        kind: "signatureFields",
+        intro: "Opgemaakt in zoveel exemplaren als er partijen zijn.",
+        signers: options.signers ?? CONTRACT_SIGNERS,
+      },
+    ],
+  };
+}
+
+describe("renderSignableLetterPdf", () => {
+  it("returns PDF bytes and one anchor per signer of a contract layout", async () => {
+    const { bytes, anchors } = await renderSignableLetterPdf(contractDocument());
+    expect(bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+    expect(anchors.map((anchor) => anchor.signerKey)).toEqual(["landlord", "tenant"]);
+  });
+
+  it("keeps every anchor inside the A4 text area", async () => {
+    const { anchors } = await renderSignableLetterPdf(contractDocument());
+    expect(anchors.length).toBe(2);
+    for (const anchor of anchors) {
+      expect(anchor.xPt).toBeGreaterThanOrEqual(71);
+      expect(anchor.xPt + anchor.widthPt).toBeLessThanOrEqual(71 + 453);
+      expect(anchor.yPt).toBeGreaterThanOrEqual(57);
+      expect(anchor.yPt + anchor.heightPt).toBeLessThanOrEqual(A4_HEIGHT - 57);
+      expect(anchor.widthPt).toBeGreaterThan(0);
+      expect(anchor.heightPt).toBeGreaterThan(0);
+      expect(anchor.pageWidthPt).toBe(PAGE_WIDTH);
+      expect(anchor.pageHeightPt).toBe(A4_HEIGHT);
+    }
+  });
+
+  it("numbers anchor pages against the pages the same bytes contain", async () => {
+    const { bytes, anchors, pageCount } = await renderSignableLetterPdf(contractDocument(), {
+      compress: false,
+    });
+    expect(pageCount).toBe(countPages(bytes.toString("latin1")));
+    for (const anchor of anchors) {
+      expect(Number.isInteger(anchor.page)).toBe(true);
+      expect(anchor.page).toBeGreaterThanOrEqual(1);
+      expect(anchor.page).toBeLessThanOrEqual(pageCount);
+    }
+  });
+
+  it("moves a signature block that no longer fits to the next page as a whole", async () => {
+    const { bytes, anchors, pageCount } = await renderSignableLetterPdf(
+      contractDocument({ articles: 6 }),
+      { compress: false },
+    );
+    expect(pageCount).toBe(2);
+    expect(countPages(bytes.toString("latin1"))).toBe(2);
+    expect(anchors.map((anchor) => anchor.page)).toEqual([2, 2]);
+  });
+
+  it.skipIf(!hasPdftotext())("draws a signer name outside Latin-1 precomposed", async () => {
+    const decomposed = "Ayşegül Łukasz".normalize("NFD");
+    expect(decomposed).not.toBe("Ayşegül Łukasz".normalize("NFC"));
+    const { bytes } = await renderSignableLetterPdf(
+      contractDocument({
+        signers: [{ signerKey: "tenant", roleLabel: "Huurder", name: decomposed }],
+      }),
+    );
+    expect(extractText(bytes)).toContain("Ayşegül Łukasz".normalize("NFC"));
+  });
+
+  it("leaves renderLetterPdf returning a bare buffer", async () => {
+    const bytes = await renderLetterPdf(noticeDocument());
+    expect(Buffer.isBuffer(bytes)).toBe(true);
+    expect(bytes.subarray(0, 5).toString("latin1")).toBe("%PDF-");
+  });
+});
+
+describe("renderSignaturePagePdf", () => {
+  const content: SignaturePageContent = {
+    language: "nl",
+    title: "Handtekeningen",
+    intro: "De partijen ondertekenen de bijgevoegde overeenkomst op deze pagina.",
+    signers: CONTRACT_SIGNERS,
+    footer: "Deze pagina hoort bij het bijgevoegde document.",
+  };
+
+  it("draws one page at the given size and reports that size in the anchors", async () => {
+    const { bytes, anchors } = await renderSignaturePagePdf(content, {
+      size: [612, 792],
+      compress: false,
+    });
+    expect(countPages(bytes.toString("latin1"))).toBe(1);
+    expect(anchors.map((anchor) => anchor.signerKey)).toEqual(["landlord", "tenant"]);
+    for (const anchor of anchors) {
+      expect(anchor.page).toBe(1);
+      expect(anchor.pageWidthPt).toBe(612);
+      expect(anchor.pageHeightPt).toBe(792);
+      expect(anchor.xPt).toBeGreaterThanOrEqual(0);
+      expect(anchor.yPt).toBeGreaterThanOrEqual(0);
+      expect(anchor.xPt + anchor.widthPt).toBeLessThanOrEqual(612);
+      expect(anchor.yPt + anchor.heightPt).toBeLessThanOrEqual(792);
+    }
+  });
+
+  it("defaults to A4 when no size is given", async () => {
+    const { bytes, anchors } = await renderSignaturePagePdf(content, { compress: false });
+    expect(countPages(bytes.toString("latin1"))).toBe(1);
+    for (const anchor of anchors) {
+      expect(anchor.pageWidthPt).toBe(PAGE_WIDTH);
+      expect(anchor.pageHeightPt).toBe(A4_HEIGHT);
+      expect(anchor.yPt + anchor.heightPt).toBeLessThanOrEqual(A4_HEIGHT);
+    }
+  });
+
+  it("falls back to A4 when the given size is absurdly small", async () => {
+    const { anchors } = await renderSignaturePagePdf(content, { size: [40, 40] });
+    for (const anchor of anchors) {
+      expect(anchor.pageWidthPt).toBe(PAGE_WIDTH);
+      expect(anchor.pageHeightPt).toBe(A4_HEIGHT);
+    }
   });
 });
