@@ -412,7 +412,9 @@ describe("signing catalogue (phase 14)", () => {
 
   function signingEntries(locale: string): Map<string, string> {
     const ns = messagesByLocale[locale].signing;
-    expect(typeof ns, `${locale} should have a signing namespace`).toBe("object");
+    expect(typeof ns, `${locale} should have a signing namespace`).toBe(
+      "object",
+    );
     return new Map(flattenEntries(ns as Record<string, unknown>, "signing"));
   }
 
@@ -425,7 +427,11 @@ describe("signing catalogue (phase 14)", () => {
    * Every entry needs its own reason: mistranslating a string to satisfy the
    * parity assertion is not an acceptable fix.
    */
-  const SAME_AS_EN_ALLOWLIST: Array<{ key: string; locales: string[]; why: string }> = [
+  const SAME_AS_EN_ALLOWLIST: Array<{
+    key: string;
+    locales: string[];
+    why: string;
+  }> = [
     {
       key: "signing.send.meterName",
       locales: ["nl"],
@@ -488,13 +494,19 @@ describe("signing catalogue (phase 14)", () => {
     const enKeys = [...signingEntries("en").keys()].sort();
     expect(enKeys.length, "en should have signing keys").toBeGreaterThan(0);
     for (const locale of ["nl", "fr", "de"] as const) {
-      expect([...signingEntries(locale).keys()].sort(), `${locale} vs en`).toEqual(
-        enKeys,
-      );
+      expect(
+        [...signingEntries(locale).keys()].sort(),
+        `${locale} vs en`,
+      ).toEqual(enKeys);
     }
     for (const locale of LOCALES) {
-      const settings = messagesByLocale[locale].settings as Record<string, unknown>;
-      expect(typeof settings.signingTab, `${locale} settings.signingTab`).toBe("string");
+      const settings = messagesByLocale[locale].settings as Record<
+        string,
+        unknown
+      >;
+      expect(typeof settings.signingTab, `${locale} settings.signingTab`).toBe(
+        "string",
+      );
     }
   });
 
@@ -525,9 +537,10 @@ describe("signing catalogue (phase 14)", () => {
     expect(SAME_AS_EN_ALLOWLIST).toHaveLength(1);
     expect(SAME_AS_EN_ALLOWLIST[0].locales).toEqual(["nl"]);
     for (const entry of SAME_AS_EN_ALLOWLIST) {
-      expect(entry.key.startsWith("signing."), `${entry.key} is not a signing key`).toBe(
-        true,
-      );
+      expect(
+        entry.key.startsWith("signing."),
+        `${entry.key} is not a signing key`,
+      ).toBe(true);
       expect(entry.why.trim(), `${entry.key} needs a reason`).not.toBe("");
     }
   });
@@ -560,9 +573,10 @@ describe("signing catalogue (phase 14)", () => {
   it("uses no en dash or em dash in any signing.* value", () => {
     for (const locale of LOCALES) {
       for (const [key, value] of signingEntries(locale)) {
-        expect(DASHES.test(value), `${locale} ${key} contains a dash character`).toBe(
-          false,
-        );
+        expect(
+          DASHES.test(value),
+          `${locale} ${key} contains a dash character`,
+        ).toBe(false);
       }
     }
   });
