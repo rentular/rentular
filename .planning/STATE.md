@@ -4,7 +4,7 @@ milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
 stopped_at: "Phase 14 planned: 22 plans in 7 waves, plan-checker passed with 0 blockers"
-last_updated: "2026-12-26T16:56:01.926Z"
+last_updated: "2026-12-26T19:36:48.560Z"
 progress:
   total_phases: 18
   completed_phases: 11
@@ -20,7 +20,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-22)
 
 **Core value:** Landlords can automatically collect rent via SEPA direct debit and track all their properties in one affordable, multilingual platform.
-**Current focus:** Phase 13
+**Current focus:** Phase 14: digital-signing-of-the-rental-agreement-and-key-receipt-via-
 
 ## Current Position
 
@@ -36,8 +36,8 @@ Phase 14's DDL joins the m1 queue behind `sepa-collection.sql`,
 `phase-12-billing.sql` and `app-handoff-codes.sql`, and the operator must check
 `max_allowed_packet` clears about 8.1 MB before applying it.
 
-Phase: 13 — EXECUTING
-Plan: 1 of ?
+Phase: 14 (digital-signing-of-the-rental-agreement-and-key-receipt-via-) — EXECUTING
+Plan: 1 of 22
 Next: the operator runs plan 18 (rollout on m1), then plan 19 (production UAT and enablement)
 
 All four autonomous waves are merged. 18 of 20 plans done; 11.1-18 and 11.1-19 are
