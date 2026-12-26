@@ -32,6 +32,7 @@ import type {
   LeaseType,
 } from "./leaseDocumentTypes";
 import { depositCapMonths, listParticulars } from "./leaseParticulars";
+import { BRUSSELS_LEASE } from "./leaseTextBrussels";
 import { FLANDERS_LEASE } from "./leaseTextFlanders";
 import { WALLONIA_LEASE } from "./leaseTextWallonia";
 
@@ -55,14 +56,11 @@ export interface RegionLeaseContent {
 /** One region in four languages. A missing language is a compile error. */
 export type RegionLeaseText = Record<LetterLanguage, RegionLeaseContent>;
 
-/**
- * The region modules land one per task of this plan; the annotation widens to
- * the exhaustive `Record<LeaseRegion, RegionLeaseText>` once the third module
- * exists, and a region without a module is refused at runtime until then.
- */
-const REGION_LEASE: Partial<Record<LeaseRegion, RegionLeaseText>> = {
+/** One module per statute. A missing region or language is a compile error. */
+const REGION_LEASE: Record<LeaseRegion, RegionLeaseText> = {
   flanders: FLANDERS_LEASE,
   wallonia: WALLONIA_LEASE,
+  brussels: BRUSSELS_LEASE,
 };
 
 /** The closing article, which says nothing region specific. */
@@ -189,11 +187,7 @@ export function buildResidentialLease(
     printable.includes(id),
   );
 
-  const region = REGION_LEASE[params.region];
-  if (!region) {
-    throw new Error(`no lease wording for the ${params.region} region`);
-  }
-  const content = region[params.language];
+  const content = REGION_LEASE[params.region][params.language];
 
   const blocks: LetterBlock[] = [
     { kind: "heading", text: content.title, level: 1 },
