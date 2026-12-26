@@ -16,6 +16,8 @@ import { randomUUID, randomBytes } from "crypto";
 import { desc, eq } from "drizzle-orm";
 import { getDb, holosignConnections, holosignAccountRequests } from "@rentular/db";
 import { encrypt, decrypt } from "./encryption";
+import { HolosignClient, safeErrorMessage } from "./holosign";
+import { isReconnectError } from "./holosignErrors";
 import { toUtcIso, ymdInZone } from "./timezone";
 
 export type HolosignConnectionRow = typeof holosignConnections.$inferSelect;
@@ -418,4 +420,48 @@ export async function webhookEndpointFor(
   const row = await loadConnection(ownerId);
   if (!row) return null;
   return { token: row.webhookToken, configured: hasStoredWebhookSecret(row) };
+}
+
+export type LandlordClientResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: "NOT_CONNECTED" | "RECONNECT_REQUIRED" };
+
+/**
+ * The only way the rest of the code may call Holosign on a landlord's key.
+ *
+ * Going through one function is how SIG-15 holds everywhere at once: every
+ * caller gets the dead-key handling for free and none of them has to remember
+ * what a 401 means. A 401 is never a send failure, so it is caught here, flips
+ * the connection to reconnect_required and comes back as a code rather than an
+ * exception. Everything else is rethrown untouched and leaves the row alone.
+ *
+ * This 401 is the only thing in non-test code that calls
+ * `markReconnectRequired`. Nothing compares keys, checks a key's age or probes
+ * the account on a timer, which is what keeps a landlord regenerating their own
+ * key at Holosign from being read as a dead connection: the provider documents
+ * that a key collected through an account request is a separate platform key
+ * that their own regeneration leaves alone, and reacting only to a 401 is
+ * correct whether or not that holds.
+ *
+ * The credential loader takes an owner id and never a document id, so one
+ * landlord's key cannot be selected by naming another landlord's document.
+ */
+export async function withLandlordClient<T>(
+  ownerId: string,
+  fn: (client: HolosignClient) => Promise<T>,
+  deps: { makeClient?: (apiKey: string) => HolosignClient } = {},
+): Promise<LandlordClientResult<T>> {
+  const credentials = await loadActiveCredentials(ownerId);
+  if (!credentials) return { ok: false, code: "NOT_CONNECTED" };
+
+  const makeClient = deps.makeClient ?? ((apiKey: string) => new HolosignClient(apiKey));
+  const client = makeClient(credentials.apiKey);
+
+  try {
+    return { ok: true, value: await fn(client) };
+  } catch (err) {
+    if (!isReconnectError(err)) throw err;
+    await markReconnectRequired(ownerId, safeErrorMessage(err));
+    return { ok: false, code: "RECONNECT_REQUIRED" };
+  }
 }
