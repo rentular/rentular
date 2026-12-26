@@ -3,13 +3,13 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
-stopped_at: "Phase 11.2 planned: 9 plans in 5 waves, plan-checker passed"
-last_updated: "2026-12-23T17:01:42.596Z"
+stopped_at: "Phase 14 planned: 22 plans in 7 waves, plan-checker passed with 0 blockers"
+last_updated: "2026-12-26T16:56:01.926Z"
 progress:
   total_phases: 18
   completed_phases: 11
-  total_plans: 104
-  completed_plans: 87
+  total_plans: 126
+  completed_plans: 95
   percent: 61
 ---
 
@@ -23,6 +23,18 @@ See: .planning/PROJECT.md (updated 2026-03-22)
 **Current focus:** Phase 13
 
 ## Current Position
+
+**Phase 14 is planned and ready to execute.** 22 plans in 7 waves. The plan
+checker passed it with 0 blockers on the third round (13 issues, then 6, then
+3 warnings, all 3 fixed by hand in `bfbcc24`). Waves 1 to 5 are autonomous,
+wave 6 is the operator rollout on m1 and wave 7 is the production UAT. Plan
+14-14 holds a blocking legitimacy check on `pdf-lib` before install, and plan
+14-20 holds the owner approval of clause wording per language and per region.
+Next: `/bm:execute-phase 14`.
+
+Phase 14's DDL joins the m1 queue behind `sepa-collection.sql`,
+`phase-12-billing.sql` and `app-handoff-codes.sql`, and the operator must check
+`max_allowed_packet` clears about 8.1 MB before applying it.
 
 Phase: 13 — EXECUTING
 Plan: 1 of ?
@@ -265,9 +277,9 @@ None yet.
 
 ## Session Continuity
 
-Last session: 2026-11-18T13:08:34.802Z
-Stopped at: Phase 11.2 planned: 9 plans in 5 waves, plan-checker passed
-Resume file: .planning/phases/11.2-aangetekende-ingebrekestelling-genereren-bij-huurachterstal-/11.2-01-PLAN.md
+Last session: 2026-12-26T16:56:01.911Z
+Stopped at: Phase 14 planned: 22 plans in 7 waves, plan-checker passed with 0 blockers
+Resume file: .planning/phases/14-digital-signing-of-the-rental-agreement-and-key-receipt-via-/14-01-PLAN.md
 | 2026-10-20 | fast | Belgian amount notation (€ 1.150,00) in indexation alert digest | ✅ |
 | 2026-10-20 | fast | Indexation alert dedup keyed on latest anniversary, unapplied leases re-alerted yearly | ✅ |
 | 2026-10-31 | fast | Wider indexation apply dialog, NL/FR accent fixes | ✅ |
