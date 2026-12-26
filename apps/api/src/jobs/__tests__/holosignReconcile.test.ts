@@ -23,7 +23,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 vi.mock("../../lib/email", () => ({
@@ -1006,6 +1006,21 @@ describe("the module's own shape", () => {
 
   it("never hands an error object to console", () => {
     expect(SERVICE_SOURCE).not.toMatch(/console\.(error|log)\([^)]*,\s*err\s*\)/);
+  });
+
+  it("is driven by a worker that passes BullMQ a concurrency of one", () => {
+    // Found by the queue it owns rather than imported: importing a worker
+    // module starts the worker and opens a Redis connection.
+    const jobsDir = join(__dirname, "..");
+    const workerFile = readdirSync(jobsDir)
+      .filter((name) => name.endsWith("Worker.ts"))
+      .map((name) => ({ name, text: readFileSync(join(jobsDir, name), "utf8") }))
+      .find((file) => file.text.includes("holosign-reconcile"));
+
+    expect(workerFile, "no worker owns the holosign-reconcile queue").toBeDefined();
+    expect(workerFile!.text).toContain("concurrency: HOLOSIGN_RECONCILE_CONCURRENCY");
+    expect(workerFile!.text).not.toMatch(/concurrency:\s*[2-9]/);
+    expect(HOLOSIGN_RECONCILE_CONCURRENCY).toBe(1);
   });
 
   it("reads the property label out of the stored inputs", () => {
