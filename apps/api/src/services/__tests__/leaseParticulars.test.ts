@@ -92,7 +92,9 @@ function money(overrides: Partial<LeaseMoney> = {}): LeaseMoney {
   };
 }
 
-function params(overrides: Partial<LeaseDocumentParams> = {}): LeaseDocumentParams {
+function params(
+  overrides: Partial<LeaseDocumentParams> = {},
+): LeaseDocumentParams {
   return {
     region: "flanders",
     leaseType: "residential_long",
@@ -115,7 +117,10 @@ function keys(list: ParticularDescriptor[]): string[] {
   return list.map((d) => d.key);
 }
 
-function byKey(list: ParticularDescriptor[], key: string): ParticularDescriptor | undefined {
+function byKey(
+  list: ParticularDescriptor[],
+  key: string,
+): ParticularDescriptor | undefined {
   return list.find((d) => d.key === key);
 }
 
@@ -149,9 +154,15 @@ function answerUntilSatisfied(start: LeaseDocumentParams): {
 
 describe("depositCapMonths", () => {
   it("caps a Flemish residential lease at three months and a Flemish student lease at two", () => {
-    expect(depositCapMonths("flanders", "residential_long", "2026-01-15")).toBe(3);
-    expect(depositCapMonths("flanders", "residential_short", "2026-01-15")).toBe(3);
-    expect(depositCapMonths("flanders", "residential_lifetime", "2026-01-15")).toBe(3);
+    expect(depositCapMonths("flanders", "residential_long", "2026-01-15")).toBe(
+      3,
+    );
+    expect(
+      depositCapMonths("flanders", "residential_short", "2026-01-15"),
+    ).toBe(3);
+    expect(
+      depositCapMonths("flanders", "residential_lifetime", "2026-01-15"),
+    ).toBe(3);
     expect(depositCapMonths("flanders", "student", "2026-01-15")).toBe(2);
   });
 
@@ -188,7 +199,9 @@ describe("listParticulars, Flemish register number or birth data (art. 8)", () =
   });
 
   it("asks nothing of a party who has both a birth date and a birth place", () => {
-    const list = flemish(party({ birthDate: "2002-03-14", birthPlace: "Gent" }));
+    const list = flemish(
+      party({ birthDate: "2002-03-14", birthPlace: "Gent" }),
+    );
     expect(keys(list)).not.toContain("tenant-0.nationalRegister");
     expect(keys(list)).not.toContain("tenant-0.birthDate");
     expect(keys(list)).not.toContain("tenant-0.birthPlace");
@@ -226,22 +239,39 @@ describe("listParticulars, Flemish register number or birth data (art. 8)", () =
   it("closes the rule through either route, and the server gate is the second listing", () => {
     const base = params({ region: "flanders", tenants: [party()] });
 
-    const viaRegister = applyParticulars(base, { "tenant-0.nationalRegister": "02.03.14-456.78" });
-    expect(keys(listParticulars(viaRegister))).not.toContain("tenant-0.nationalRegister");
-    expect(keys(listParticulars(viaRegister))).not.toContain("tenant-0.birthDate");
-    expect(keys(listParticulars(viaRegister))).not.toContain("tenant-0.birthPlace");
+    const viaRegister = applyParticulars(base, {
+      "tenant-0.nationalRegister": "02.03.14-456.78",
+    });
+    expect(keys(listParticulars(viaRegister))).not.toContain(
+      "tenant-0.nationalRegister",
+    );
+    expect(keys(listParticulars(viaRegister))).not.toContain(
+      "tenant-0.birthDate",
+    );
+    expect(keys(listParticulars(viaRegister))).not.toContain(
+      "tenant-0.birthPlace",
+    );
 
     const viaBirth = applyParticulars(base, {
       "tenant-0.birthDate": "2002-03-14",
       "tenant-0.birthPlace": "Gent",
     });
-    expect(keys(listParticulars(viaBirth))).not.toContain("tenant-0.nationalRegister");
+    expect(keys(listParticulars(viaBirth))).not.toContain(
+      "tenant-0.nationalRegister",
+    );
     expect(keys(listParticulars(viaBirth))).not.toContain("tenant-0.birthDate");
-    expect(keys(listParticulars(viaBirth))).not.toContain("tenant-0.birthPlace");
+    expect(keys(listParticulars(viaBirth))).not.toContain(
+      "tenant-0.birthPlace",
+    );
 
-    const halfBirth = applyParticulars(base, { "tenant-0.birthDate": "2002-03-14" });
+    const halfBirth = applyParticulars(base, {
+      "tenant-0.birthDate": "2002-03-14",
+    });
     expect(requiredKeys(listParticulars(halfBirth))).toEqual(
-      expect.arrayContaining(["tenant-0.nationalRegister", "tenant-0.birthPlace"]),
+      expect.arrayContaining([
+        "tenant-0.nationalRegister",
+        "tenant-0.birthPlace",
+      ]),
     );
 
     expect(requiredKeys(listParticulars(base))).toEqual(
@@ -261,7 +291,14 @@ describe("listParticulars, Flemish register number or birth data (art. 8)", () =
             region,
             leaseType,
             tenants: [party({ companyName: null })],
-            premises: premises({ description: null, permittedActivity: null, metersKind: null, meters: null, epcCertificateDate: null, epcIndex: null }),
+            premises: premises({
+              description: null,
+              permittedActivity: null,
+              metersKind: null,
+              meters: null,
+              epcCertificateDate: null,
+              epcIndex: null,
+            }),
             money: money({
               chargesType: null,
               chargesBreakdown: null,
@@ -276,7 +313,9 @@ describe("listParticulars, Flemish register number or birth data (art. 8)", () =
         for (const d of list) {
           const flemishEitherOr =
             region === "flanders" &&
-            ["nationalRegister", "birthDate", "birthPlace"].includes(d.labelKey);
+            ["nationalRegister", "birthDate", "birthPlace"].includes(
+              d.labelKey,
+            );
           if (!flemishEitherOr) expect(d.requiredUnless).toBeNull();
         }
       }
@@ -321,7 +360,11 @@ describe("listParticulars, Brussels reference rent", () => {
   it("requires the reference rent on every residential and student type when unset", () => {
     for (const leaseType of HOUSING_TYPES) {
       const list = listParticulars(
-        params({ region: "brussels", leaseType, money: money({ referenceRent: null }) }),
+        params({
+          region: "brussels",
+          leaseType,
+          money: money({ referenceRent: null }),
+        }),
       );
       expect(byKey(list, "money.referenceRent")).toMatchObject({
         required: true,
@@ -337,7 +380,9 @@ describe("listParticulars, domicile", () => {
   it("asks each natural party in Flanders and Wallonia for a domicile, suggesting the stored address", () => {
     for (const region of ["flanders", "wallonia"] as LeaseRegion[]) {
       for (const leaseType of HOUSING_TYPES) {
-        const list = listParticulars(params({ region, leaseType, tenants: [party()] }));
+        const list = listParticulars(
+          params({ region, leaseType, tenants: [party()] }),
+        );
         expect(byKey(list, "tenant-0.domicile")).toMatchObject({
           labelKey: "domicile",
           kind: "text",
@@ -359,7 +404,9 @@ describe("listParticulars, domicile", () => {
   });
 
   it("lists the domicile in Brussels but does not require it", () => {
-    const list = listParticulars(params({ region: "brussels", tenants: [party()] }));
+    const list = listParticulars(
+      params({ region: "brussels", tenants: [party()] }),
+    );
     expect(byKey(list, "tenant-0.domicile")).toMatchObject({
       labelKey: "domicile",
       required: false,
@@ -380,28 +427,48 @@ describe("listParticulars, domicile", () => {
       enterpriseNumber: "0123.456.789",
     });
     expect(
-      byKey(listParticulars(params({ region: "flanders", tenants: [company] })), "tenant-0.domicile"),
+      byKey(
+        listParticulars(params({ region: "flanders", tenants: [company] })),
+        "tenant-0.domicile",
+      ),
     ).toMatchObject({ labelKey: "registeredOffice", required: true });
     expect(
-      byKey(listParticulars(params({ region: "wallonia", tenants: [company] })), "tenant-0.domicile"),
+      byKey(
+        listParticulars(params({ region: "wallonia", tenants: [company] })),
+        "tenant-0.domicile",
+      ),
     ).toMatchObject({ labelKey: "registeredOffice", required: false });
     expect(
       byKey(
         listParticulars(
-          params({ region: "wallonia", tenants: [party({ ...company, enterpriseNumber: null })] }),
+          params({
+            region: "wallonia",
+            tenants: [party({ ...company, enterpriseNumber: null })],
+          }),
         ),
         "tenant-0.domicile",
       ),
     ).toMatchObject({ labelKey: "registeredOffice", required: true });
     expect(
-      byKey(listParticulars(params({ region: "brussels", tenants: [company] })), "tenant-0.domicile"),
+      byKey(
+        listParticulars(params({ region: "brussels", tenants: [company] })),
+        "tenant-0.domicile",
+      ),
     ).toMatchObject({ labelKey: "registeredOffice", required: false });
   });
 
   it("asks a company party for an enterprise number instead of the natural-person fields", () => {
-    const company = party({ companyName: "Immo Peeters BV", firstName: "", lastName: "" });
-    const list = listParticulars(params({ region: "flanders", tenants: [company] }));
-    expect(byKey(list, "tenant-0.enterpriseNumber")).toMatchObject({ required: true });
+    const company = party({
+      companyName: "Immo Peeters BV",
+      firstName: "",
+      lastName: "",
+    });
+    const list = listParticulars(
+      params({ region: "flanders", tenants: [company] }),
+    );
+    expect(byKey(list, "tenant-0.enterpriseNumber")).toMatchObject({
+      required: true,
+    });
     expect(keys(list)).not.toContain("tenant-0.nationalRegister");
     expect(keys(list)).not.toContain("tenant-0.birthDate");
     expect(keys(list)).not.toContain("tenant-0.secondGivenName");
@@ -412,7 +479,9 @@ describe("listParticulars, the first two given names", () => {
   it("asks each natural party in Flanders and Wallonia, as text or an explicit none", () => {
     for (const region of ["flanders", "wallonia"] as LeaseRegion[]) {
       for (const leaseType of HOUSING_TYPES) {
-        const list = listParticulars(params({ region, leaseType, tenants: [party()] }));
+        const list = listParticulars(
+          params({ region, leaseType, tenants: [party()] }),
+        );
         expect(byKey(list, "tenant-0.secondGivenName")).toMatchObject({
           kind: "text_or_none",
           required: true,
@@ -427,13 +496,18 @@ describe("listParticulars, the first two given names", () => {
     );
     expect(keys(none)).not.toContain("tenant-0.secondGivenName");
     const given = listParticulars(
-      params({ region: "flanders", tenants: [party({ secondGivenName: "Elise" })] }),
+      params({
+        region: "flanders",
+        tenants: [party({ secondGivenName: "Elise" })],
+      }),
     );
     expect(keys(given)).not.toContain("tenant-0.secondGivenName");
   });
 
   it("does not ask in Brussels", () => {
-    const list = listParticulars(params({ region: "brussels", tenants: [party()] }));
+    const list = listParticulars(
+      params({ region: "brussels", tenants: [party()] }),
+    );
     expect(keys(list)).not.toContain("tenant-0.secondGivenName");
   });
 });
@@ -459,7 +533,10 @@ describe("listParticulars, meters", () => {
 
   it("asks Brussels for the arrangement, then conditionally for the numbers and EAN codes", () => {
     const unknown = listParticulars(
-      params({ region: "brussels", premises: premises({ metersKind: null, meters: null }) }),
+      params({
+        region: "brussels",
+        premises: premises({ metersKind: null, meters: null }),
+      }),
     );
     expect(byKey(unknown, "premises.metersKind")).toMatchObject({
       required: true,
@@ -467,12 +544,18 @@ describe("listParticulars, meters", () => {
     });
     expect(byKey(unknown, "premises.meters")).toMatchObject({
       required: false,
-      requiredWhen: { key: "premises.metersKind", values: ["individual", "mixed"] },
+      requiredWhen: {
+        key: "premises.metersKind",
+        values: ["individual", "mixed"],
+      },
     });
 
     for (const metersKind of ["individual", "mixed"] as const) {
       const list = listParticulars(
-        params({ region: "brussels", premises: premises({ metersKind, meters: null }) }),
+        params({
+          region: "brussels",
+          premises: premises({ metersKind, meters: null }),
+        }),
       );
       expect(byKey(list, "premises.meters")).toMatchObject({ required: true });
     }
@@ -523,7 +606,10 @@ describe("listParticulars, the billing method", () => {
   it("does not ask it when there are no charges", () => {
     for (const region of LEASE_REGIONS) {
       const list = listParticulars(
-        params({ region, money: money({ monthlyCharges: 0, chargesType: null }) }),
+        params({
+          region,
+          money: money({ monthlyCharges: 0, chargesType: null }),
+        }),
       );
       expect(keys(list)).not.toContain("money.chargesType");
     }
@@ -546,7 +632,9 @@ describe("listParticulars, the billing method", () => {
           }),
         }),
       );
-      expect(keys(list).filter((k) => k.startsWith("money.charges"))).toEqual([]);
+      expect(keys(list).filter((k) => k.startsWith("money.charges"))).toEqual(
+        [],
+      );
       expect(keys(list)).not.toContain("money.quotities");
     }
   });
@@ -586,7 +674,9 @@ describe("listParticulars, the billing method", () => {
     // The opposite direction: once the answer is on the params object, the
     // question is gone. That is the state the loader must never produce itself.
     for (const region of LEASE_REGIONS) {
-      const list = listParticulars(params({ region, money: money({ chargesType: "fixed" }) }));
+      const list = listParticulars(
+        params({ region, money: money({ chargesType: "fixed" }) }),
+      );
       expect(keys(list)).not.toContain("money.chargesType");
     }
   });
@@ -597,18 +687,30 @@ describe("listParticulars, charges in Brussels", () => {
     const list = listParticulars(
       params({
         region: "brussels",
-        money: money({ chargesBreakdown: null, chargesAllocation: null, chargesType: "provision" }),
+        money: money({
+          chargesBreakdown: null,
+          chargesAllocation: null,
+          chargesType: "provision",
+        }),
       }),
     );
-    expect(byKey(list, "money.chargesBreakdown")).toMatchObject({ required: true });
-    expect(byKey(list, "money.chargesAllocation")).toMatchObject({ required: true });
+    expect(byKey(list, "money.chargesBreakdown")).toMatchObject({
+      required: true,
+    });
+    expect(byKey(list, "money.chargesAllocation")).toMatchObject({
+      required: true,
+    });
   });
 
   it("makes the calculation method conditional while the billing method is unanswered", () => {
     const list = listParticulars(
       params({
         region: "brussels",
-        money: money({ chargesBreakdown: null, chargesAllocation: null, chargesType: null }),
+        money: money({
+          chargesBreakdown: null,
+          chargesAllocation: null,
+          chargesType: null,
+        }),
       }),
     );
     expect(byKey(list, "money.chargesAllocation")).toMatchObject({
@@ -638,7 +740,9 @@ describe("listParticulars, charges in Brussels", () => {
 
   it("stops asking for the quotities after either answer", () => {
     for (const quotities of ["45/1000", ""]) {
-      const list = listParticulars(params({ region: "brussels", money: money({ quotities }) }));
+      const list = listParticulars(
+        params({ region: "brussels", money: money({ quotities }) }),
+      );
       expect(keys(list)).not.toContain("money.quotities");
     }
   });
@@ -680,11 +784,19 @@ describe("listParticulars, charges in Wallonia", () => {
     const list = listParticulars(
       params({
         region: "wallonia",
-        money: money({ chargesCommon: "", chargesPrivate: "", monthlyCharges: 100 }),
+        money: money({
+          chargesCommon: "",
+          chargesPrivate: "",
+          monthlyCharges: 100,
+        }),
       }),
     );
-    expect(byKey(list, "money.chargesCommon")).toMatchObject({ required: true });
-    expect(byKey(list, "money.chargesPrivate")).toMatchObject({ required: true });
+    expect(byKey(list, "money.chargesCommon")).toMatchObject({
+      required: true,
+    });
+    expect(byKey(list, "money.chargesPrivate")).toMatchObject({
+      required: true,
+    });
   });
 
   it("accepts one of the two answered none", () => {
@@ -705,9 +817,14 @@ describe("listParticulars, charges in Wallonia", () => {
         money: money({ chargesAllocation: null, chargesType: "provision" }),
       }),
     );
-    expect(byKey(provision, "money.chargesAllocation")).toMatchObject({ required: true });
+    expect(byKey(provision, "money.chargesAllocation")).toMatchObject({
+      required: true,
+    });
     const unknown = listParticulars(
-      params({ region: "wallonia", money: money({ chargesAllocation: null, chargesType: null }) }),
+      params({
+        region: "wallonia",
+        money: money({ chargesAllocation: null, chargesType: null }),
+      }),
     );
     expect(byKey(unknown, "money.chargesAllocation")).toMatchObject({
       required: false,
@@ -718,7 +835,11 @@ describe("listParticulars, charges in Wallonia", () => {
 
 describe("listParticulars, charges in Flanders", () => {
   it("asks for the billing method on the three residential types and nothing else about charges", () => {
-    for (const leaseType of ["residential_short", "residential_long", "residential_lifetime"] as LeaseType[]) {
+    for (const leaseType of [
+      "residential_short",
+      "residential_long",
+      "residential_lifetime",
+    ] as LeaseType[]) {
       const list = listParticulars(
         params({
           region: "flanders",
@@ -750,7 +871,14 @@ describe("listParticulars, commercial leases", () => {
         params({
           region,
           leaseType: "commercial",
-          premises: premises({ description: null, permittedActivity: null, metersKind: null, meters: null, epcCertificateDate: null, epcIndex: null }),
+          premises: premises({
+            description: null,
+            permittedActivity: null,
+            metersKind: null,
+            meters: null,
+            epcCertificateDate: null,
+            epcIndex: null,
+          }),
           money: money({
             chargesType: null,
             chargesBreakdown: null,
@@ -760,11 +888,21 @@ describe("listParticulars, commercial leases", () => {
             quotities: null,
             referenceRent: null,
           }),
-          tenants: [party({ companyName: "Bakkerij Peeters BV", firstName: "", lastName: "" })],
+          tenants: [
+            party({
+              companyName: "Bakkerij Peeters BV",
+              firstName: "",
+              lastName: "",
+            }),
+          ],
         }),
       );
       expect(keys(list).sort()).toEqual(
-        ["premises.description", "premises.permittedActivity", "tenant-0.enterpriseNumber"].sort(),
+        [
+          "premises.description",
+          "premises.permittedActivity",
+          "tenant-0.enterpriseNumber",
+        ].sort(),
       );
     }
   });
@@ -786,7 +924,9 @@ describe("listParticulars, the premises description", () => {
           required: true,
         });
         if (leaseType === "commercial") {
-          expect(byKey(list, "premises.permittedActivity")).toMatchObject({ required: true });
+          expect(byKey(list, "premises.permittedActivity")).toMatchObject({
+            required: true,
+          });
         } else {
           expect(keys(list)).not.toContain("premises.permittedActivity");
         }
@@ -798,7 +938,10 @@ describe("listParticulars, the premises description", () => {
 describe("listParticulars, the inventory expert name", () => {
   it("is required exactly when the clause is selected and the input is unset", () => {
     const withClause = listParticulars(
-      params({ selectedClauseIds: ["inventory_fixed_expert"], clauseInputs: {} }),
+      params({
+        selectedClauseIds: ["inventory_fixed_expert"],
+        clauseInputs: {},
+      }),
     );
     expect(byKey(withClause, "clause.inventoryExpertName")).toMatchObject({
       labelKey: "inventoryExpertName",
@@ -813,7 +956,9 @@ describe("listParticulars, the inventory expert name", () => {
     );
     expect(keys(answered)).not.toContain("clause.inventoryExpertName");
 
-    const notSelected = listParticulars(params({ selectedClauseIds: ["house_rules"] }));
+    const notSelected = listParticulars(
+      params({ selectedClauseIds: ["house_rules"] }),
+    );
     expect(keys(notSelected)).not.toContain("clause.inventoryExpertName");
   });
 });
@@ -835,7 +980,10 @@ describe("applyParticulars", () => {
   });
 
   it("never mutates its input", () => {
-    const before = params({ premises: premises({ description: null }), tenants: [party()] });
+    const before = params({
+      premises: premises({ description: null }),
+      tenants: [party()],
+    });
     const snapshot = JSON.stringify(before);
     applyParticulars(before, {
       "premises.description": "Nieuw",
@@ -861,7 +1009,11 @@ describe("applyParticulars", () => {
   it("ignores an empty string everywhere except the four text_or_none keys", () => {
     const before = params({
       premises: premises({ description: null }),
-      money: money({ chargesCommon: null, chargesPrivate: null, quotities: null }),
+      money: money({
+        chargesCommon: null,
+        chargesPrivate: null,
+        quotities: null,
+      }),
       tenants: [party()],
     });
     const after = applyParticulars(before, {
@@ -880,7 +1032,10 @@ describe("applyParticulars", () => {
 
   it("never applies a suggestion of its own", () => {
     const before = params({ region: "flanders", tenants: [party()] });
-    const suggested = byKey(listParticulars(before), "tenant-0.domicile")?.suggestion;
+    const suggested = byKey(
+      listParticulars(before),
+      "tenant-0.domicile",
+    )?.suggestion;
     expect(suggested).toBe("Dorpsstraat 4, 3000 Leuven");
     expect(applyParticulars(before, {}).tenants[0].domicile).toBeNull();
   });
@@ -904,7 +1059,10 @@ describe("listParticulars converges", () => {
           region,
           leaseType,
           landlord: landlordParty({ secondGivenName: null, domicile: null }),
-          tenants: [party(), party({ signerKey: signerKeyFor("tenant", 1), firstName: "Tom" })],
+          tenants: [
+            party(),
+            party({ signerKey: signerKeyFor("tenant", 1), firstName: "Tom" }),
+          ],
           premises: premises({
             description: null,
             metersKind: null,
