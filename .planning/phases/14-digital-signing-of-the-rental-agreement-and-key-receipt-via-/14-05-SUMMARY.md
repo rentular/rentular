@@ -182,3 +182,7 @@ None - no external service configuration required.
 ---
 *Phase: 14-digital-signing-of-the-rental-agreement-and-key-receipt-via-*
 *Completed: 2026-12-26*
+
+## Self-Check: PASSED
+
+All nine declared files exist on disk. All five commits (`0b1a093`, `2c49f5c`, `b613d5c`, `bc21a21`, `e3f5fea`) resolve in the log. Working tree clean apart from the untracked `node_modules` symlinks, which were never staged.
