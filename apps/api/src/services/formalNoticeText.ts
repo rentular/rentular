@@ -354,6 +354,19 @@ function blockText(block: LetterBlock): string {
       return block.rows.map((row) => `${row.label}: ${row.value}`).join("\n");
     case "signature":
       return `${block.closing}\n\n${block.name}`;
+    case "heading":
+      return block.text;
+    case "article":
+      return [block.title === "" ? block.number : `${block.number} ${block.title}`, ...block.paragraphs].join(
+        "\n\n",
+      );
+    case "signatureFields":
+      return [
+        block.intro ?? "",
+        ...block.signers.map((signer) => `${signer.roleLabel}: ${signer.name}`),
+      ]
+        .filter((line) => line !== "")
+        .join("\n");
   }
 }
 
