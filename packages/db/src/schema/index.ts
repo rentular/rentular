@@ -24,3 +24,4 @@ export * from "./gocardlessConnections";
 export * from "./paymentManualMarks";
 export * from "./billing";
 export * from "./appHandoffCodes";
+export * from "./holosign";
