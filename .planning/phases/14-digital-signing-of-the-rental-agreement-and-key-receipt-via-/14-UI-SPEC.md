@@ -1,11 +1,12 @@
 ---
 phase: 14
 slug: digital-signing-of-the-rental-agreement-and-key-receipt-via-
-status: draft
+status: approved
 shadcn_initialized: true
 preset: none (components.json predates presets; detected values recorded below)
 created: 2026-12-26
 revised: 2026-12-26
+reviewed_at: 2026-12-26
 ---
 
 # Phase 14: UI Design Contract
