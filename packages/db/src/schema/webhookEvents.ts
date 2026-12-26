@@ -15,7 +15,18 @@ export const webhookEvents = mysqlTable("webhook_events", {
   action: varchar("action", { length: 100 }).notNull(),
   resourceId: varchar("resource_id", { length: 255 }),
   payload: json("payload").notNull(),
-  status: mysqlEnum("status", ["pending", "processing", "processed", "failed", "skipped"])
+  // "rejected" is appended LAST on purpose: MariaDB stores ENUM values as
+  // ordinal indexes, so the order here must stay byte-identical to the list in
+  // packages/db/sql/holosign-signing.sql. A delivery whose signature or replay
+  // window failed is recorded as "rejected" rather than dropped.
+  status: mysqlEnum("status", [
+    "pending",
+    "processing",
+    "processed",
+    "failed",
+    "skipped",
+    "rejected",
+  ])
     .default("pending").notNull(),
   errorMessage: text("error_message"),
   receivedAt: timestamp("received_at").defaultNow().notNull(),
