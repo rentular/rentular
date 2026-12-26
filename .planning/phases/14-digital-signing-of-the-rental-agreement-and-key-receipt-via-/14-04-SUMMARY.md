@@ -166,3 +166,7 @@ None. The files introduce no network endpoint, no auth path, no file access and 
 - **Plan 14-07 (the params loader)** must pass `money.chargesType: null`. The comment above the billing method rule says why, and the regression test fails if the loader's shape changes.
 - **Plans 14-08 and 14-09 (the builders)** refuse with `MISSING_PARTICULARS` on any descriptor `listParticulars` returns with `required: true`, and look clause text up only for ids `selectPrintableClauses` returns as printable.
 - **Plan 14-20 (owner approval)** reads `CLAUSE_TEXT` per region and language, and `clauseRuling(...).confidence` to find the three LOW cells.
+
+## Self-Check: PASSED
+
+All nine source and test files exist on disk and are tracked by git. All eleven commits of this plan resolve in `git log --all`. The deletion check reported no deletions on any commit of this plan.
