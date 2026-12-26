@@ -66,6 +66,21 @@ const FAILED_SEARCH = "?handoff=failed";
 const HEX64 = /^[0-9a-f]{64}$/;
 
 /**
+ * Mirrors PAIRING_DOMAIN and pairingCodeFor in packages/shared/src/appHandoff.ts,
+ * spelled out here on purpose like PARKED_COOKIE above: these scenarios check the
+ * wire, so a change to the derivation on one side has to break them.
+ */
+const PAIRING_DOMAIN = "rentular-app-handoff-pairing:v1:";
+
+function pairingCodeFor(challenge: string): string {
+  return createHash("sha256")
+    .update(PAIRING_DOMAIN + challenge, "utf8")
+    .digest("hex")
+    .slice(0, 4)
+    .toUpperCase();
+}
+
+/**
  * The limits the web process enforces in memory, per fixed one minute window
  * (apps/web/lib/appHandoffHttp.ts). The scenarios below mint far more handoffs
  * for one account than a real user ever would, so they count their own calls
@@ -273,6 +288,11 @@ async function confirmInBrowser(ctx: TestContext, pair: Pair): Promise<string> {
   await page.waitForFunction(() => window.location.hash === "");
   assert(new URL(page.url()).hash === "", `the confirm page still carries a fragment`);
 
+  // The tap alone no longer releases anything: the code the app shows has to
+  // be typed too (CR-01). Here the test plays the app, deriving it from the
+  // challenge it parked.
+  await page.locator("#pairing").fill(pairingCodeFor(pair.challenge));
+
   confirmCalls += 1;
   await page.getByRole("button", { name: "Continue to the app" }).click();
   await page.waitForURL((url) => url.pathname === "/app/handoff-done", { timeout: 20_000 });
@@ -323,12 +343,18 @@ async function postClaim(
 async function postConfirm(
   ctx: TestContext,
   api: APIRequestContext,
-  opts: { headers?: Record<string, string>; budgetKey?: string } = {},
+  opts: {
+    headers?: Record<string, string>;
+    budgetKey?: string;
+    /** The typed pairing code. Omitted where the refusal comes first. */
+    pairing?: string;
+  } = {},
 ): Promise<APIResponse> {
   confirmCalls += 1;
   if (opts.budgetKey) await budget(ctx, opts.budgetKey, CONFIRM_LIMIT);
   return api.post(`${ctx.cfg.baseUrl}${CONFIRM_URL_PATH}`, {
     headers: { Accept: "application/json", ...opts.headers },
+    ...(opts.pairing === undefined ? {} : { form: { pairing: opts.pairing } }),
     maxRedirects: 0,
   });
 }
@@ -568,6 +594,7 @@ export const appHandoffTests: TestCase[] = [
 
       const confirmed = await postConfirm(ctx, ctx.context.request, {
         budgetKey: "confirm:landlord",
+        pairing: pairingCodeFor(pair.challenge),
       });
       assert(confirmed.status() === 200, `confirm: expected 200, got ${confirmed.status()}`);
       const body = (await confirmed.json()) as { ok?: boolean };
@@ -756,6 +783,59 @@ export const appHandoffTests: TestCase[] = [
   },
 
   {
+    name: "handoff: the fallback needs the code the app shows",
+    skip: (cfg) => cfg.remote,
+    async run(ctx) {
+      if (offChromiumDesktop(ctx)) return;
+      const pair = newPair();
+      await park(ctx, pair);
+      await mintLink(ctx);
+
+      const right = pairingCodeFor(pair.challenge);
+      // Same length and same alphabet, one character apart, so the refusal
+      // cannot be put down to a shape check in front of the comparison.
+      const wrong = (right[0] === "A" ? "B" : "A") + right.slice(1);
+      assert(wrong !== right && wrong.length === right.length, "the wrong code is not a wrong code");
+
+      const refused = await postConfirm(ctx, ctx.context.request, {
+        budgetKey: "confirm:landlord",
+        pairing: wrong,
+      });
+      assert(refused.status() === 400, `wrong pairing code: expected 400, got ${refused.status()}`);
+      const body = (await refused.json()) as { ok?: boolean; pairing?: string };
+      assert(
+        body.ok === false && body.pairing === "mismatch",
+        `wrong pairing code answered ${JSON.stringify(body)}`,
+      );
+
+      const bare = await newBareContext();
+      try {
+        // Nothing was released, so the app still gets nothing.
+        const shut = await postClaim(ctx, bare, pair.verifier);
+        assert(shut.status() === 204, `claim after a wrong pairing code: ${shut.status()}`);
+
+        // And the start was not spent by the wrong attempt, so a user who
+        // mistyped can simply type it again. This is the whole reason the
+        // cookie is cleared after the pairing check and not before it.
+        const accepted = await postConfirm(ctx, ctx.context.request, {
+          budgetKey: "confirm:landlord",
+          pairing: right,
+        });
+        assert(accepted.status() === 200, `retyped code: expected 200, got ${accepted.status()}`);
+        assert(
+          ((await accepted.json()) as { ok?: boolean }).ok === true,
+          "the retyped code did not answer ok true",
+        );
+
+        const claimed = await postClaim(ctx, bare, pair.verifier);
+        assert(claimed.status() === 200, `claim after the right code: ${claimed.status()}`);
+      } finally {
+        await bare.dispose();
+      }
+    },
+  },
+
+  {
     name: "handoff: a claim after the claim window gets nothing",
     skip: (cfg) => cfg.remote,
     async run(ctx) {
@@ -766,6 +846,7 @@ export const appHandoffTests: TestCase[] = [
 
       const confirmed = await postConfirm(ctx, ctx.context.request, {
         budgetKey: "confirm:landlord",
+        pairing: pairingCodeFor(pair.challenge),
       });
       assert(confirmed.status() === 200, `confirm: expected 200, got ${confirmed.status()}`);
       assert(
@@ -797,6 +878,7 @@ export const appHandoffTests: TestCase[] = [
 
       const confirmed = await postConfirm(ctx, ctx.context.request, {
         budgetKey: "confirm:landlord",
+        pairing: pairingCodeFor(pair.challenge),
       });
       assert(confirmed.status() === 200, `confirm: expected 200, got ${confirmed.status()}`);
 
@@ -970,8 +1052,13 @@ export const appHandoffTests: TestCase[] = [
               secure: false,
             },
           ]);
+          // With the right pairing code, so the refusal still has to come from
+          // the user id match in releaseForClaim and not from the pairing check
+          // standing in front of it. Anyone holding the challenge can derive
+          // this code, which is exactly why it is not the whole defence.
           const stolen = await postConfirm(ctx, otherUser.request, {
             budgetKey: "confirm:other",
+            pairing: pairingCodeFor(pair.challenge),
           });
           assert(stolen.status() === 400, `confirm by another user: ${stolen.status()}`);
           assert(

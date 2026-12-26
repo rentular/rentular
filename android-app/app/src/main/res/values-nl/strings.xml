@@ -36,4 +36,7 @@
     <!-- Launcher shortcut -->
     <string name="shortcut_change_server_short">Server</string>
     <string name="shortcut_change_server_long">Andere server kiezen</string>
+    <string name="handoff_pairing_title">Koppelcode</string>
+    <string name="handoff_pairing_message">%1$s\n\nTyp deze code in de browser om het aanmelden af te ronden. Niemand hoort je er ooit naar te vragen.</string>
+    <string name="handoff_pairing_cancel">Aanmelden annuleren</string>
 </resources>

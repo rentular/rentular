@@ -25,6 +25,10 @@ import {
   affectedRowsOf,
   claimHandoff,
   clientKeyFromHeaders,
+  APP_HANDOFF_PAIRING_CODE_LENGTH,
+  APP_HANDOFF_PAIRING_FIELD,
+  pairingCodeFor,
+  pairingCodeMatches,
   confirmHandoff,
   consumeHandoff,
   createRateLimiter,
@@ -779,6 +783,73 @@ describe("appHandoff logging", () => {
       expect(args).toHaveLength(0);
     } finally {
       for (const spy of spies) spy.mockRestore();
+    }
+  });
+});
+
+describe("appHandoff pairing code", () => {
+  // Pinned against Handoff.pairingCodeFor in the Android app. HandoffTest
+  // asserts these same three values, so a change to the domain separator or
+  // the length on either side fails on both.
+  const vectorVerifier = "0123456789abcdef".repeat(4);
+  const vectorChallenge =
+    "a8ae6e6ee929abea3afcfc5258c8ccd6f85273e0d4626d26c7279f3250f77c8e";
+
+  it("matches the cross language vector", () => {
+    expect(sha256Hex(vectorVerifier)).toBe(vectorChallenge);
+    expect(pairingCodeFor(vectorChallenge)).toBe("8D02");
+    expect(APP_HANDOFF_PAIRING_CODE_LENGTH).toBe(4);
+    expect(APP_HANDOFF_PAIRING_FIELD).toBe("pairing");
+  });
+
+  it("is uppercase hex and not a slice of the challenge", () => {
+    const challenge = sha256Hex(randomHex32());
+    const code = pairingCodeFor(challenge);
+    expect(code).toHaveLength(APP_HANDOFF_PAIRING_CODE_LENGTH);
+    expect(code).toMatch(/^[0-9A-F]{4}$/);
+    // Domain separated, so showing the code reveals nothing about the challenge.
+    expect(challenge.startsWith(code.toLowerCase())).toBe(false);
+  });
+
+  it("tracks the challenge, which is the whole mechanism", () => {
+    // Not a uniqueness claim: four hex characters cannot carry one. What this
+    // pins is that two different challenges usually disagree, so the code the
+    // victim's app shows and the code a lured page expects are not the same.
+    const codes = new Set(
+      Array.from({ length: 64 }, () => pairingCodeFor(sha256Hex(randomHex32()))),
+    );
+    expect(codes.size).toBeGreaterThan(1);
+  });
+
+  it("forgives case and surrounding space, because people type what they read", () => {
+    const challenge = sha256Hex(randomHex32());
+    const code = pairingCodeFor(challenge);
+    expect(pairingCodeMatches(challenge, code)).toBe(true);
+    expect(pairingCodeMatches(challenge, code.toLowerCase())).toBe(true);
+    expect(pairingCodeMatches(challenge, `  ${code}  `)).toBe(true);
+    expect(pairingCodeMatches(challenge, `\t${code.toLowerCase()}\n`)).toBe(true);
+  });
+
+  it("refuses everything else a form can hand it", () => {
+    const challenge = sha256Hex(randomHex32());
+    const code = pairingCodeFor(challenge);
+
+    expect(pairingCodeMatches(challenge, undefined)).toBe(false);
+    expect(pairingCodeMatches(challenge, null)).toBe(false);
+    expect(pairingCodeMatches(challenge, "")).toBe(false);
+    expect(pairingCodeMatches(challenge, 8_002)).toBe(false);
+    expect(pairingCodeMatches(challenge, [code])).toBe(false);
+    expect(pairingCodeMatches(challenge, { code })).toBe(false);
+
+    // Length is checked before the comparison, so neither padding nor
+    // truncation can pass.
+    expect(pairingCodeMatches(challenge, code.slice(0, 3))).toBe(false);
+    expect(pairingCodeMatches(challenge, `${code}0`)).toBe(false);
+
+    // A code for a different challenge, which is the lure (CR-01).
+    const other = sha256Hex(randomHex32());
+    if (pairingCodeFor(other) !== code) {
+      expect(pairingCodeMatches(challenge, pairingCodeFor(other))).toBe(false);
     }
   });
 });

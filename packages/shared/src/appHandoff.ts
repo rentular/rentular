@@ -150,6 +150,67 @@ export function verifierMatchesChallenge(
   return timingSafeEqual(presented, stored);
 }
 
+/** How many characters of the pairing code the user reads and types. */
+export const APP_HANDOFF_PAIRING_CODE_LENGTH = 4;
+
+/** The form field and JSON key the typed pairing code arrives under. */
+export const APP_HANDOFF_PAIRING_FIELD = "pairing";
+
+/**
+ * Domain separator, so the pairing code is a value of its own and not a slice
+ * of the challenge that the rest of the flow also uses.
+ */
+const PAIRING_DOMAIN = "rentular-app-handoff-pairing:v1:";
+
+/**
+ * The four characters the app shows and the user types into the confirm page.
+ *
+ * This is what closes the lure in D-31, which the design answered with the
+ * verified App Link alone. That answer does not hold while
+ * sha256_cert_fingerprints is empty, because verification then fails on every
+ * build and every sign-in takes the fallback leg (review finding CR-01). On
+ * that leg an attacker mints a verifier, derives a challenge, and sends the
+ * victim a /start link on our own domain; the victim signs in for real, the
+ * confirm page shows the victim's own address, and one tap releases the code to
+ * the attacker's poll.
+ *
+ * The parked cookie cannot tell the two apart, because the attacker's link is
+ * what caused the /start in the victim's browser. What the attacker cannot do
+ * is make the victim's app show the attacker's code: the app derives it from a
+ * challenge generated on the device after the lure was sent. So the code proves
+ * the person at the confirm page can see the device that began the handoff, and
+ * nothing else proves that.
+ *
+ * Uppercase hex, which keeps the alphabet to 0 to 9 and A to F and leaves out
+ * every pair a reader confuses, no O against 0 and no I against 1.
+ */
+export function pairingCodeFor(challenge: string): string {
+  return sha256Hex(PAIRING_DOMAIN + challenge)
+    .slice(0, APP_HANDOFF_PAIRING_CODE_LENGTH)
+    .toUpperCase();
+}
+
+/**
+ * Whether what the user typed is the pairing code for this challenge. Case and
+ * surrounding space are forgiven, because people type what they read.
+ *
+ * Not a constant-time comparison, and it does not need to be. The only party
+ * that can reach the endpoint behind it is the signed-in user in the browser
+ * that started the handoff, so there is no attacker on this side to time
+ * anything. An attacker who sent the lure already knows the code their own
+ * challenge produces; what stops them is that the victim's app shows a
+ * different one.
+ */
+export function pairingCodeMatches(
+  challenge: string,
+  typed: unknown,
+): boolean {
+  if (typeof typed !== "string") return false;
+  const normalised = typed.trim().toUpperCase();
+  if (normalised.length !== APP_HANDOFF_PAIRING_CODE_LENGTH) return false;
+  return normalised === pairingCodeFor(challenge);
+}
+
 /**
  * The row count out of a Drizzle mysql2 write result, which is the single-use
  * gate of the whole flow.

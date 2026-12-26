@@ -38,4 +38,7 @@
     <!-- Launcher shortcut -->
     <string name="shortcut_change_server_short">Server</string>
     <string name="shortcut_change_server_long">Change server</string>
+    <string name="handoff_pairing_title">Pairing code</string>
+    <string name="handoff_pairing_message">%1$s\n\nType this code in the browser to finish signing in. Nobody should ever ask you for it.</string>
+    <string name="handoff_pairing_cancel">Cancel sign-in</string>
 </resources>

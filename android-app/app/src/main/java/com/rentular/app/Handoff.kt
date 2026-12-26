@@ -54,6 +54,12 @@ object Handoff {
     private const val HTTPS_PORT = 443
     private const val CANONICAL_DOMAIN = "rentular.com"
     private const val HEX_DIGITS = "0123456789abcdef"
+
+    /** Must match PAIRING_DOMAIN in packages/shared/src/appHandoff.ts. */
+    private const val PAIRING_DOMAIN = "rentular-app-handoff-pairing:v1:"
+
+    /** Must match APP_HANDOFF_PAIRING_CODE_LENGTH in the shared module. */
+    const val PAIRING_CODE_LENGTH = 4
     private val HEX64 = Regex("""^[0-9a-f]{64}$""")
     private val FRAGMENT_CODE = Regex("""^c=([0-9a-f]{64})$""")
     private val BODY_CODE = Regex("\"code\"\\s*:\\s*\"([0-9a-f]{64})\"")
@@ -72,6 +78,27 @@ object Handoff {
      */
     fun challengeFor(verifier: String): String =
         MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.UTF_8)).toHex()
+
+    /**
+     * The four characters this app shows the user to type into the confirm page
+     * when the App Link could not deliver.
+     *
+     * It is what proves the person at that page can see this device. Without it
+     * one tap on a link an attacker sent hands them the session, because the
+     * page cannot tell their /start from ours (review finding CR-01). The app
+     * derives the code from a challenge made on the device after any such link
+     * was sent, so an attacker cannot make this screen show their code.
+     *
+     * Derivation and domain separator must stay identical to pairingCodeFor in
+     * packages/shared/src/appHandoff.ts. One shared vector in HandoffTest and in
+     * the API suite pins both sides to it, the same way challengeFor is pinned.
+     */
+    fun pairingCodeFor(challenge: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest((PAIRING_DOMAIN + challenge).toByteArray(Charsets.UTF_8))
+            .toHex()
+            .substring(0, PAIRING_CODE_LENGTH)
+            .uppercase(Locale.ROOT)
 
     /** True for exactly 64 lowercase hex characters. */
     fun isHex64(value: String?): Boolean = value != null && HEX64.matches(value)

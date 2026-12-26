@@ -36,4 +36,7 @@
     <!-- Launcher shortcut -->
     <string name="shortcut_change_server_short">Server</string>
     <string name="shortcut_change_server_long">Server wechseln</string>
+    <string name="handoff_pairing_title">Kopplungscode</string>
+    <string name="handoff_pairing_message">%1$s\n\nGeben Sie diesen Code im Browser ein, um die Anmeldung abzuschliessen. Niemand darf Sie jemals danach fragen.</string>
+    <string name="handoff_pairing_cancel">Anmeldung abbrechen</string>
 </resources>

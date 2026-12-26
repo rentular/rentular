@@ -242,6 +242,37 @@ class HandoffTest {
     }
 
     @Test
+    fun pairingCodeMatchesTheSharedVector() {
+        // Pinned against pairingCodeFor in packages/shared/src/appHandoff.ts.
+        // The API suite asserts the same three values, so a change to the
+        // domain separator or the length on either side fails on both.
+        val challenge = Handoff.challengeFor(vectorVerifier)
+        assertEquals(vectorChallenge, challenge)
+        assertEquals("8D02", Handoff.pairingCodeFor(challenge))
+        assertEquals(4, Handoff.PAIRING_CODE_LENGTH)
+    }
+
+    @Test
+    fun pairingCodeIsUppercaseHexAndNotASliceOfTheChallenge() {
+        val challenge = Handoff.challengeFor(Handoff.newVerifier())
+        val code = Handoff.pairingCodeFor(challenge)
+        assertEquals(Handoff.PAIRING_CODE_LENGTH, code.length)
+        assertTrue(code.all { it in "0123456789ABCDEF" })
+        // Domain separated, so reading the code tells nobody the challenge.
+        assertFalse(challenge.startsWith(code.lowercase()))
+    }
+
+    @Test
+    fun everyChallengeGetsItsOwnPairingCode() {
+        // Not a uniqueness claim, 4 hex characters cannot carry one. What this
+        // pins is that the code tracks the challenge rather than being fixed,
+        // which is the whole mechanism: the attacker's challenge and the
+        // device's challenge must disagree.
+        val codes = (1..32).map { Handoff.pairingCodeFor(Handoff.challengeFor(Handoff.newVerifier())) }
+        assertTrue(codes.toSet().size > 1)
+    }
+
+    @Test
     fun returnTokenIsAFreshHex64EachTime() {
         val first = Handoff.newReturnToken()
         val second = Handoff.newReturnToken()

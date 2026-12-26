@@ -65,6 +65,9 @@ class MainActivity : AppCompatActivity() {
 
     private var gateRunning = false
     private var gateAllowed = false
+
+    /** Whether the gate panel is currently showing the pairing code. */
+    private var pairingShown = false
     private var lastGateOkAt = 0L
 
     /** Whether the WebView has loaded the server since the gate last opened. */
@@ -290,6 +293,11 @@ class MainActivity : AppCompatActivity() {
         if (!::webView.isInitialized) return
         if (reloadIfServerChanged()) return
         resumeHandoff()
+
+        // The user has just come back from the browser, which on the fallback
+        // leg is because the confirm page asked them for the pairing code.
+        if (updatePairingPanel()) return
+
         if (gateRunning) return
 
         val now = System.currentTimeMillis()
@@ -371,6 +379,60 @@ class MainActivity : AppCompatActivity() {
         }
 
         HandoffClient.startPolling(verifier, startedAtMs) { onHandoffCode(it) }
+
+        // Put the code up behind the tab, so it is already there when the user
+        // switches back to read it rather than appearing a moment later.
+        updatePairingPanel()
+    }
+
+    /**
+     * Shows or hides the pairing code, and says whether it is up.
+     *
+     * While a handoff is out, these four characters are what the confirm page
+     * asks for, and they are the only thing between a lured link and the
+     * session on that leg (CR-01). The user reads them here, which is why this
+     * runs every time the app comes forward: that is the moment they switch
+     * back from the browser to look.
+     *
+     * The code is derived, not stored, so it cannot drift from the challenge
+     * the server parked. Nothing here is logged.
+     *
+     * A true return tells onResume to leave the version gate alone for now. A
+     * recheck that reopened the web app would pull the code off the screen in
+     * the middle of a sign-in.
+     */
+    private fun updatePairingPanel(): Boolean {
+        val pending = ServerPrefs.pendingHandoff(this)
+        val fresh = pending != null &&
+            Handoff.isPendingFresh(pending.startedAtMs, System.currentTimeMillis())
+
+        // Never over a blocking gate screen: that message has to stay readable,
+        // and the sign-in cannot finish behind it anyway.
+        if (!fresh || !gateAllowed) {
+            if (pairingShown) {
+                pairingShown = false
+                gatePanel.visibility = View.GONE
+                swipe.visibility = View.VISIBLE
+            }
+            return false
+        }
+
+        pairingShown = true
+        val code = Handoff.pairingCodeFor(Handoff.challengeFor(pending!!.verifier))
+        gatePanel.visibility = View.VISIBLE
+        swipe.visibility = View.GONE
+        gateTitle.text = getString(R.string.handoff_pairing_title)
+        gateMessage.text = getString(R.string.handoff_pairing_message, code)
+        gateProgress.visibility = View.VISIBLE
+        gatePrimary.text = getString(R.string.handoff_pairing_cancel)
+        gatePrimary.setOnClickListener {
+            ServerPrefs.clearPendingHandoff(this)
+            HandoffClient.stop()
+            updatePairingPanel()
+        }
+        gatePrimary.visibility = View.VISIBLE
+        gateChangeServer.visibility = View.GONE
+        return true
     }
 
     /**
@@ -382,6 +444,8 @@ class MainActivity : AppCompatActivity() {
         val pending = ServerPrefs.pendingHandoff(this) ?: return
         ServerPrefs.clearPendingHandoff(this)
         HandoffClient.stop()
+        // Nothing left to pair: take the code off the screen.
+        if (::webView.isInitialized) updatePairingPanel()
         // The server was switched while the tab was open.
         if (!ServerUrl.isCanonical(origin)) return
 

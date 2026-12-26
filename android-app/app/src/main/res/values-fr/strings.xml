@@ -36,4 +36,7 @@
     <!-- Launcher shortcut -->
     <string name="shortcut_change_server_short">Serveur</string>
     <string name="shortcut_change_server_long">Changer de serveur</string>
+    <string name="handoff_pairing_title">Code d\'association</string>
+    <string name="handoff_pairing_message">%1$s\n\nSaisissez ce code dans le navigateur pour terminer la connexion. Personne ne doit jamais vous le demander.</string>
+    <string name="handoff_pairing_cancel">Annuler la connexion</string>
 </resources>
