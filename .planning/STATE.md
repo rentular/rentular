@@ -4,12 +4,12 @@ milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
 stopped_at: "Phase 14 planned: 22 plans in 7 waves, plan-checker passed with 0 blockers"
-last_updated: "2026-12-26T19:36:48.560Z"
+last_updated: "2026-12-26T19:44:20.742Z"
 progress:
   total_phases: 18
   completed_phases: 11
   total_plans: 126
-  completed_plans: 95
+  completed_plans: 94
   percent: 61
 ---
 
@@ -219,6 +219,7 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-04: redactAuditArgs keeps exact sensitive field names (value masked) but masks compound keys embedding a sensitive word, so audit rows leak no token material or field-name context
 - [Phase ?]: [Phase 11]: 11-05 Settings API-tokens UI keeps the plaintext rtl_ token only in React newToken state (show-once dialog, cleared on close), scope defaults to read, revoke needs a naming confirmation; 34 keys added across en/nl/fr/de
 - [Phase 11]: 11-06 MCP server is a standalone ESM package (apps/mcp-server) holding a PAT and calling the HTTP API; 7 read + 4 write tools, Bearer rtl_ + X-Rentular-Tool, transport confined to index.ts so remote/OpenAPI stay a clean follow-on
+- [Phase 14]: pdf-lib@1.17.1 (unscoped, exact pin) approved for apps/api — plan 14-14 blocking human gate. Owner reviewed npm registry facts (created 2017-09-04, last publish 2022-05-12, ~39.5M weekly downloads, github.com/Hopding/pdf-lib, no install scripts) and replied verbatim "approved pdf-lib 1.17.1". The maintained fork @cantoo/pdf-lib 2.11.1 was offered and not chosen; it remains the named swap-in. Install deferred until the other wave-1 worktrees merge, since pnpm add mutates the shared node_modules those worktrees symlink.
 
 ### Pending Todos
 
