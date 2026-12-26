@@ -989,33 +989,42 @@ export function toConnectionStatus(row: ConnectionRow | null): HolosignConnectio
 
 ---
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+Every question below carries a RESOLVED line added during plan revision on 2026-12-26. "Resolved" means the plans now contain a decision and say where it lives. Where the underlying legal or provider question is still open in the world, the line says so and names the checkpoint that carries it.
 
 1. **The lifetime lease and the landlord's contractual exits.**
    - What we know: all three statutes disapply the landlord's statutory exits in a lifetime lease "unless the parties agree otherwise".
    - What is unclear: whether that phrase lets the parties create an exit the statute does not contain, or only switch the statutory ones back on.
    - Recommendation: verdict `void` for the landlord half in a lifetime lease, and put this single question to a lawyer at the owner-approval checkpoint. It is the highest-value legal question in the phase and the cheapest to ask.
+   - RESOLVED (for planning): `landlord_year_one_exit` is `void` in every residential and student configuration, lifetime included, with LOW confidence recorded on the lifetime entries (plan 14-04). The legal question itself stays open and is put to the owner by name in plan 14-20, step 4 (a).
 
 2. **The commercial lease, the weakest-researched type in scope.**
    - What we know, verified: the Flemish short-term commercial lease decree of 17 June 2016 (in force 1 September 2016) caps the term below one full year, ends the lease automatically at its term with no renewal right, lets the **tenant** terminate at any time on one month's notice by registered letter or bailiff, gives the **landlord** no unilateral exit, prohibits assignment and subletting outright (art. 13), and converts the lease into a nine-year commercial lease once extensions pass one year. Registration of a commercial lease is due within **four months** at 0.2% with a 50 EUR minimum, and a commercial lease of more than nine years must be by notarial deed.
    - What is unclear: the ordinary Handelshuurwet of 30 April 1951 itself. Sources in this session disagreed on the tenant's and landlord's triennial notice periods, and the Walloon and Brussels short-term commercial regimes were only confirmed to exist (Walloon décret of 15 March 2018 on the bail commercial de courte durée; Brussels ordonnance of 24 or 25 April 2019, where the sources disagree on the date).
    - Recommendation: generate a **minimal** commercial lease (parties, premises, permitted activity, term, rent, charges, inventory, registration, signature) and gate its clause content behind the same owner checkpoint, with a note that only the Flemish short-term regime was verified here. Do not offer the three optional clauses on commercial leases at all.
+   - RESOLVED: plan 14-09 builds the minimal commercial lease, states no termination regime it cannot source, and offers no optional clause (`listClauses` is empty for commercial, plan 14-04). The owner decides in plan 14-20, step 5, whether it ships in that form or is switched off.
 
 3. **Does an electronically signed lease satisfy the multiple-originals rule?**
    - What we know: art. 8.20 of the Belgian Civil Code (Book 8, in force 1 November 2020) restates the old arts. 1325, 1326 and 1328, so a synallagmatic private deed needs as many originals as there are parties with distinct interests. Brussels makes it explicit for leases: as many copies as parties, each stating how many originals were drawn up. Luxembourg's version of art. 1325 carries an express electronic-signature exemption; **no source found in this session confirms an equivalent exemption in Belgian law**.
    - What is unclear: whether a single certificate-stamped PDF delivered to every signer satisfies the rule, and whether the generated lease should still carry the "number of originals" line.
    - Recommendation: keep the line (Brussels requires it regardless), state the number of electronic originals as the number of parties, and **deliver the completed PDF to every signer**, not only to the landlord. This also removes the question's practical bite, because each party then holds an identical original. Confirm with a lawyer at the same checkpoint as question 1.
+   - RESOLVED (for planning): the originals line is printed in every region (plans 14-08 and 14-09) and the completed PDF is emailed to every signer, with delivery recorded per signer (plan 14-13). Whether Belgian law accepts electronic originals is not settled by this; it is a named owner question in plan 14-20, step 4 (c), and an accepted risk in plan 14-08 (T-14-44).
 
 4. **Does `leases.leaseRegistered` need to become two flags for Brussels?**
    - What we know: since 3 April 2025 a Brussels lease needs both MyRent and IRISrent, and indexation depends on registration.
    - What is unclear: which of the two gates indexation, and whether widening the column belongs in phase 14 or in a later one.
    - Recommendation: out of scope for phase 14's code, in scope for phase 14's **document text**, which should name both registries for a Brussels lease. Record the column gap for the roadmap.
+   - RESOLVED: no schema change in phase 14. The Brussels text names both MyRent and IRISrent (plan 14-08, task 3). `leases.leaseRegistered` stays a single flag and the gap is recorded for the roadmap.
 
 5. **The explanatory annex: merged or referenced?** See Pitfall 10. The planner decides; the law requires attachment in Wallonia and Brussels and only a reference in Flanders.
+   - RESOLVED (for planning): referenced, not merged. Rentular holds no government annex PDF, so the Walloon and Brussels texts say the annex is not part of the electronic document and that the landlord hands it over separately, and the send dialog repeats that (plans 14-08, 14-09, 14-18). Because the law requires attachment in those two regions, the choice between this, merging the official PDFs, or holding back Walloon and Brussels generation is an owner question in plan 14-20, step 4 (d).
 
 6. **Deposit cap enforcement: refuse or warn?** The statutes cap the deposit at 2 or 3 months depending on region and type, and `leases.deposit` is unvalidated today. The planner should pick one behaviour and make it a test.
+   - RESOLVED: refuse. A stored deposit above the regional cap returns `DEPOSIT_OVER_CAP` and no document is built (plans 14-04 and 14-08, with tests in both).
 
 7. **All seven open questions already recorded in `14-PROVIDER-FACTS.md` remain open**, including whether the once-daily retry drain will be replaced, whether `expired` and `send_failed` will get webhook events, and whether a sandbox will exist. None of them is resolved by this research and none of them blocks planning.
+   - RESOLVED (for planning): none blocks a plan. The reconciler runs every fifteen minutes and does not depend on any webhook (plan 14-13); `expired` and `send_failed` are learned by polling; the stand-in for a sandbox is the e2e stub (plan 14-19) plus one real run (plan 14-22), which records what was observed. One provider question was added in revision: the pinned spec does not say whether a `draft` document can be voided, so plan 14-11 discards a draft locally and treats the provider call as best effort.
 
 ---
 

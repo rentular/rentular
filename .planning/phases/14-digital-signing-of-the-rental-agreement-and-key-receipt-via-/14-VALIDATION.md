@@ -49,15 +49,17 @@ plan's tasks must satisfy; the planner fills the Task ID and Plan columns.
 | SIG-04 | Holosign fields derive from the anchors of the pass that produced the bytes; a points value fails | unit | `vitest run src/lib/__tests__/holosignAnchors.test.ts` | W0 | pending | 14-03 / T2 |
 | SIG-05 | A completed document with no webhook is finished by one reconciliation run | unit | `vitest run src/jobs/__tests__/holosignReconcile.test.ts` | W0 | pending | 14-13 / T1 |
 | SIG-05 | Stored bytes start with `%PDF-` and the stored length matches | unit | same file | W0 | pending | 14-13 / T1 |
+| SIG-01, SIG-15 | A row left in `sending` whose provider document is still `draft` returns to a resendable draft; a second open document of the same kind on one lease is refused | unit | `vitest run src/services/__tests__/holosignSend.test.ts src/jobs/__tests__/holosignReconcile.test.ts` | W0 | pending | 14-11 / T2, 14-13 / T1 |
+| SIG-03 | Domicile, both given names, the meter arrangement and the Brussels charges list are asked for and printed | unit | `vitest run src/services/__tests__/leaseParticulars.test.ts src/services/__tests__/leaseText.test.ts` | W0 | pending | 14-04 / T1, 14-08 / T1, T2, T3 |
 | SIG-06 | A forged, altered or stale signature changes nothing and is recorded as rejected | unit | `vitest run src/routes/__tests__/holosignWebhook.test.ts` | W0 | pending | 14-13 / T2 |
 | SIG-06 | A redelivered envelope is acknowledged once | unit | same file | W0 | pending | 14-13 / T2 |
 | SIG-07 | Each error code maps to its own message, branching on `code` not on text | unit | `vitest run src/lib/__tests__/holosignErrors.test.ts` | W0 | pending | 14-02 / T2 |
 | SIG-08 | No locale string and no document footer contains qualified, gekwalificeerd, qualifiee or qualifiziert | unit | `vitest run src/__tests__/i18n-completeness.test.ts` | exists, extend | pending | 14-05 / T2 |
-| SIG-09 | Every clause off, then every permitted clause on, renders exactly the expected set; a void clause never appears | unit | `vitest run src/services/__tests__/leaseClauses.test.ts` | W0 | pending | 14-04 / T2 |
+| SIG-09 | Every clause off, then every permitted clause on, renders exactly the expected set; a void clause never appears | unit | `vitest run src/services/__tests__/leaseClauses.test.ts` | W0 | pending | 14-04 / T2, T3 |
 | SIG-10 | The student document differs structurally per region and carries no separate charges provision in Flanders | unit | `vitest run src/services/__tests__/studentLeaseText.test.ts` | W0 | pending | 14-09 / T1 |
-| SIG-11 | No clause text string is reused across two regions unless the catalogue records the sharing | unit | same file as SIG-09 | W0 | pending | 14-04 / T2 |
+| SIG-11 | No clause text string is reused across two regions unless the catalogue records the sharing | unit | same file as SIG-09 | W0 | pending | 14-04 / T3 |
 | SIG-12 | An oversize upload is refused, a non-PDF is refused, an encrypted PDF is named, a 3 page upload yields a 4 page document with anchors on page 4 | unit | `vitest run src/routes/__tests__/leaseDocumentUpload.test.ts` | W0 | pending | 14-15 / T2 |
-| SIG-13 | The inventory clause names one entity for both inventories and never claims the finding is beyond review | unit | same file as SIG-09 | W0 | pending | 14-04 / T2 |
+| SIG-13 | The inventory clause names one entity for both inventories and never claims the finding is beyond review | unit | same file as SIG-09 | W0 | pending | 14-04 / T2, T3 |
 | SIG-14 | The key never appears in any API response or log line | unit | `vitest run src/lib/__tests__/holosignConnections.test.ts` | W0 | pending | 14-06 / T1, T2 |
 | SIG-15 | A 401 on any call sets reconnect-required and never surfaces as a send failure | unit | same file | W0 | pending | 14-06 / T1, T2 |
 | SIG-16 | The collector reads the request's own status and key_collected and never branches on the 409 | unit | `vitest run src/jobs/__tests__/holosignConnectPoll.test.ts` | W0 | pending | 14-12 / T1 |
