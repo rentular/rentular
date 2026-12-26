@@ -206,7 +206,7 @@ let errorSpy: ReturnType<typeof vi.spyOn>;
 
 /** Everything that reached the console in this test, as one string. */
 function loggedText(): string {
-  const calls = [...logSpy.mock.calls, ...errorSpy.mock.calls];
+  const calls = [...logSpy.mock.calls, ...errorSpy.mock.calls] as unknown[][];
   return calls.map((args) => args.map((a) => String(a)).join(" ")).join("\n");
 }
 
