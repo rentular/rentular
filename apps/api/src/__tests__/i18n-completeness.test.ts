@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "fs";
 import { join } from "path";
 
 // process.cwd() is apps/api when run via pnpm --filter=api
@@ -382,5 +382,217 @@ describe("billing namespace (BILL-01 UI)", () => {
     expect(billingNamespace("nl").bankTrackingPaywallBody).toContain(
       "5 euro per opgevolgd rekeningnummer per maand, excl. btw",
     );
+  });
+});
+
+describe("signing catalogue (phase 14)", () => {
+  const messagesByLocale = Object.fromEntries(
+    LOCALES.map((l) => [l, loadMessages(l)]),
+  ) as Record<string, Record<string, unknown>>;
+
+  /**
+   * Key and value pairs, flattened to dotted paths. The sibling helper
+   * flattenKeys drops the values, which these assertions need.
+   */
+  function flattenEntries(
+    obj: Record<string, unknown>,
+    prefix = "",
+  ): Array<[string, string]> {
+    const entries: Array<[string, string]> = [];
+    for (const [k, v] of Object.entries(obj)) {
+      const key = prefix ? `${prefix}.${k}` : k;
+      if (typeof v === "object" && v !== null && !Array.isArray(v)) {
+        entries.push(...flattenEntries(v as Record<string, unknown>, key));
+      } else if (typeof v === "string") {
+        entries.push([key, v]);
+      }
+    }
+    return entries;
+  }
+
+  function signingEntries(locale: string): Map<string, string> {
+    const ns = messagesByLocale[locale].signing;
+    expect(typeof ns, `${locale} should have a signing namespace`).toBe(
+      "object",
+    );
+    return new Map(flattenEntries(ns as Record<string, unknown>, "signing"));
+  }
+
+  function wholeCatalogueEntries(locale: string): Array<[string, string]> {
+    return flattenEntries(messagesByLocale[locale]);
+  }
+
+  /**
+   * Keys that may legitimately read the same in a locale as in English.
+   * Every entry needs its own reason: mistranslating a string to satisfy the
+   * parity assertion is not an acceptable fix.
+   */
+  const SAME_AS_EN_ALLOWLIST: Array<{
+    key: string;
+    locales: string[];
+    why: string;
+  }> = [
+    {
+      key: "signing.send.meterName",
+      locales: ["nl"],
+      // "Meter" is the correct Dutch word for a meter, so nl matches en here.
+      why: "Meter is the correct Dutch word",
+    },
+  ];
+
+  /** Brand names and tokens that carry no translatable content. */
+  const BRAND_TOKENS = ["Holosign", "PDF", "hsk_live_"];
+
+  /** A value is skipped by rule when nothing translatable is left in it. */
+  function isTokenOnly(value: string): boolean {
+    let rest = value;
+    for (const token of BRAND_TOKENS) rest = rest.split(token).join(" ");
+    return !/\p{L}/u.test(rest);
+  }
+
+  // Built from escapes so this test file itself carries neither character.
+  const DASHES = /[\u2014\u2013]/;
+
+  const BANNED_WORDING =
+    /qualified|gekwalificeerd|qualifi[ée]e?|qualifizierte[sr]?|qualifiziert|\bQES\b/i;
+
+  /** Nothing is exempt from the banned-wording rule, and nothing should be. */
+  const BANNED_WORDING_ALLOWLIST: string[] = [];
+
+  /**
+   * The lease, key receipt, signature page and signing text modules. These are
+   * the surfaces SIG-08 covers beside the catalogues. Matching zero files is a
+   * pass: the modules arrive later in the phase.
+   */
+  const TEXT_SOURCE_DIRS = ["src/services", "src/lib"];
+  const TEXT_SOURCE_PREFIXES = [
+    "lease",
+    "studentLease",
+    "commercialLease",
+    "keyReceipt",
+    "signaturePage",
+    "signing",
+  ];
+
+  function textSourceFiles(): string[] {
+    const found: string[] = [];
+    for (const dir of TEXT_SOURCE_DIRS) {
+      const abs = join(process.cwd(), dir);
+      if (!existsSync(abs)) continue;
+      for (const name of readdirSync(abs)) {
+        if (name === "__tests__") continue;
+        const file = join(abs, name);
+        if (!statSync(file).isFile()) continue;
+        if (!TEXT_SOURCE_PREFIXES.some((p) => name.startsWith(p))) continue;
+        found.push(file);
+      }
+    }
+    return found;
+  }
+
+  it("has the same non-empty signing.* key set in all 4 locales", () => {
+    const enKeys = [...signingEntries("en").keys()].sort();
+    expect(enKeys.length, "en should have signing keys").toBeGreaterThan(0);
+    for (const locale of ["nl", "fr", "de"] as const) {
+      expect(
+        [...signingEntries(locale).keys()].sort(),
+        `${locale} vs en`,
+      ).toEqual(enKeys);
+    }
+    for (const locale of LOCALES) {
+      const settings = messagesByLocale[locale].settings as Record<
+        string,
+        unknown
+      >;
+      expect(typeof settings.signingTab, `${locale} settings.signingTab`).toBe(
+        "string",
+      );
+    }
+  });
+
+  it("leaves no signing.* value untranslated in nl, fr or de", () => {
+    const en = signingEntries("en");
+    for (const locale of ["nl", "fr", "de"] as const) {
+      const localeEntries = signingEntries(locale);
+      const untranslated = [...en.entries()]
+        .filter(([key, value]) => {
+          if (localeEntries.get(key) !== value) return false;
+          if (isTokenOnly(value)) return false;
+          return !SAME_AS_EN_ALLOWLIST.some(
+            (a) => a.key === key && a.locales.includes(locale),
+          );
+        })
+        .map(([key]) => key);
+      expect(
+        untranslated,
+        `${locale} still matches en for these signing keys`,
+      ).toEqual([]);
+    }
+  });
+
+  it("allows exactly the one documented en collision", () => {
+    // The allowlist is the single source for which key is exempt. Pointing it
+    // at a different key does not widen the exemption: the assertion above
+    // then reports the real collision instead.
+    expect(SAME_AS_EN_ALLOWLIST).toHaveLength(1);
+    expect(SAME_AS_EN_ALLOWLIST[0].locales).toEqual(["nl"]);
+    for (const entry of SAME_AS_EN_ALLOWLIST) {
+      expect(
+        entry.key.startsWith("signing."),
+        `${entry.key} is not a signing key`,
+      ).toBe(true);
+      expect(entry.why.trim(), `${entry.key} needs a reason`).not.toBe("");
+    }
+  });
+
+  it("claims no qualified electronic signature anywhere in the catalogues", () => {
+    expect(BANNED_WORDING_ALLOWLIST).toEqual([]);
+    for (const locale of LOCALES) {
+      for (const [key, value] of wholeCatalogueEntries(locale)) {
+        if (BANNED_WORDING_ALLOWLIST.includes(key)) continue;
+        expect(
+          BANNED_WORDING.test(value),
+          `${locale} ${key} claims a signature level Holosign does not produce`,
+        ).toBe(false);
+      }
+    }
+  });
+
+  it("claims no qualified electronic signature in the phase text sources", () => {
+    for (const file of textSourceFiles()) {
+      const lines = readFileSync(file, "utf-8").split("\n");
+      lines.forEach((line, i) => {
+        expect(
+          BANNED_WORDING.test(line),
+          `${file}:${i + 1} claims a signature level Holosign does not produce`,
+        ).toBe(false);
+      });
+    }
+  });
+
+  it("uses no en dash or em dash in any signing.* value", () => {
+    for (const locale of LOCALES) {
+      for (const [key, value] of signingEntries(locale)) {
+        expect(
+          DASHES.test(value),
+          `${locale} ${key} contains a dash character`,
+        ).toBe(false);
+      }
+    }
+  });
+
+  it("keeps the placeholders of every signing.* value aligned with en", () => {
+    const placeholders = (value: string) =>
+      [...new Set(value.match(/\{[a-zA-Z]+\}/g) ?? [])].sort();
+    const en = signingEntries("en");
+    for (const locale of ["nl", "fr", "de"] as const) {
+      const localeEntries = signingEntries(locale);
+      for (const [key, value] of en) {
+        expect(
+          placeholders(localeEntries.get(key) ?? ""),
+          `${locale} ${key} placeholders differ from en`,
+        ).toEqual(placeholders(value));
+      }
+    }
   });
 });

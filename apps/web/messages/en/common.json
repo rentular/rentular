@@ -659,7 +659,8 @@
     "resetTemplate": "Reset to default",
     "usingDefaultTemplate": "Standard text",
     "customTemplate": "Your own text",
-    "followUpLoadError": "Could not load your reminder settings."
+    "followUpLoadError": "Could not load your reminder settings.",
+    "signingTab": "Signing"
   },
   "landing": {
     "navFeatures": "Features",
@@ -2164,6 +2165,320 @@
       "markedNoName": "{month} marked paid by hand ({method})",
       "undone": "Paid mark for {month} undone by {name}",
       "undoneNoName": "Paid mark for {month} undone"
+    }
+  },
+  "signing": {
+    "signatureType": "Advanced electronic signature, with a SHA-256 certificate of completion and an audit trail.",
+    "common": {
+      "cancel": "Cancel",
+      "close": "Close"
+    },
+    "connect": {
+      "title": "Signing account",
+      "intro": "Rentular sends the rental agreement and the key receipt from your own Holosign account. Rentular signs nothing on your behalf and sends nothing from its own account. Your tenants need no account at all: they sign in the browser from an email link.",
+      "notConnected": "You have not connected a signing account yet.",
+      "notConnectedHelp": "Rentular asks Holosign to connect you, Holosign emails you to approve, and that is the whole of your part. You never see or copy a key. No Holosign account yet? Approving gets you a free one.",
+      "connectButton": "Connect signing account",
+      "connectConfirmTitle": "Send the connection request?",
+      "connectConfirmBody": "Holosign will email you at {email}. Approving connects your account and Rentular collects the key itself. If you click Decline in that email, Holosign locks your address for thirty days, and neither Rentular nor Holosign can lift that. Not sure? Close the email instead.",
+      "connectConfirmAction": "Send the request",
+      "pending": "Waiting for your approval",
+      "pendingSentTo": "We asked Holosign to email {email}.",
+      "pendingApproveBy": "Approve by {date}. After that the request lapses and you can ask again.",
+      "pendingNoEmail": "No email yet? Holosign does not tell us whether it went out, and it holds back anything over twenty five a day across all of Rentular. Check your spam folder, then ask again tomorrow. Do not click Decline.",
+      "askAgainButton": "Ask again",
+      "askAgainTomorrow": "Asking again today sends no second email. If Holosign held the first one back, asking again from tomorrow sends it.",
+      "approved": "Approved. Rentular is finishing the connection.",
+      "connected": "Connected",
+      "connectedSince": "Connected on",
+      "requestLabel": "Request",
+      "declinedTitle": "You declined this connection",
+      "declinedBody": "You declined the connection on {declinedAt}. Holosign keeps that address locked until {lockedUntil} and nobody can shorten it, not Rentular and not Holosign. Ask again from {lockedUntil}, or connect a different email address now.",
+      "useOtherEmailButton": "Use a different email address",
+      "expiredTitle": "The request lapsed",
+      "expiredBody": "Nobody approved this request within the seven days Holosign allows, so it has lapsed. Nothing is locked and nothing went wrong. Ask again and a fresh email goes out.",
+      "reconnectTitle": "Connect your signing account again",
+      "reconnectBody": "Your signing account is no longer connected. Nothing was sent. Connect again and the document goes out unchanged.",
+      "reconnectButton": "Connect again",
+      "disconnectButton": "Disconnect",
+      "disconnectTitle": "Disconnect the signing account?",
+      "disconnectAction": "Disconnect",
+      "disconnectBody": "Documents already sent keep running at Holosign and stay in your account there. Rentular deletes the key it holds, so it can send nothing until you connect again, and connecting again means another approval email.",
+      "emailLabel": "Email address to connect",
+      "emailHint": "The address that was declined, {lockedEmail}, cannot be used until {lockedUntil}. Any other address you can read email at will do.",
+      "emailInvalid": "That does not look like an email address.",
+      "emailStillLocked": "That is the address Holosign locked. Use a different one until {lockedUntil}."
+    },
+    "documents": {
+      "title": "Documents for signature",
+      "agreementName": "Rental agreement",
+      "keyReceiptName": "Key receipt",
+      "sendButton": "Send for signature",
+      "sendAgainButton": "Send again",
+      "withdrawButton": "Withdraw",
+      "downloadButton": "Download the signed PDF",
+      "openSettings": "Open signing settings",
+      "withdrawAgreementTitle": "Withdraw the rental agreement?",
+      "withdrawAgreementBody": "The signing link stops working for anyone who has not signed yet. Signatures already given stay in your Holosign audit trail. Sending it again is a new send, so it uses another of the documents your monthly allowance covers.",
+      "withdrawKeyReceiptTitle": "Withdraw the key receipt?",
+      "withdrawKeyReceiptBody": "The signing link stops working for anyone who has not signed yet, and this lease is left with no signed record of the handover. Signatures already given stay in your Holosign audit trail. Sending it again is a new send, so it uses another of the documents your monthly allowance covers.",
+      "withdrawAction": "Withdraw the document",
+      "emptyHeading": "Nothing sent for signature yet",
+      "emptyBody": "Rentular writes the rental agreement and the key receipt from this lease, or you upload an agreement you already have. Both go out separately, and your tenant signs in the browser without an account.",
+      "notConnectedHint": "Connect your signing account once and you can send both documents from here.",
+      "signedBy": "Signed: {names}",
+      "awaitingFrom": "Still to sign: {names}",
+      "expiresOn": "The signing link expires on {date}.",
+      "expiredOn": "Expired on {date} with nobody signed.",
+      "completedOn": "Signed by everyone on {date}.",
+      "waitingToSend": "This document is ready and has not gone out yet. Send it again and it goes out unchanged.",
+      "discardButton": "Discard",
+      "discardConfirmTitle": "Discard this document?",
+      "discardConfirmBody": "It was never sent, so nobody received anything. You can prepare a new one afterwards.",
+      "undelivered": "Rentular could not email the signed document to {names}. Download it and pass it on yourself.",
+      "incompleteDraft": "This document was not saved completely, so it cannot be sent. Discard it and prepare a new one. Nothing was sent.",
+      "sendingSlow": "Rentular is still checking with Holosign whether this went out. It checks every fifteen minutes, so this can take up to twenty. You do not need to do anything."
+    },
+    "status": {
+      "draft": "Not sent yet",
+      "sending": "Sending",
+      "sent": "Waiting for signatures",
+      "partially_signed": "Partly signed",
+      "completed": "Signed by everyone",
+      "send_failed": "Sending did not work",
+      "expired": "Expired unsigned",
+      "voided": "Withdrawn"
+    },
+    "send": {
+      "agreementDialogTitle": "Send the rental agreement",
+      "agreementDialogDescription": "Your tenant gets an email link and signs in the browser. You sign too, and the signed PDF comes back here.",
+      "keyReceiptDialogTitle": "Send the key receipt",
+      "keyReceiptDialogDescription": "Tell Rentular which keys changed hands and when, and it writes the receipt for both of you to sign.",
+      "recipientsHeading": "Who will be asked to sign",
+      "recipientMissingEmail": "{name} has no email address on file, so there is nowhere to send the signing link.",
+      "recipientFixHint": "Add an email address to {name} and come back here.",
+      "directionIn": "Keys handed to the tenant",
+      "directionOut": "Keys returned by the tenant",
+      "handoverDate": "Date of the handover",
+      "keysHeading": "Keys, badges and remotes",
+      "keyDescription": "What it opens",
+      "keyCount": "How many",
+      "addKey": "Add a key",
+      "metersHeading": "Meter readings (optional)",
+      "meterName": "Meter",
+      "meterIndex": "Reading",
+      "addMeter": "Add a meter reading",
+      "lockHeading": "Locks",
+      "lockNone": "No lock was changed",
+      "lockByLandlord": "The landlord changed a lock",
+      "lockByTenant": "The tenant changed a lock",
+      "remove": "Remove this row",
+      "routeGenerate": "Generate from this lease",
+      "routeGenerateHint": "Correct for {region} and for this lease type, in your tenant's own language.",
+      "routeUpload": "Upload my own agreement",
+      "routeUploadHint": "A PDF you already have. Rentular adds its own signature page at the end.",
+      "sendButton": "Send for signature",
+      "sending": "Sending...",
+      "inventoryNote": "This receipt records that the keys changed hands on the date above. It is not an inventory of fixtures and does not take the place of one.",
+      "annexNote": "The law of {region} requires the official explanatory annex to be attached to this lease. Rentular does not attach it. Give it to your tenant together with the lease."
+    },
+    "clauses": {
+      "heading": "Optional clauses",
+      "unavailableHeading": "Not available on this lease",
+      "verdictsFor": "Judged for {region}, {leaseType}",
+      "none": "This lease type has no optional clauses on offer.",
+      "name": {
+        "pets_banned": "Pets not allowed",
+        "pets_conditional": "Pets allowed if they cause no nuisance or damage",
+        "tenant_year_one_no_indemnity": "Tenant may leave in the first year without paying an indemnity",
+        "landlord_year_one_exit": "Landlord may end the lease in the first year",
+        "inventory_fixed_expert": "One named expert draws up both inventories",
+        "subletting_banned": "Subletting and assignment not allowed",
+        "tenant_insurance": "Tenant insures against fire and water damage, with proof each year",
+        "smoking_banned": "Smoking not allowed",
+        "garden_maintenance": "Who keeps the garden and who does the small repairs",
+        "inventory_deadline": "Deadline for the entry inventory",
+        "tenant_works": "Works and alterations by the tenant",
+        "house_rules": "House rules and co-ownership decisions apply",
+        "student_tacit_renewal": "The student lease renews tacitly",
+        "student_separate_charges": "Charges billed separately from the rent"
+      },
+      "reason": {
+        "pets_banned": {
+          "flanders": "The Flemish rental decree says nothing about animals, so a blanket ban rests on general law alone. A court is unlikely to uphold one, and the nuisance and damage clause is the version that holds.",
+          "wallonia": "The Walloon rental decree does not mention animals either, so a blanket ban rests on general law alone. A court is unlikely to uphold one, and the nuisance and damage clause is the version that holds.",
+          "brussels": "A clause that simply forbids keeping a pet is invalid for leases signed or renewed from 1 November 2024. Conditions about nuisance remain valid, so print the nuisance and damage clause instead."
+        },
+        "pets_conditional": {
+          "flanders": "Conditions about nuisance and damage hold up in Flanders where a blanket ban does not. This is the version to print.",
+          "wallonia": "Wallonia has no statute on animals, and a clause built around nuisance and damage is the one a court will follow. This is the version to print.",
+          "brussels": "The Brussels Housing Code expressly allows the keeping of an animal to be made conditional on the absence of nuisance, and allows reasonable limits on number or species."
+        },
+        "tenant_year_one_no_indemnity": {
+          "flanders": "The early termination indemnity is the landlord's own claim, so waiving it is a concession in the tenant's favour. Flemish rental law only bars deviations that work against the tenant.",
+          "wallonia": "Walloon rental law protects the tenant, so a landlord may give up a claim of their own. The indemnity is exactly such a claim and the waiver holds.",
+          "brussels": "The Brussels Housing Code is mandatory in the tenant's favour, so a landlord may waive an indemnity that would otherwise be owed to them. On a student lease it adds nothing, because the Code already gives a notice without indemnity."
+        },
+        "landlord_year_one_exit": {
+          "flanders": "The Flemish rental decree lists the landlord's early exits exhaustively, and a first-year exit is not among them. Printing it would promise you a right you do not have.",
+          "wallonia": "The Walloon rental decree lists the landlord's early exits exhaustively, and a first-year exit is not among them. For a short lease it goes further and allows an early exit only after the first year, on one ground, with notice and an indemnity.",
+          "brussels": "The Brussels Housing Code lists the landlord's early exits exhaustively, and a first-year exit is not among them. The Code lets the parties exclude or limit those grounds, never add to them."
+        },
+        "inventory_fixed_expert": {
+          "flanders": "The inventory has to be drawn up jointly and at shared cost, and nothing stops you naming in advance who draws it up. Name a fallback too, because over nine years an expert can stop trading.",
+          "wallonia": "A jointly appointed expert is expressly contemplated, provided the fee is split in equal shares. Any other split charged to the tenant is treated as unwritten, so equal shares is the only safe condition.",
+          "brussels": "The Brussels Housing Code lets both parties appoint one specialised third party and split the fee between them. The finding binds you contractually, not beyond review, which is what the clause text says."
+        },
+        "subletting_banned": {
+          "flanders": "Flemish rental law already restricts subletting and assignment, so the clause restates it. On a student lease the statutory exception for exchange programmes and internships stays in force.",
+          "wallonia": "Walloon rental law already restricts subletting and assignment, so the clause spells out the rule rather than adding to it.",
+          "brussels": "Subletting and assignment are already restricted by the Brussels Housing Code. The clause may repeat that restriction, and it may not make it harsher than the Code does."
+        },
+        "tenant_insurance": {
+          "flanders": "Nothing in Flemish rental law stops you requiring cover against fire and water damage with yearly proof. A tenant who does not insure carries the damage themselves.",
+          "wallonia": "Walloon rental law leaves this to the parties, so the requirement holds. Ask for the certificate every year, because a clause nobody checks proves nothing on the day it matters.",
+          "brussels": "Since 1 November 2024 a Brussels lease carries this obligation by default, so the clause restates it. The parties may still agree otherwise, which is why it stays a choice here."
+        },
+        "smoking_banned": {
+          "flanders": "No Flemish rule covers smoking, so a ban runs into the tenant's private life the same way a pet ban does. A nuisance and damage framing holds better than a flat prohibition.",
+          "wallonia": "Wallonia has no rule on smoking either, so the same objection applies: a flat ban reaches into private life. Word it around smoke damage and nuisance and it stands a better chance.",
+          "brussels": "The Brussels Housing Code says nothing about smoking, and the Code's own pet rule shows how a blanket ban on private conduct is received. Tie the clause to smoke damage and nuisance instead."
+        },
+        "garden_maintenance": {
+          "flanders": "The split between the two of you has to stay inside the Flemish list of small repairs. Flanders publishes a separate list for student leases, so check which one applies.",
+          "wallonia": "The split has to stay inside the Walloon rules on maintenance and small repairs. The clause may spell out who does what, it may not move a repair from your side to the tenant's.",
+          "brussels": "The split has to stay inside what the Brussels Housing Code says about maintenance and small repairs. Write out the garden, the gutters and the chimney, because that is where the arguments start."
+        },
+        "inventory_deadline": {
+          "flanders": "You may set a date for the entry inventory, but not past the statutory one month of occupation. In Flanders a judge can only be asked to appoint an expert before that month runs out.",
+          "wallonia": "You may fix a date for the entry inventory, as long as it falls inside the first month of occupation. A later date in the clause has no effect, so pick one that leaves room to reschedule.",
+          "brussels": "You may fix a date for the entry inventory, as long as it falls inside the first month of occupation. For a Brussels lease put the meter numbers and the EAN codes in the same inventory."
+        },
+        "tenant_works": {
+          "flanders": "Flemish rental law leaves this to the parties, so you may set how the tenant asks permission and what happens to the works when the lease ends.",
+          "wallonia": "Walloon rental law leaves this to the parties. Say in writing whether the works stay without payment at the end, because silence is what a judge has to fill in afterwards.",
+          "brussels": "You may set how the tenant asks permission and what happens to the works at the end. On a nine year lease the clause has to leave the landlord's own energy and accessibility works untouched."
+        },
+        "house_rules": {
+          "flanders": "Usual for a flat in a co-ownership. A tenant is only held to rules that were handed to them, so attach the house rules to the lease.",
+          "wallonia": "Usual for a flat in a co-ownership. The clause works in Wallonia as long as the rules travel with the lease: nobody is bound by a document they never saw.",
+          "brussels": "Usual for a flat in a co-ownership. In Brussels attach the rules and the co-ownership decisions you are relying on, otherwise the tenant is not bound by them."
+        },
+        "student_tacit_renewal": {
+          "flanders": "A tacit renewal clause in a Flemish student lease is deemed unwritten. A renewal has to be agreed afresh each time, in writing.",
+          "wallonia": "The Walloon decree regulates the end and the renewal of a student lease itself, so a clause about it adds nothing and can only end up contradicting the statute.",
+          "brussels": "The Brussels Housing Code regulates the end and the renewal of a student lease itself, so a clause about it adds nothing and can only end up contradicting the Code."
+        },
+        "student_separate_charges": {
+          "flanders": "A Flemish student lease has to carry an all-in rent covering use and all costs, apart from energy, water and telecom use and the second-residence tax. Charges cannot be billed on top of it.",
+          "wallonia": "The all-in rule for student leases is Flemish only. A Walloon lease does have to say what the charges cover and how they are worked out, so the clause has to carry that detail.",
+          "brussels": "The all-in rule for student leases is Flemish only, so charges may sit beside the rent on a Brussels lease. Say what they cover, otherwise the tenant has nothing to check the settlement against."
+        }
+      }
+    },
+    "verdict": {
+      "enforceable": "Enforceable",
+      "permitted_unenforceable": "Allowed, not enforceable",
+      "void": "Not allowed on this lease"
+    },
+    "upload": {
+      "drop": "Drop your PDF here",
+      "pick": "or pick a file",
+      "fileChosen": "{name} chosen",
+      "limits": "PDF only, 4 MB at most (4,000,000 bytes).",
+      "signaturePageNote": "Rentular adds its own signature page at the end of your PDF, so the signature boxes sit where Rentular drew them rather than where we guessed on your layout."
+    },
+    "paste": {
+      "title": "Paste a key by hand",
+      "intro": "This is the way in when the approval email never arrives. Normally you never touch a key at all. If support sent you here, generate a key in Holosign under Settings, API Key, and paste it below. Rentular stores it encrypted and never shows it back to you.",
+      "fieldLabel": "Holosign API key",
+      "fieldHint": "Starts with hsk_live_. Rentular never shows it back to you.",
+      "saveButton": "Save the key",
+      "badKey": "Holosign did not accept that key. Check you copied all of it, including hsk_live_, and that you have not generated a newer one since, because generating a key revokes the one before it."
+    },
+    "toasts": {
+      "requestSent": "The request is on its way. Watch for Holosign's email.",
+      "connected": "Your signing account is connected.",
+      "disconnected": "Disconnected. The key has been removed from Rentular.",
+      "sent": "The signing link is on its way.",
+      "withdrawn": "Withdrawn. The signing link no longer works.",
+      "keySaved": "The key is saved and your signing account is connected."
+    },
+    "errors": {
+      "QUOTA_EXCEEDED": "You have used all five documents your Holosign free plan allows in a month. Nothing was sent. The plan itself is changed in your own Holosign account, not in Rentular.",
+      "RATE_LIMITED": "Holosign is handling too many documents at once right now. Try again in {minutes} minutes. Nothing was sent and nothing was used up.",
+      "FORBIDDEN": "Rentular cannot ask Holosign for a connection right now. This is on our side, not yours, and nothing you do here will change it. Let us know through support and we will sort it out.",
+      "SEND_FORBIDDEN": "Holosign refused to send this from your account and did not say why. Nothing was sent. Sign in to Holosign, check that your account is in order, then send again.",
+      "INVALID_STATE": "This document is not at that step any more. Reload the page to see where it stands.",
+      "IDEMPOTENCY_IN_PROGRESS": "This send is still being processed. Give it a moment and reload, rather than sending again.",
+      "VALIDATION_ERROR": "Holosign refused this document because Rentular built it wrong. Nothing was sent and the lease is unchanged. Let us know through support, with this lease in front of you.",
+      "INVALID_UPLOAD": "That file is not a PDF. Rentular reads the first bytes of the file, so a renamed Word document will not pass. Export it as a PDF and upload it again.",
+      "ENCRYPTED_PDF": "That PDF is password protected, so Rentular cannot add a signature page to it. Open it, save a copy without the password, and upload that one.",
+      "FILE_TOO_LARGE": "That PDF is over 4 MB, which is the most Holosign takes. Save it again at a lower quality, or leave the annexes out and hand those over separately.",
+      "FILE_TOO_LARGE_AFTER_SIGNATURE_PAGE": "Your PDF fits on its own, but not once Rentular adds its signature page: together they go over the 4 MB Holosign takes. Save the PDF again at a lower quality, or leave the annexes out and hand those over separately.",
+      "NO_FILE": "Pick a PDF first.",
+      "MISSING_PARTICULARS": "This lease is missing details the law requires in writing. Fill in the marked fields and send again. Nothing was sent.",
+      "DEPOSIT_OVER_CAP": "The deposit on this lease is higher than the {months} months of rent the law allows here, so Rentular will not print it. Lower the deposit on the lease and send again. Nothing was sent.",
+      "CLAUSE_VOID": "One of the chosen clauses is not allowed on this lease. Reload the page and choose again. Nothing was sent.",
+      "RECIPIENT_MISSING_EMAIL": "Someone who has to sign has no email address on file. Add it and send again. Nothing was sent.",
+      "DOCUMENT_IN_FLIGHT": "This lease already has a document of this kind on its way. Withdraw or discard that one first, or wait until it is finished. Nothing new was sent.",
+      "NOT_CONNECTED": "No signing account is connected yet, so nothing was sent.",
+      "PROVIDER_DOCUMENT_GONE": "Holosign has no such document under the account that is connected now, so Rentular closed it here. If it had already gone out for signature from another Holosign account, it may still be open there. You can prepare a new one.",
+      "INTERNAL_ERROR": "Holosign could not handle this just now. Reload the page and check where the document stands before you send again, because a send that timed out may still have gone through.",
+      "failed": "That did not work. Reload the page and check where the document stands before you try again, because from here we cannot tell whether it went out. Tell us through support if it keeps happening."
+    },
+    "particulars": {
+      "heading": "Details this lease still needs",
+      "hint": "The law of {region} requires these in a written lease. Rentular has no record of them, so they are asked once here and printed in the document.",
+      "label": {
+        "premisesDescription": "Rooms and parts that are let",
+        "permittedActivity": "Permitted activity",
+        "nationalRegister": "National register number of {name}",
+        "birthDate": "Date of birth of {name}",
+        "birthPlace": "Place of birth of {name}",
+        "secondGivenName": "Second given name of {name}",
+        "enterpriseNumber": "Enterprise number of {name}",
+        "epcCertificateDate": "Date of the latest energy certificate",
+        "epcIndex": "Energy performance index",
+        "referenceRent": "Reference rent according to loyers.brussels",
+        "chargesBreakdown": "What the charges cover",
+        "meters": "Meter numbers and EAN codes",
+        "inventoryExpertName": "Name of the expert for both inventories",
+        "domicile": "Domicile of {name}",
+        "registeredOffice": "Registered office of {name}",
+        "metersKind": "Meters for water, gas and electricity",
+        "chargesType": "How the charges are billed",
+        "chargesAllocation": "How the charges are calculated and shared out",
+        "chargesCommon": "Common charges: what they cover and the amount per month",
+        "chargesPrivate": "Private charges: what they cover and the amount per month",
+        "quotities": "Shares (quotities) of this property in the co-ownership"
+      },
+      "option": {
+        "metersKind": {
+          "individual": "Individual meters",
+          "collective": "Collective meters",
+          "mixed": "Some individual, some collective"
+        },
+        "chargesType": {
+          "fixed": "Fixed lump sum",
+          "provision": "Advance payments settled against actual costs"
+        }
+      },
+      "noSecondGivenName": "{name} has only one given name",
+      "noCommonCharges": "There are no common charges",
+      "noPrivateCharges": "There are no private charges",
+      "noCoOwnership": "This property is not part of a co-ownership",
+      "domicileHint": "Taken from the address on file. Check that this is where {name} is officially registered, and correct it if not.",
+      "registerOrBirthHint": "Give the national register number. If you do not have it, give the date and place of birth instead."
+    },
+    "region": {
+      "flanders": "Flanders",
+      "wallonia": "Wallonia",
+      "brussels": "Brussels"
+    },
+    "role": {
+      "tenant": "Tenant",
+      "landlord": "Landlord"
     }
   }
 }

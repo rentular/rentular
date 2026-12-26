@@ -659,7 +659,8 @@
     "resetTemplate": "Standardtext wiederherstellen",
     "usingDefaultTemplate": "Standardtext",
     "customTemplate": "Eigener Text",
-    "followUpLoadError": "Ihre Mahneinstellungen konnten nicht geladen werden."
+    "followUpLoadError": "Ihre Mahneinstellungen konnten nicht geladen werden.",
+    "signingTab": "Unterschrift"
   },
   "landing": {
     "navFeatures": "Funktionen",
@@ -2164,6 +2165,320 @@
       "markedNoName": "{month} manuell als bezahlt markiert ({method})",
       "undone": "Markierung als bezahlt für {month} rückgängig gemacht von {name}",
       "undoneNoName": "Markierung als bezahlt für {month} rückgängig gemacht"
+    }
+  },
+  "signing": {
+    "signatureType": "Fortgeschrittene elektronische Signatur, mit einem SHA-256-Abschlusszertifikat und einem Prüfpfad.",
+    "common": {
+      "cancel": "Abbrechen",
+      "close": "Schließen"
+    },
+    "connect": {
+      "title": "Signaturkonto",
+      "intro": "Rentular sendet den Mietvertrag und die Schlüsselübergabebestätigung aus Ihrem eigenen Holosign-Konto. Rentular unterschreibt nichts in Ihrem Namen und sendet nichts aus dem eigenen Konto. Ihre Mieter brauchen gar kein Konto: Sie unterschreiben im Browser über einen Link in einer E-Mail.",
+      "notConnected": "Sie haben noch kein Signaturkonto verbunden.",
+      "notConnectedHelp": "Rentular bittet Holosign um die Verbindung, Holosign schickt Ihnen eine E-Mail zur Zustimmung, und damit ist Ihr Teil erledigt. Einen Schlüssel bekommen Sie nie zu sehen und kopieren auch keinen. Noch kein Holosign-Konto? Mit der Zustimmung bekommen Sie ein kostenloses.",
+      "connectButton": "Signaturkonto verbinden",
+      "connectConfirmTitle": "Verbindungsanfrage senden?",
+      "connectConfirmBody": "Holosign schickt Ihnen eine E-Mail an {email}. Mit Ihrer Zustimmung ist Ihr Konto verbunden und Rentular holt den Schlüssel selbst ab. Klicken Sie in dieser E-Mail auf Ablehnen, sperrt Holosign Ihre Adresse dreißig Tage lang, und weder Rentular noch Holosign kann das aufheben. Im Zweifel schließen Sie die E-Mail einfach.",
+      "connectConfirmAction": "Anfrage senden",
+      "pending": "Wartet auf Ihre Zustimmung",
+      "pendingSentTo": "Wir haben Holosign gebeten, eine E-Mail an {email} zu schicken.",
+      "pendingApproveBy": "Stimmen Sie bis zum {date} zu. Danach verfällt die Anfrage und Sie können erneut fragen.",
+      "pendingNoEmail": "Noch keine E-Mail? Holosign teilt uns nicht mit, ob sie rausgegangen ist, und hält alles über fünfundzwanzig pro Tag für ganz Rentular zurück. Sehen Sie im Spam nach und fragen Sie morgen erneut. Klicken Sie auf keinen Fall auf Ablehnen.",
+      "askAgainButton": "Erneut fragen",
+      "askAgainTomorrow": "Heute erneut zu fragen schickt keine zweite E-Mail. Hat Holosign die erste zurückgehalten, geht sie raus, wenn Sie ab morgen erneut fragen.",
+      "approved": "Zugestimmt. Rentular schließt die Verbindung ab.",
+      "connected": "Verbunden",
+      "connectedSince": "Verbunden am",
+      "requestLabel": "Anfrage",
+      "declinedTitle": "Sie haben diese Verbindung abgelehnt",
+      "declinedBody": "Sie haben die Verbindung am {declinedAt} abgelehnt. Holosign hält diese Adresse bis zum {lockedUntil} gesperrt, und niemand kann das verkürzen, weder Rentular noch Holosign. Fragen Sie ab {lockedUntil} erneut, oder verbinden Sie jetzt eine andere E-Mail-Adresse.",
+      "useOtherEmailButton": "Andere E-Mail-Adresse verwenden",
+      "expiredTitle": "Die Anfrage ist verfallen",
+      "expiredBody": "Diese Anfrage wurde nicht innerhalb der sieben Tage genehmigt, die Holosign einräumt, und ist deshalb verfallen. Nichts ist gesperrt und nichts ist schiefgelaufen. Fragen Sie erneut, dann geht eine neue E-Mail raus.",
+      "reconnectTitle": "Verbinden Sie Ihr Signaturkonto erneut",
+      "reconnectBody": "Ihr Signaturkonto ist nicht mehr verbunden. Es wurde nichts gesendet. Verbinden Sie erneut, dann geht das Dokument unverändert raus.",
+      "reconnectButton": "Erneut verbinden",
+      "disconnectButton": "Trennen",
+      "disconnectTitle": "Signaturkonto trennen?",
+      "disconnectAction": "Trennen",
+      "disconnectBody": "Bereits gesendete Dokumente laufen bei Holosign weiter und bleiben dort in Ihrem Konto. Rentular löscht den gespeicherten Schlüssel und kann deshalb nichts mehr senden, bis Sie erneut verbinden, und das erfordert eine neue Zustimmungs-E-Mail.",
+      "emailLabel": "Zu verbindende E-Mail-Adresse",
+      "emailHint": "Die abgelehnte Adresse {lockedEmail} kann bis zum {lockedUntil} nicht verwendet werden. Jede andere Adresse, auf der Sie E-Mails lesen, geht.",
+      "emailInvalid": "Das sieht nicht nach einer E-Mail-Adresse aus.",
+      "emailStillLocked": "Das ist genau die Adresse, die Holosign gesperrt hat. Nehmen Sie bis zum {lockedUntil} eine andere."
+    },
+    "documents": {
+      "title": "Dokumente zur Unterschrift",
+      "agreementName": "Mietvertrag",
+      "keyReceiptName": "Schlüsselübergabebestätigung",
+      "sendButton": "Zur Unterschrift senden",
+      "sendAgainButton": "Erneut senden",
+      "withdrawButton": "Zurückziehen",
+      "downloadButton": "Signiertes PDF herunterladen",
+      "openSettings": "Signatur-Einstellungen öffnen",
+      "withdrawAgreementTitle": "Den Mietvertrag zurückziehen?",
+      "withdrawAgreementBody": "Der Signaturlink funktioniert nicht mehr für alle, die noch nicht unterschrieben haben. Bereits geleistete Unterschriften bleiben in Ihrem Prüfpfad bei Holosign. Erneutes Senden ist ein neuer Versand und verbraucht daher ein weiteres Dokument Ihres monatlichen Kontingents.",
+      "withdrawKeyReceiptTitle": "Die Schlüsselübergabebestätigung zurückziehen?",
+      "withdrawKeyReceiptBody": "Der Signaturlink funktioniert nicht mehr für alle, die noch nicht unterschrieben haben, und zu diesem Vertrag bleibt kein unterschriebener Nachweis der Übergabe. Bereits geleistete Unterschriften bleiben in Ihrem Prüfpfad bei Holosign. Erneutes Senden ist ein neuer Versand und verbraucht daher ein weiteres Dokument Ihres monatlichen Kontingents.",
+      "withdrawAction": "Dokument zurückziehen",
+      "emptyHeading": "Noch nichts zur Unterschrift gesendet",
+      "emptyBody": "Rentular erstellt den Mietvertrag und die Schlüsselübergabebestätigung aus diesem Vertrag, oder Sie laden einen Vertrag hoch, den Sie schon haben. Beide gehen getrennt raus, und Ihr Mieter unterschreibt im Browser, ohne Konto.",
+      "notConnectedHint": "Verbinden Sie Ihr Signaturkonto einmal, dann senden Sie beide Dokumente von hier aus.",
+      "signedBy": "Unterschrieben: {names}",
+      "awaitingFrom": "Muss noch unterschreiben: {names}",
+      "expiresOn": "Der Signaturlink läuft am {date} ab.",
+      "expiredOn": "Am {date} abgelaufen, niemand hatte unterschrieben.",
+      "completedOn": "Am {date} von allen unterschrieben.",
+      "waitingToSend": "Dieses Dokument ist fertig und noch nicht rausgegangen. Senden Sie es erneut, dann geht es unverändert raus.",
+      "discardButton": "Verwerfen",
+      "discardConfirmTitle": "Dieses Dokument verwerfen?",
+      "discardConfirmBody": "Es wurde nie gesendet, also hat niemand etwas erhalten. Danach können Sie ein neues vorbereiten.",
+      "undelivered": "Rentular konnte das unterzeichnete Dokument nicht per E-Mail an {names} senden. Laden Sie es herunter und geben Sie es selbst weiter.",
+      "incompleteDraft": "Dieses Dokument wurde nicht vollständig gespeichert und kann deshalb nicht gesendet werden. Verwerfen Sie es und bereiten Sie ein neues vor. Es wurde nichts gesendet.",
+      "sendingSlow": "Rentular prüft noch bei Holosign, ob dieses Dokument rausgegangen ist. Das geschieht alle fünfzehn Minuten und kann deshalb bis zu zwanzig Minuten dauern. Sie müssen nichts tun."
+    },
+    "status": {
+      "draft": "Noch nicht gesendet",
+      "sending": "Wird gesendet",
+      "sent": "Wartet auf Unterschriften",
+      "partially_signed": "Teilweise unterschrieben",
+      "completed": "Von allen unterschrieben",
+      "send_failed": "Senden hat nicht geklappt",
+      "expired": "Ohne Unterschrift abgelaufen",
+      "voided": "Zurückgezogen"
+    },
+    "send": {
+      "agreementDialogTitle": "Den Mietvertrag senden",
+      "agreementDialogDescription": "Ihr Mieter erhält einen Link per E-Mail und unterschreibt im Browser. Sie unterschreiben ebenfalls, und das signierte PDF kommt hierher zurück.",
+      "keyReceiptDialogTitle": "Die Schlüsselübergabebestätigung senden",
+      "keyReceiptDialogDescription": "Sagen Sie Rentular, welche Schlüssel wann übergeben wurden, dann erstellt es die Bestätigung, die Sie beide unterschreiben.",
+      "recipientsHeading": "Wer unterschreiben soll",
+      "recipientMissingEmail": "Für {name} ist keine E-Mail-Adresse hinterlegt, es gibt also kein Ziel für den Signaturlink.",
+      "recipientFixHint": "Hinterlegen Sie eine E-Mail-Adresse bei {name} und kommen Sie hierher zurück.",
+      "directionIn": "Schlüssel an den Mieter übergeben",
+      "directionOut": "Schlüssel vom Mieter zurückgegeben",
+      "handoverDate": "Datum der Übergabe",
+      "keysHeading": "Schlüssel, Badges und Fernbedienungen",
+      "keyDescription": "Was es öffnet",
+      "keyCount": "Wie viele",
+      "addKey": "Schlüssel hinzufügen",
+      "metersHeading": "Zählerstände (optional)",
+      "meterName": "Zähler",
+      "meterIndex": "Stand",
+      "addMeter": "Zählerstand hinzufügen",
+      "lockHeading": "Schlösser",
+      "lockNone": "Es wurde kein Schloss ausgetauscht",
+      "lockByLandlord": "Der Vermieter hat ein Schloss ausgetauscht",
+      "lockByTenant": "Der Mieter hat ein Schloss ausgetauscht",
+      "remove": "Diese Zeile entfernen",
+      "routeGenerate": "Aus diesem Vertrag erstellen",
+      "routeGenerateHint": "Passend für {region} und für diesen Vertragstyp, in der Sprache Ihres Mieters.",
+      "routeUpload": "Eigenen Vertrag hochladen",
+      "routeUploadHint": "Ein PDF, das Sie schon haben. Rentular hängt am Ende seine eigene Signaturseite an.",
+      "sendButton": "Zur Unterschrift senden",
+      "sending": "Wird gesendet...",
+      "inventoryNote": "Diese Bestätigung hält fest, dass die Schlüssel am oben genannten Datum übergeben wurden. Sie ist kein Zustandsbericht und ersetzt keinen.",
+      "annexNote": "Das Recht von {region} verlangt, dass die offizielle erläuternde Anlage diesem Vertrag beigefügt wird. Rentular fügt sie nicht bei. Geben Sie sie Ihrem Mieter zusammen mit dem Vertrag."
+    },
+    "clauses": {
+      "heading": "Optionale Klauseln",
+      "unavailableHeading": "Bei diesem Vertrag nicht möglich",
+      "verdictsFor": "Beurteilt für {region}, {leaseType}",
+      "none": "Für diesen Vertragstyp gibt es keine optionalen Klauseln.",
+      "name": {
+        "pets_banned": "Haustiere nicht erlaubt",
+        "pets_conditional": "Haustiere erlaubt, solange sie keine Belästigung oder Schäden verursachen",
+        "tenant_year_one_no_indemnity": "Mieter darf im ersten Jahr ohne Entschädigung kündigen",
+        "landlord_year_one_exit": "Vermieter darf den Vertrag im ersten Jahr beenden",
+        "inventory_fixed_expert": "Ein benannter Sachverständiger erstellt beide Zustandsberichte",
+        "subletting_banned": "Untervermietung und Übertragung nicht erlaubt",
+        "tenant_insurance": "Mieter versichert sich gegen Brand- und Wasserschäden, mit jährlichem Nachweis",
+        "smoking_banned": "Rauchen nicht erlaubt",
+        "garden_maintenance": "Wer den Garten pflegt und wer die kleinen Reparaturen macht",
+        "inventory_deadline": "Frist für den Einzugszustandsbericht",
+        "tenant_works": "Arbeiten und Umbauten durch den Mieter",
+        "house_rules": "Hausordnung und Beschlüsse der Eigentümergemeinschaft gelten",
+        "student_tacit_renewal": "Der Studentenmietvertrag verlängert sich stillschweigend",
+        "student_separate_charges": "Kosten getrennt von der Miete abgerechnet"
+      },
+      "reason": {
+        "pets_banned": {
+          "flanders": "Das flämische Mietdekret sagt nichts über Tiere, ein pauschales Verbot stützt sich also nur auf das allgemeine Recht. Ein Gericht wird es kaum aufrechterhalten, und die Klausel zu Belästigung und Schäden ist die Fassung, die hält.",
+          "wallonia": "Auch das wallonische Mietdekret erwähnt Tiere nicht, ein pauschales Verbot stützt sich also nur auf das allgemeine Recht. Ein Gericht wird es kaum aufrechterhalten, und die Klausel zu Belästigung und Schäden ist die Fassung, die hält.",
+          "brussels": "Eine Klausel, die das Halten eines Haustiers schlicht verbietet, ist für Verträge ungültig, die ab dem 1. November 2024 geschlossen oder erneuert wurden. Bedingungen zu Belästigung bleiben gültig, drucken Sie deshalb stattdessen die Klausel zu Belästigung und Schäden."
+        },
+        "pets_conditional": {
+          "flanders": "In Flandern halten Bedingungen zu Belästigung und Schäden dort, wo ein pauschales Verbot scheitert. Das ist die Fassung zum Drucken.",
+          "wallonia": "Wallonien hat keine Regelung zu Tieren, und eine Klausel rund um Belästigung und Schäden ist diejenige, der ein Gericht folgen wird. Das ist die Fassung zum Drucken.",
+          "brussels": "Das Brüsseler Wohngesetzbuch erlaubt ausdrücklich, das Halten eines Tieres von der Abwesenheit von Belästigung abhängig zu machen und Zahl oder Arten aus vernünftigen Gründen zu begrenzen."
+        },
+        "tenant_year_one_no_indemnity": {
+          "flanders": "Die Entschädigung für eine vorzeitige Kündigung ist ein eigener Anspruch des Vermieters, ein Verzicht darauf ist also ein Zugeständnis zugunsten des Mieters. Das flämische Mietrecht verbietet nur Abweichungen zulasten des Mieters.",
+          "wallonia": "Das wallonische Mietrecht schützt den Mieter, ein Vermieter darf deshalb auf einen eigenen Anspruch verzichten. Die Entschädigung ist genau ein solcher Anspruch, und der Verzicht hält.",
+          "brussels": "Das Brüsseler Wohngesetzbuch ist zugunsten des Mieters zwingend, ein Vermieter darf deshalb auf eine ihm sonst zustehende Entschädigung verzichten. Bei einem Studentenmietvertrag bringt die Klausel nichts, weil das Gesetzbuch dort bereits eine Kündigung ohne Entschädigung vorsieht."
+        },
+        "landlord_year_one_exit": {
+          "flanders": "Das flämische Mietdekret zählt die vorzeitigen Kündigungsmöglichkeiten des Vermieters abschließend auf, und eine Kündigung im ersten Jahr gehört nicht dazu. Ein Abdruck würde Ihnen ein Recht versprechen, das Sie nicht haben.",
+          "wallonia": "Das wallonische Mietdekret zählt die vorzeitigen Kündigungsmöglichkeiten des Vermieters abschließend auf, und eine Kündigung im ersten Jahr gehört nicht dazu. Bei einem kurzfristigen Vertrag geht es weiter: eine vorzeitige Kündigung ist erst nach dem ersten Jahr möglich, aus einem einzigen Grund, mit Frist und Entschädigung.",
+          "brussels": "Das Brüsseler Wohngesetzbuch zählt die vorzeitigen Kündigungsmöglichkeiten des Vermieters abschließend auf, und eine Kündigung im ersten Jahr gehört nicht dazu. Das Gesetzbuch erlaubt den Parteien, diese Gründe auszuschließen oder einzuschränken, nie sie zu erweitern."
+        },
+        "inventory_fixed_expert": {
+          "flanders": "Der Zustandsbericht muss gemeinsam und auf geteilte Kosten erstellt werden, und nichts hindert Sie daran, vorab zu benennen, wer ihn erstellt. Benennen Sie auch einen Ersatz, denn über neun Jahre hinweg kann ein Sachverständiger aufhören.",
+          "wallonia": "Die gemeinsame Bestellung eines Sachverständigen ist ausdrücklich vorgesehen, sofern das Honorar zu gleichen Teilen getragen wird. Jede andere Aufteilung zulasten des Mieters gilt als nicht geschrieben, gleiche Teile sind also die einzige sichere Bedingung.",
+          "brussels": "Das Brüsseler Wohngesetzbuch erlaubt beiden Parteien, einen spezialisierten Dritten zu benennen und dessen Honorar zu teilen. Die Feststellung bindet Sie vertraglich, aber nicht unanfechtbar, und genau das sagt der Klauseltext."
+        },
+        "subletting_banned": {
+          "flanders": "Das flämische Mietrecht beschränkt Untervermietung und Übertragung bereits, die Klausel wiederholt das nur. Bei einem Studentenmietvertrag bleibt die gesetzliche Ausnahme für Austauschprogramme und Praktika bestehen.",
+          "wallonia": "Das wallonische Mietrecht beschränkt Untervermietung und Übertragung bereits, die Klausel schreibt die Regel also nur aus, statt etwas hinzuzufügen.",
+          "brussels": "Untervermietung und Übertragung sind im Brüsseler Wohngesetzbuch bereits beschränkt. Die Klausel darf diese Beschränkung wiederholen, sie darf sie aber nicht verschärfen."
+        },
+        "tenant_insurance": {
+          "flanders": "Nichts im flämischen Mietrecht hindert Sie daran, eine Deckung gegen Brand- und Wasserschäden mit jährlichem Nachweis zu verlangen. Ein Mieter, der sich nicht versichert, trägt den Schaden selbst.",
+          "wallonia": "Das wallonische Mietrecht überlässt diesen Punkt den Parteien, die Pflicht hält also. Verlangen Sie die Bescheinigung jedes Jahr, denn eine Klausel, die niemand prüft, beweist nichts an dem Tag, an dem es darauf ankommt.",
+          "brussels": "Seit dem 1. November 2024 gilt diese Pflicht bei einem Brüsseler Vertrag von Gesetzes wegen, die Klausel wiederholt sie also. Die Parteien können weiterhin etwas anderes vereinbaren, deshalb bleibt es hier eine Wahl."
+        },
+        "smoking_banned": {
+          "flanders": "Keine flämische Vorschrift befasst sich mit dem Rauchen, ein Verbot trifft also auf das Privatleben des Mieters, genau wie bei Haustieren. Eine Formulierung über Belästigung und Schäden hält besser als ein glattes Verbot.",
+          "wallonia": "Auch Wallonien hat keine Vorschrift zum Rauchen, dieselbe Einwendung gilt also: ein glattes Verbot greift ins Privatleben ein. Formulieren Sie es über Rauchschäden und Belästigung, dann hat es bessere Aussichten.",
+          "brussels": "Das Brüsseler Wohngesetzbuch sagt nichts über das Rauchen, und die Haustierregel desselben Gesetzbuchs zeigt, wie ein pauschales Verbot privaten Verhaltens aufgenommen wird. Knüpfen Sie die Klausel stattdessen an Rauchschäden und Belästigung."
+        },
+        "garden_maintenance": {
+          "flanders": "Die Aufteilung zwischen Ihnen beiden muss innerhalb der flämischen Liste der kleinen Reparaturen bleiben. Flandern veröffentlicht eine eigene Liste für Studentenmietverträge, prüfen Sie also, welche gilt.",
+          "wallonia": "Die Aufteilung muss innerhalb der wallonischen Regeln zu Instandhaltung und kleinen Reparaturen bleiben. Die Klausel darf festhalten, wer was macht, sie darf keine Reparatur von Ihrer Seite auf die des Mieters verschieben.",
+          "brussels": "Die Aufteilung muss innerhalb dessen bleiben, was das Brüsseler Wohngesetzbuch zu Instandhaltung und kleinen Reparaturen sagt. Schreiben Sie Garten, Dachrinnen und Schornstein aus, denn dort beginnen die Streitigkeiten."
+        },
+        "inventory_deadline": {
+          "flanders": "Sie dürfen einen Termin für den Einzugszustandsbericht festlegen, aber nicht über den gesetzlichen Monat der Nutzung hinaus. In Flandern kann ein Gericht nur vor Ablauf dieses Monats um die Bestellung eines Sachverständigen ersucht werden.",
+          "wallonia": "Sie dürfen einen Termin für den Einzugszustandsbericht festlegen, solange er in den ersten Monat der Nutzung fällt. Ein späterer Termin in der Klausel bleibt wirkungslos, wählen Sie also einen, der Raum für eine Verschiebung lässt.",
+          "brussels": "Sie dürfen einen Termin für den Einzugszustandsbericht festlegen, solange er in den ersten Monat der Nutzung fällt. Bei einem Brüsseler Vertrag gehören die Zählernummern und die EAN-Codes in denselben Zustandsbericht."
+        },
+        "tenant_works": {
+          "flanders": "Das flämische Mietrecht überlässt diesen Punkt den Parteien, Sie dürfen also festlegen, wie der Mieter um Erlaubnis bittet und was am Vertragsende mit den Arbeiten geschieht.",
+          "wallonia": "Das wallonische Mietrecht überlässt diesen Punkt den Parteien. Halten Sie schriftlich fest, ob die Arbeiten am Ende ohne Entschädigung bleiben, denn das Schweigen muss später ein Gericht ausfüllen.",
+          "brussels": "Sie dürfen festlegen, wie der Mieter um Erlaubnis bittet und was am Ende mit den Arbeiten geschieht. Bei einem Neunjahresvertrag muss die Klausel die Energie- und Barrierefreiheitsarbeiten des Vermieters selbst unangetastet lassen."
+        },
+        "house_rules": {
+          "flanders": "Üblich für eine Wohnung im Miteigentum. Ein Mieter ist nur an Regeln gebunden, die ihm ausgehändigt wurden, legen Sie die Hausordnung also dem Vertrag bei.",
+          "wallonia": "Üblich für eine Wohnung im Miteigentum. In Wallonien wirkt die Klausel, solange die Hausordnung mit dem Vertrag mitgeht: niemand ist an ein Dokument gebunden, das er nie gesehen hat.",
+          "brussels": "Üblich für eine Wohnung im Miteigentum. Legen Sie in Brüssel die Hausordnung und die Beschlüsse des Miteigentums bei, auf die Sie sich stützen, sonst ist der Mieter nicht daran gebunden."
+        },
+        "student_tacit_renewal": {
+          "flanders": "Eine Klausel über stillschweigende Verlängerung in einem flämischen Studentenmietvertrag gilt als nicht geschrieben. Eine Verlängerung muss jedes Mal neu und schriftlich vereinbart werden.",
+          "wallonia": "Das wallonische Dekret regelt Ende und Verlängerung eines Studentenmietvertrags selbst, eine Klausel dazu bringt also nichts und kann am Ende nur dem Gesetzestext widersprechen.",
+          "brussels": "Das Brüsseler Wohngesetzbuch regelt Ende und Verlängerung eines Studentenmietvertrags selbst, eine Klausel dazu bringt also nichts und kann am Ende nur dem Gesetzbuch widersprechen."
+        },
+        "student_separate_charges": {
+          "flanders": "Ein flämischer Studentenmietvertrag muss eine All-in-Miete tragen, die die Nutzung und alle Kosten abdeckt, ausgenommen den Verbrauch von Energie, Wasser und Telekom sowie die Zweitwohnsitzsteuer. Nebenkosten dürfen nicht zusätzlich abgerechnet werden.",
+          "wallonia": "Die All-in-Regel für Studentenmietverträge gibt es nur in Flandern. Ein wallonischer Vertrag muss aber angeben, was die Nebenkosten abdecken und wie sie berechnet werden, die Klausel muss diese Angaben also tragen.",
+          "brussels": "Die All-in-Regel für Studentenmietverträge gibt es nur in Flandern, bei einem Brüsseler Vertrag dürfen die Nebenkosten also neben der Miete stehen. Sagen Sie, was sie abdecken, sonst hat der Mieter nichts, woran er die Abrechnung prüfen kann."
+        }
+      }
+    },
+    "verdict": {
+      "enforceable": "Durchsetzbar",
+      "permitted_unenforceable": "Zulässig, nicht durchsetzbar",
+      "void": "Bei diesem Vertrag nicht zulässig"
+    },
+    "upload": {
+      "drop": "PDF hier ablegen",
+      "pick": "oder Datei auswählen",
+      "fileChosen": "{name} ausgewählt",
+      "limits": "Nur PDF, höchstens 4 MB (4.000.000 Byte).",
+      "signaturePageNote": "Rentular hängt am Ende Ihres PDF seine eigene Signaturseite an, damit die Signaturfelder dort sitzen, wo Rentular sie gezeichnet hat, und nicht dort, wo wir sie in Ihrem Layout geraten hätten."
+    },
+    "paste": {
+      "title": "Schlüssel von Hand einfügen",
+      "intro": "Das ist der Weg hinein, wenn die Zustimmungs-E-Mail nie ankommt. Normalerweise bekommen Sie gar keinen Schlüssel in die Hand. Wenn der Support Sie hierher geschickt hat, erzeugen Sie in Holosign unter Settings, API Key einen Schlüssel und fügen Sie ihn unten ein. Rentular speichert ihn verschlüsselt und zeigt ihn Ihnen nie wieder.",
+      "fieldLabel": "Holosign-API-Schlüssel",
+      "fieldHint": "Beginnt mit hsk_live_. Rentular zeigt ihn Ihnen nie wieder.",
+      "saveButton": "Schlüssel speichern",
+      "badKey": "Holosign hat diesen Schlüssel nicht akzeptiert. Prüfen Sie, ob Sie ihn vollständig kopiert haben, einschließlich hsk_live_, und ob Sie seither keinen neueren erzeugt haben, denn ein neuer Schlüssel widerruft den vorherigen."
+    },
+    "toasts": {
+      "requestSent": "Die Anfrage ist unterwegs. Achten Sie auf die E-Mail von Holosign.",
+      "connected": "Ihr Signaturkonto ist verbunden.",
+      "disconnected": "Getrennt. Der Schlüssel wurde aus Rentular entfernt.",
+      "sent": "Der Signaturlink ist unterwegs.",
+      "withdrawn": "Zurückgezogen. Der Signaturlink funktioniert nicht mehr.",
+      "keySaved": "Der Schlüssel ist gespeichert und Ihr Signaturkonto ist verbunden."
+    },
+    "errors": {
+      "QUOTA_EXCEEDED": "Sie haben alle fünf Dokumente verbraucht, die Ihr kostenloser Holosign-Tarif pro Monat erlaubt. Es wurde nichts gesendet. Den Tarif selbst ändern Sie in Ihrem eigenen Holosign-Konto, nicht in Rentular.",
+      "RATE_LIMITED": "Holosign verarbeitet gerade zu viele Dokumente auf einmal. Versuchen Sie es in {minutes} Minuten erneut. Es wurde nichts gesendet und nichts verbraucht.",
+      "FORBIDDEN": "Rentular kann Holosign im Moment nicht um eine Verbindung bitten. Das liegt an uns, nicht an Ihnen, und hier können Sie nichts daran ändern. Melden Sie es dem Support, dann bringen wir es in Ordnung.",
+      "SEND_FORBIDDEN": "Holosign hat den Versand von Ihrem Konto abgelehnt und keinen Grund genannt. Es wurde nichts gesendet. Melden Sie sich bei Holosign an, prüfen Sie, ob Ihr Konto in Ordnung ist, und senden Sie dann erneut.",
+      "INVALID_STATE": "Dieses Dokument ist nicht mehr in diesem Schritt. Laden Sie die Seite neu, um den Stand zu sehen.",
+      "IDEMPOTENCY_IN_PROGRESS": "Dieser Versand wird noch verarbeitet. Warten Sie einen Moment und laden Sie neu, statt erneut zu senden.",
+      "VALIDATION_ERROR": "Holosign hat dieses Dokument abgelehnt, weil Rentular es falsch aufgebaut hat. Es wurde nichts gesendet und am Vertrag hat sich nichts geändert. Melden Sie es dem Support, mit diesem Vertrag vor sich.",
+      "INVALID_UPLOAD": "Diese Datei ist kein PDF. Rentular liest die ersten Bytes der Datei, ein umbenanntes Word-Dokument kommt also nicht durch. Exportieren Sie es als PDF und laden Sie es erneut hoch.",
+      "ENCRYPTED_PDF": "Dieses PDF ist passwortgeschützt, deshalb kann Rentular keine Signaturseite anhängen. Öffnen Sie es, speichern Sie eine Kopie ohne Passwort und laden Sie diese hoch.",
+      "FILE_TOO_LARGE": "Dieses PDF ist größer als 4 MB, mehr nimmt Holosign nicht an. Speichern Sie es erneut in geringerer Qualität, oder lassen Sie die Anlagen weg und übergeben Sie diese separat.",
+      "FILE_TOO_LARGE_AFTER_SIGNATURE_PAGE": "Ihr PDF passt für sich allein, aber nicht mehr, sobald Rentular seine Signaturseite anhängt: zusammen überschreiten sie die 4 MB, die Holosign annimmt. Speichern Sie das PDF erneut in geringerer Qualität, oder lassen Sie die Anlagen weg und übergeben Sie diese separat.",
+      "NO_FILE": "Wählen Sie zuerst ein PDF aus.",
+      "MISSING_PARTICULARS": "In diesem Vertrag fehlen Angaben, die das Gesetz schriftlich verlangt. Füllen Sie die markierten Felder aus und senden Sie erneut. Es wurde nichts gesendet.",
+      "DEPOSIT_OVER_CAP": "Die Kaution in diesem Vertrag übersteigt die {months} Monatsmieten, die das Gesetz hier erlaubt, deshalb druckt Rentular sie nicht. Senken Sie die Kaution im Vertrag und senden Sie erneut. Es wurde nichts gesendet.",
+      "CLAUSE_VOID": "Eine der gewählten Klauseln ist bei diesem Vertrag nicht zulässig. Laden Sie die Seite neu und wählen Sie erneut. Es wurde nichts gesendet.",
+      "RECIPIENT_MISSING_EMAIL": "Für eine Person, die unterschreiben muss, ist keine E-Mail-Adresse hinterlegt. Tragen Sie sie ein und senden Sie erneut. Es wurde nichts gesendet.",
+      "DOCUMENT_IN_FLIGHT": "Für diesen Vertrag ist bereits ein solches Dokument unterwegs. Ziehen Sie es zuerst zurück oder verwerfen Sie es, oder warten Sie, bis es abgeschlossen ist. Es wurde nichts Neues gesendet.",
+      "NOT_CONNECTED": "Es ist noch kein Signaturkonto verbunden, deshalb wurde nichts gesendet.",
+      "PROVIDER_DOCUMENT_GONE": "Holosign hat dieses Dokument nicht unter dem jetzt verbundenen Konto, deshalb hat Rentular es hier geschlossen. Falls es bereits von einem anderen Holosign-Konto zur Unterschrift verschickt wurde, kann es dort noch offen sein. Sie können ein neues vorbereiten.",
+      "INTERNAL_ERROR": "Holosign konnte das gerade nicht verarbeiten. Laden Sie die Seite neu und prüfen Sie den Stand des Dokuments, bevor Sie erneut senden, denn ein Versand mit Zeitüberschreitung kann trotzdem durchgegangen sein.",
+      "failed": "Das hat nicht funktioniert. Laden Sie die Seite neu und prüfen Sie den Stand des Dokuments, bevor Sie es erneut versuchen, denn von hier aus können wir nicht erkennen, ob es rausgegangen ist. Melden Sie es dem Support, wenn es weiter auftritt."
+    },
+    "particulars": {
+      "heading": "Angaben, die dieser Vertrag noch braucht",
+      "hint": "Das Recht von {region} verlangt diese Angaben in einem schriftlichen Mietvertrag. Rentular hat sie nicht, deshalb werden sie hier einmal abgefragt und im Dokument gedruckt.",
+      "label": {
+        "premisesDescription": "Vermietete Räume und Teile",
+        "permittedActivity": "Zulässige Tätigkeit",
+        "nationalRegister": "Nationalregisternummer von {name}",
+        "birthDate": "Geburtsdatum von {name}",
+        "birthPlace": "Geburtsort von {name}",
+        "secondGivenName": "Zweiter Vorname von {name}",
+        "enterpriseNumber": "Unternehmensnummer von {name}",
+        "epcCertificateDate": "Datum des letzten Energieausweises",
+        "epcIndex": "Energieeffizienzindex",
+        "referenceRent": "Referenzmiete laut loyers.brussels",
+        "chargesBreakdown": "Was die Nebenkosten abdecken",
+        "meters": "Zählernummern und EAN-Codes",
+        "inventoryExpertName": "Name des Sachverständigen für beide Zustandsberichte",
+        "domicile": "Wohnsitz von {name}",
+        "registeredOffice": "Gesellschaftssitz von {name}",
+        "metersKind": "Zähler für Wasser, Gas und Strom",
+        "chargesType": "Abrechnungsart der Nebenkosten",
+        "chargesAllocation": "Wie die Nebenkosten berechnet und verteilt werden",
+        "chargesCommon": "Gemeinschaftliche Nebenkosten: was sie abdecken und der Betrag pro Monat",
+        "chargesPrivate": "Private Nebenkosten: was sie abdecken und der Betrag pro Monat",
+        "quotities": "Anteile (Quotitäten) dieser Immobilie am Miteigentum"
+      },
+      "option": {
+        "metersKind": {
+          "individual": "Einzelzähler",
+          "collective": "Gemeinschaftszähler",
+          "mixed": "Teils einzeln, teils gemeinschaftlich"
+        },
+        "chargesType": {
+          "fixed": "Feste Pauschale",
+          "provision": "Vorauszahlungen mit Abrechnung der tatsächlichen Kosten"
+        }
+      },
+      "noSecondGivenName": "{name} hat nur einen Vornamen",
+      "noCommonCharges": "Es gibt keine gemeinschaftlichen Nebenkosten",
+      "noPrivateCharges": "Es gibt keine privaten Nebenkosten",
+      "noCoOwnership": "Diese Immobilie gehört zu keinem Miteigentum",
+      "domicileHint": "Aus der hinterlegten Adresse übernommen. Prüfen Sie, ob {name} dort offiziell gemeldet ist, und korrigieren Sie sie andernfalls.",
+      "registerOrBirthHint": "Geben Sie die Nationalregisternummer an. Wenn Sie sie nicht haben, geben Sie stattdessen Geburtsdatum und Geburtsort an."
+    },
+    "region": {
+      "flanders": "Flandern",
+      "wallonia": "Wallonien",
+      "brussels": "Brüssel"
+    },
+    "role": {
+      "tenant": "Mieter",
+      "landlord": "Vermieter"
     }
   }
 }
