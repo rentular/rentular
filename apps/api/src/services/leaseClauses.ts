@@ -382,7 +382,7 @@ export function selectPrintableClauses(
   selected: ClauseId[],
   ctx: ClauseContext,
 ): { printable: ClauseId[]; refused: ClauseId[] } {
-  const printable: ClauseId[] = [];
+  const accepted = new Set<ClauseId>();
   const refused: ClauseId[] = [];
   for (const clauseId of selected) {
     if (!CLAUSE_IDS.includes(clauseId)) {
@@ -391,8 +391,15 @@ export function selectPrintableClauses(
     }
     const verdict = clauseVerdict(clauseId, ctx);
     if (verdict === "void" || verdict === "not_offered") refused.push(clauseId);
-    else printable.push(clauseId);
+    else accepted.add(clauseId);
   }
+  // Catalogue order, not selection order. A landlord ticks boxes in whatever
+  // order they happen to read them, and `selected` arrives in that order. Two
+  // landlords choosing the same clauses must get the same document, so the
+  // printable list is rebuilt from CLAUSE_IDS. Returning selection order here
+  // let the student lease and the residential lease number the same clauses
+  // differently, which is not acceptable in a document a tenant signs.
+  const printable: ClauseId[] = CLAUSE_IDS.filter((id) => accepted.has(id));
   return { printable, refused };
 }
 

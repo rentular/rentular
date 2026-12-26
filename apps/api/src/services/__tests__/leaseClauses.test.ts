@@ -590,3 +590,46 @@ describe("REVIEWED_SHARED_TEXT", () => {
     }
   });
 });
+
+describe("selectPrintableClauses ordering", () => {
+  // Regression guard. Phase 14 shipped two document builders against this
+  // function. The residential builder re-sorted the result through CLAUSE_IDS;
+  // the student builder printed it as returned. The same clause selection
+  // therefore produced two different article orders across the two documents.
+  // The fix is here rather than in each caller, so no future builder can
+  // reintroduce it.
+  it("returns catalogue order however the selection is ordered", () => {
+    // Every region and lease type, so this cannot pass vacuously on a
+    // combination that happens to refuse everything.
+    let sawPrintable = false;
+    for (const region of LEASE_REGIONS) {
+      for (const leaseType of LEASE_TYPES) {
+        const selection = [...CLAUSE_IDS].reverse();
+        const forward = selectPrintableClauses(
+          [...CLAUSE_IDS],
+          ctx(region, leaseType),
+        ).printable;
+        const reversed = selectPrintableClauses(
+          selection,
+          ctx(region, leaseType),
+        ).printable;
+
+        expect(reversed, `${region} ${leaseType}`).toEqual(forward);
+        const positions = forward.map((id) => CLAUSE_IDS.indexOf(id));
+        expect(positions, `${region} ${leaseType}`).toEqual(
+          [...positions].sort((a, b) => a - b),
+        );
+        if (forward.length > 0) sawPrintable = true;
+      }
+    }
+    expect(sawPrintable).toBe(true);
+  });
+
+  it("does not duplicate a clause selected twice", () => {
+    const { printable } = selectPrintableClauses(
+      ["house_rules", "house_rules"],
+      ctx("flanders", "residential_long"),
+    );
+    expect(printable).toEqual(["house_rules"]);
+  });
+});
