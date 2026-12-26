@@ -32,6 +32,7 @@ import {
   HANDOFF_HEADERS,
   clientKey,
   encodeParked,
+  PARKED_STAGE_STARTED,
   handoffRedirect,
   isSecureRequest,
   startLimiter,
@@ -70,19 +71,23 @@ export async function GET(request: Request): Promise<NextResponse> {
   const jar = await cookies();
 
   try {
-    jar.set(APP_HANDOFF_COOKIE, encodeParked(challenge, provider), {
-      httpOnly: true,
-      // Follows the request rather than being hardcoded, the same way NextAuth
-      // decides its own secure cookies, so the e2e stack on plain http works
-      // and production always gets a Secure cookie.
-      secure: isSecureRequest(request),
-      // Lax survives the cross-site top-level GET back from the provider,
-      // which is the same reason NextAuth's own state and pkce cookies are
-      // Lax. None would be strictly worse. NextAuth's state is not touched.
-      sameSite: "lax",
-      path: APP_HANDOFF_COOKIE_PATH,
-      maxAge: 600,
-    });
+    jar.set(
+      APP_HANDOFF_COOKIE,
+      encodeParked(challenge, provider, PARKED_STAGE_STARTED),
+      {
+        httpOnly: true,
+        // Follows the request rather than being hardcoded, the same way NextAuth
+        // decides its own secure cookies, so the e2e stack on plain http works
+        // and production always gets a Secure cookie.
+        secure: isSecureRequest(request),
+        // Lax survives the cross-site top-level GET back from the provider,
+        // which is the same reason NextAuth's own state and pkce cookies are
+        // Lax. None would be strictly worse. NextAuth's state is not touched.
+        sameSite: "lax",
+        path: APP_HANDOFF_COOKIE_PATH,
+        maxAge: 600,
+      },
+    );
 
     // redirect:false hands back the provider authorization URL instead of
     // throwing. signIn also writes the state, pkce and callback-url cookies

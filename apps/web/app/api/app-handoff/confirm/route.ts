@@ -51,6 +51,7 @@ import {
   handoffJson,
   handoffRedirect,
   isSameOriginPost,
+  PARKED_STAGE_MINTED,
 } from "@/lib/appHandoffHttp";
 
 export const dynamic = "force-dynamic";
@@ -88,7 +89,9 @@ function pairingMismatch(request: Request): NextResponse {
  */
 async function readPairingCode(request: Request): Promise<string | null> {
   try {
-    if ((request.headers.get("content-type") ?? "").includes("application/json")) {
+    if (
+      (request.headers.get("content-type") ?? "").includes("application/json")
+    ) {
       const body: unknown = await request.json();
       const value = (body as Record<string, unknown> | null)?.[
         APP_HANDOFF_PAIRING_FIELD
@@ -114,7 +117,9 @@ export async function POST(request: Request): Promise<NextResponse> {
 
     const jar = await cookies();
     const parked = decodeParked(jar.get(APP_HANDOFF_COOKIE)?.value);
-    if (!parked) return refuse(request);
+    // Only a start that actually minted may be confirmed. A start that never
+    // reached /return has no code to release (WR-02).
+    if (!parked || parked.stage !== PARKED_STAGE_MINTED) return refuse(request);
 
     // Before the pairing check, so a wrong code cannot be retried without
     // limit, and before any read of the database.

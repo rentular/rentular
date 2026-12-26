@@ -50,6 +50,10 @@ export const SELF_HOSTED_APP_UA = `${ANDROID_UA} RentularApp/2.0`;
 const PARKED_COOKIE = "rentular_app_handoff";
 const PARKED_COOKIE_PATH = "/api/app-handoff";
 
+/** Mirrors PARKED_STAGE_STARTED and PARKED_STAGE_MINTED in appHandoffHttp.ts. */
+const PARKED_STARTED = "s";
+const PARKED_MINTED = "m";
+
 /** The only provider this stack configures. */
 const PROVIDER = "google";
 
@@ -230,7 +234,7 @@ async function park(ctx: TestContext, pair: Pair): Promise<void> {
   await ctx.context.addCookies([
     {
       name: PARKED_COOKIE,
-      value: `${pair.challenge}.${PROVIDER}`,
+      value: `${pair.challenge}.${PROVIDER}.${PARKED_STARTED}`,
       domain: new URL(ctx.cfg.baseUrl).hostname,
       path: PARKED_COOKIE_PATH,
       httpOnly: true,
@@ -783,6 +787,58 @@ export const appHandoffTests: TestCase[] = [
   },
 
   {
+    name: "handoff: a second return for one start mints nothing",
+    skip: (cfg) => cfg.remote,
+    async run(ctx) {
+      if (offChromiumDesktop(ctx)) return;
+      const { cfg } = ctx;
+      const pair = newPair();
+      await park(ctx, pair);
+      const { code } = await mintLink(ctx);
+
+      const before = await rowFor(cfg, pair.challenge);
+      assert(before !== null, "nothing was minted for the parked challenge");
+      const firstHash = before.code_hash;
+
+      // What a cross-site page can actually do: navigate this browser to
+      // /return with both Lax cookies riding along. It used to delete and
+      // re-insert the row, killing the code the device already holds, and spend
+      // one of five mint slots a minute (WR-02). No budget call here on
+      // purpose: the stage check sits in front of the limiter, so a replay must
+      // cost nothing.
+      const replay = await ctx.context.request.get(`${cfg.baseUrl}${RETURN_URL_PATH}`, {
+        maxRedirects: 0,
+      });
+      assert(replay.status() === 303, `a second return: expected 303, got ${replay.status()}`);
+      const target = locationOf(ctx, replay);
+      assert(
+        `${target.pathname}${target.search}` === "/app/handoff-done?error=1",
+        `a second return went to ${target.pathname}${target.search}`,
+      );
+
+      // The row is exactly as it was, so the device still holds a live code.
+      const after = await rowFor(cfg, pair.challenge);
+      assert(after !== null, "a second return deleted the row");
+      assert(
+        after.code_hash === firstHash,
+        "a second return replaced the code the device already holds",
+      );
+
+      const appContext = await newAppContext(ctx);
+      try {
+        const res = await postExchange(ctx, appContext.request, code, pair.verifier);
+        assertSignedInExchange(ctx, res, "the first code after a replayed return");
+        assert(
+          await hasSessionCookie(appContext),
+          "the first code stopped working after a replayed return",
+        );
+      } finally {
+        await appContext.close().catch(() => undefined);
+      }
+    },
+  },
+
+  {
     name: "handoff: the fallback needs the code the app shows",
     skip: (cfg) => cfg.remote,
     async run(ctx) {
@@ -1044,7 +1100,10 @@ export const appHandoffTests: TestCase[] = [
           await otherUser.addCookies([
             {
               name: PARKED_COOKIE,
-              value: `${pair.challenge}.${PROVIDER}`,
+              // Minted, not started: a confirmation needs a start that already
+              // minted (WR-02), and this case is about the user id check behind
+              // that, not about the stage.
+              value: `${pair.challenge}.${PROVIDER}.${PARKED_MINTED}`,
               domain: new URL(cfg.baseUrl).hostname,
               path: PARKED_COOKIE_PATH,
               httpOnly: true,

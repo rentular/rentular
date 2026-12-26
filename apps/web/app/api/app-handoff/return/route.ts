@@ -29,6 +29,7 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import {
   APP_HANDOFF_COOKIE,
+  APP_HANDOFF_COOKIE_PATH,
   APP_HANDOFF_DONE_PATH,
   APP_HANDOFF_LINK_FRAGMENT_KEY,
   APP_HANDOFF_RETURN_PATH,
@@ -40,8 +41,12 @@ import { auth } from "@/lib/auth";
 import { appHandoffStore } from "@/lib/appHandoffStore";
 import {
   HANDOFF_HEADERS,
+  PARKED_STAGE_MINTED,
+  PARKED_STAGE_STARTED,
   decodeParked,
+  encodeParked,
   handoffRedirect,
+  isSecureRequest,
   mintLimiter,
 } from "@/lib/appHandoffHttp";
 
@@ -81,7 +86,7 @@ function interstitial(linkValue: string): string {
   ].join("\n");
 }
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: Request): Promise<NextResponse> {
   try {
     // Session first, parked cookie second, and only then anything that reads
     // the database. The order is the security property, not a style choice.
@@ -91,7 +96,14 @@ export async function GET(): Promise<NextResponse> {
 
     const jar = await cookies();
     const parked = decodeParked(jar.get(APP_HANDOFF_COOKIE)?.value);
-    if (!parked) return refuse();
+    // Only the first /return after a start may mint. Both cookies here are
+    // SameSite=Lax and Lax rides along on a top-level cross-site GET, so any
+    // page can navigate a victim here with them attached, and Sec-Fetch-Site
+    // cannot tell that apart from the provider's own redirect. Being first is
+    // what can (WR-02). A second arrival finds the minted stage and stops here,
+    // before the delete and re-insert that would otherwise kill a code the
+    // device already holds and spend one of five mint slots a minute.
+    if (!parked || parked.stage !== PARKED_STAGE_STARTED) return refuse();
 
     if (mintLimiter.hit(email)) return refuse();
 
@@ -113,6 +125,23 @@ export async function GET(): Promise<NextResponse> {
       new Date(),
     );
     if (!isHex64(linkValue)) return refuse();
+
+    // The start is spent. From here the cookie is the confirmation's own parked
+    // value, and no second /return can mint against it.
+    jar.set(
+      APP_HANDOFF_COOKIE,
+      encodeParked(parked.challenge, parked.provider, PARKED_STAGE_MINTED),
+      {
+        httpOnly: true,
+        secure: isSecureRequest(request),
+        // Still Lax: the confirmation is a same-origin POST from the page this
+        // response renders, and SameSite is not what guards it. Strict would
+        // also be dropped on the navigation that brought the browser here.
+        sameSite: "lax",
+        path: APP_HANDOFF_COOKIE_PATH,
+        maxAge: 600,
+      },
+    );
 
     // A user id is the only identifier that may appear in a log line here.
     console.log("[AppHandoff] link minted for user", userId);

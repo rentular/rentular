@@ -188,12 +188,47 @@ export function clientKey(request: Request): string {
 }
 
 /**
- * The parked cookie carries the challenge and the provider across the trip out
- * to the provider and back. A dot separates them, which is unambiguous because
- * a challenge is 64 hex characters and a provider id has no dot in it.
+/**
+ * How far along the handoff the parked cookie says this browser is.
+ *
+ * It is what stops a second /return for one start (review finding WR-02). Both
+ * the parked cookie and the session cookie are SameSite=Lax, and Lax cookies
+ * ride along on a top-level cross-site GET, so any page could navigate a victim
+ * to /api/app-handoff/return with both attached. Sec-Fetch-Site cannot separate
+ * that from the real arrival, because the real one is also a cross-site
+ * navigation, this time from the provider. What separates them is that the real
+ * one is the FIRST after a start.
+ *
+ * So /return accepts only "started" and rewrites the cookie to "minted" the
+ * moment it succeeds. A second /return then finds "minted" and refuses before
+ * it touches the database, which is what used to delete and re-insert the row,
+ * killing a code already delivered to the device and spending one of the five
+ * mint slots a minute. The confirmation reads "minted" and nothing else, so it
+ * has its own parked value rather than reusing the start's.
+ *
+ * The marker is trustworthy for the same reason the challenge in this cookie is:
+ * it is httpOnly, so the page cannot read or write it, and cross-site script
+ * cannot either.
  */
-export function encodeParked(challenge: string, provider: string): string {
-  return `${challenge}.${provider}`;
+export const PARKED_STAGE_STARTED = "s";
+export const PARKED_STAGE_MINTED = "m";
+
+export type ParkedStage =
+  | typeof PARKED_STAGE_STARTED
+  | typeof PARKED_STAGE_MINTED;
+
+/**
+ * The parked cookie carries the challenge, the provider and the stage across the
+ * trip out to the provider and back. Dots separate them, which is unambiguous
+ * because a challenge is 64 hex characters, a provider id has no dot in it and
+ * the stage is one letter.
+ */
+export function encodeParked(
+  challenge: string,
+  provider: string,
+  stage: ParkedStage,
+): string {
+  return `${challenge}.${provider}.${stage}`;
 }
 
 /**
@@ -201,18 +236,25 @@ export function encodeParked(challenge: string, provider: string): string {
  * check, so a tampered or truncated cookie yields null rather than a value the
  * routes would go on to use.
  */
-export function decodeParked(
-  value: string | undefined | null,
-): { challenge: string; provider: AppHandoffSocialProvider } | null {
+export function decodeParked(value: string | undefined | null): {
+  challenge: string;
+  provider: AppHandoffSocialProvider;
+  stage: ParkedStage;
+} | null {
   if (!value) return null;
 
-  const dot = value.indexOf(".");
-  if (dot < 0) return null;
+  const parts = value.split(".");
+  if (parts.length !== 3) return null;
 
-  const challenge = value.slice(0, dot);
-  const provider = value.slice(dot + 1);
+  const [challenge, provider, stage] = parts;
   if (!isHex64(challenge)) return null;
   if (!isAllowedSocialProvider(provider)) return null;
+  if (stage !== PARKED_STAGE_STARTED && stage !== PARKED_STAGE_MINTED) {
+    return null;
+  }
 
-  return { challenge, provider };
+  // A cookie in the two part shape this used to write decodes to nothing, so a
+  // handoff in flight across the deploy that adds the stage simply fails and the
+  // app starts another. Failing closed is the right way round here.
+  return { challenge, provider, stage };
 }
