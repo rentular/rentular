@@ -5,6 +5,7 @@ status: draft
 shadcn_initialized: true
 preset: none (components.json predates presets; detected values recorded below)
 created: 2026-12-26
+revised: 2026-12-26
 ---
 
 # Phase 14: UI Design Contract
@@ -16,6 +17,10 @@ created: 2026-12-26
 executor's job on this phase is to assemble the project's own patterns, not to introduce a
 design language. Anything this document does not name already has an answer somewhere in
 `apps/web/components/`, and that answer wins.
+
+**Every user-facing string in this document is given in en, nl, fr and de.** The only
+exception is the clause reason text, which sits behind an owner checkpoint; its message keys
+are named below so the catalogue structure is settled even though the sentences are not.
 
 ---
 
@@ -63,6 +68,16 @@ it sits after `gocardless` because that is the other provider connection.
 `ManualMarksCard` (`leases/[id]/page.tsx:431` and `:439`), inside the same
 `data && (<>...</>)` block, so it inherits the existing `space-y-6` rhythm.
 
+### Focal point, declared per surface
+
+The one thing the eye should land on first, and what gives way to it.
+
+| Surface | Focal point | How it wins |
+|---------|-------------|-------------|
+| S1 | The state line: the coloured dot plus the state word, at the top of `CardContent`, with the one primary action directly beneath it | It is the only coloured element above the fold of the card. Dates, the request id and the signature-type line sit below in `text-xs text-muted-foreground`, so they read as footnotes to it |
+| S2 | The two document rows, and inside a row the status badge | The card title and description are navy and muted respectively. The badge is the only saturated element in the row, and each row carries at most one button |
+| S3 and S3b | The primary "Send for signature" button in the `DialogFooter` | Same placement `FormalNoticeDialog` already uses. Everything above it is configuration, set in `text-sm`, with no competing accent |
+
 ---
 
 ## Spacing Scale
@@ -73,7 +88,6 @@ Declared values, all multiples of 4, mapped to the Tailwind classes the project 
 |-------|-------|----------|---------------------|
 | xs | 4px | `gap-1`, `space-y-1` | icon to label, label to hint line |
 | sm | 8px | `gap-2`, `space-y-2` | status dot to status text, button groups, badge rows |
-| md | 12px | `gap-3`, `p-3`, `space-y-3` | document rows, clause rows, the stack inside a connect panel |
 | lg | 16px | `p-4`, `gap-4` | compact card padding, the pattern `FormalNoticeCard` uses |
 | xl | 24px | `p-6`, `space-y-6` | `CardHeader` / `CardContent` padding (component default), gap between sibling cards |
 | 2xl | 32px | `mb-8` | page header to content, settings page only |
@@ -82,6 +96,7 @@ Exceptions, all inherited. Do not re-derive and do not "tidy" them:
 
 | Value | Where it comes from |
 |-------|---------------------|
+| 12px row padding and row gap (`p-3`, `gap-3`, `space-y-3`) | the letter rows and result stack in `FormalNotice.tsx`, and the connect panel stack in `GoCardlessConnectionCard.tsx:129`. Used for the document rows, the clause rows and the stack inside S1 |
 | 10px status dot (`h-2.5 w-2.5`) | `GoCardlessConnectionCard.tsx:134` |
 | 44px x 24px toggle track (`h-6 w-11`), 16px knob with `translate-x-6` / `translate-x-1` | `leases/page.tsx:1222`. 44px is also the touch target, so leave it |
 | 20px card radius (`rounded-2xl` = `calc(1rem + 0.25rem)`) | `components/ui/card.tsx` |
@@ -94,8 +109,8 @@ Exceptions, all inherited. Do not re-derive and do not "tidy" them:
 ## Typography
 
 The new surfaces add no page heading. S1 sits under the settings `h1` and S2 under the lease
-`h1`, both of which already exist. So the display row below is listed for completeness and is
-**not used by this phase**.
+`h1`, both of which already exist, so no new `h1` and no 700 weight appear anywhere in this
+phase.
 
 | Role | Size | Weight | Line Height | Tailwind |
 |------|------|--------|-------------|----------|
@@ -103,7 +118,6 @@ The new surfaces add no page heading. S1 sits under the settings `h1` and S2 und
 | Hint / meta | 12px | 400 | 1.33 | `text-xs text-muted-foreground` |
 | Row heading | 18px | 600 | 1.56 | `text-lg font-semibold` |
 | Panel title | 24px | 600 | 1.0 | `CardTitle`, component default, **never overridden** |
-| Display (page `h1`) | 24px | 700 | 1.33 | `text-2xl font-bold`. Not used: no new `h1` |
 
 Weights for prose in this phase: **400 and 600 only.** `font-medium` (500) is not used in any
 new string or row.
@@ -129,50 +143,83 @@ never rendered anywhere, in any form, at any time.
 | Dominant (60%) | `hsl(var(--card))` = `#ffffff` on `hsl(var(--background))` = `hsl(214 60% 98%)` | card surface and page surface, untouched |
 | Secondary (30%) | `hsl(var(--muted))` `214 35% 95%`, `hsl(var(--border))` `214 32% 90%`, text `hsl(var(--muted-foreground))` `215 16% 45%`, headings `hsl(var(--brand-navy))` `217 78% 20%` | row backgrounds, dividers, hint text, titles |
 | Accent (10%) | `.bg-green-pill` (lime `95 55% 53%` to green `110 61% 42%`) and `hsl(var(--primary))` `110 61% 42%` | see the reserved-for list |
-| Attention | amber (`bg-amber-500` dot, `border-amber-300 bg-amber-50 text-amber-900` banner, `bg-amber-100 text-amber-800` badge) | pending, reconnect, permitted-but-unenforceable, no-email-yet |
-| Destructive | `hsl(var(--destructive))` `0 84% 60%`, and `bg-red-100 text-red-700` for badges | void verdict, send_failed, declined, the two withdraw and disconnect confirmations |
+| Attention | amber (`bg-amber-500` dot, `border-amber-300 bg-amber-50 text-amber-900` banner, `bg-amber-100 text-amber-800` badge) | pending, approved, expired, reconnect, permitted-but-unenforceable, no-email-yet |
+| Destructive | `hsl(var(--destructive))` `0 84% 60%`, and `bg-red-100 text-red-700` for badges | void verdict, send_failed, declined, the three withdraw and disconnect confirmations |
 
-Accent reserved for, explicitly and exhaustively:
+Accent reserved for, explicitly and exhaustively. Every primary action in this phase is on
+this list and nothing else is:
 
-1. The single primary `Button` per surface: "Connect signing account" in S1, "Send for signature" in S3 and S3b. Everything else in these panels is `variant="outline"`.
+1. **The one primary `Button` per surface.** `signing.connect.connectButton` (S1
+   `not_connected`), `signing.connect.reconnectButton` (S1 `reconnect_required`),
+   `signing.connect.askAgainButton` (S1 `expired`), `signing.connect.useOtherEmailButton`
+   (S1 `declined`), `signing.documents.sendButton` on a `draft` row (S2),
+   `signing.send.sendButton` (S3 and S3b), `signing.paste.saveButton` (S5). Every other
+   button in these surfaces is `variant="outline"`, including Withdraw, Download, Send again,
+   Ask again when it appears as the secondary in `pending`, and Disconnect.
 2. The green status dot when the connection is live (`bg-green-500`, the dot from `GoCardlessConnectionCard.tsx:144`).
 3. The `completed` document status badge and the `enforceable` clause verdict badge, both `Badge variant="default"` which resolves to `bg-tint-green text-green-dark`.
 4. The clause toggle track when the clause is switched on (`bg-primary`).
+
+**One primary per card, even with two drafts.** When both rows on S2 are `draft`, only the
+rental agreement row gets `variant="default"`. The key receipt row gets `variant="outline"`
+until the agreement row leaves `draft`. Two green pills on one card break the 10% rule and
+make the card read as a choice between two equal things.
+
+This is button weight, not a dependency. The key receipt row is fully live the whole time and
+an outline button sends it immediately, which is what SIG-02 requires. No copy anywhere says
+or implies that the agreement must go first, and the key receipt row is never `disabled`.
 
 Nothing else in these surfaces is green. Not the download button, not the upload drop zone
 when a file is chosen (`EnableBankingWizard` tints its chosen-file icon green; this phase's
 drop zone does not), not the row borders, not the certificate note.
 
-Amber is not accent. It is the project's existing attention colour and it carries the four
-states a landlord has to read carefully.
+Amber is not accent. It is the project's existing attention colour and it carries the states a
+landlord has to read carefully.
 
 ---
 
 ## Connection State Machine (S1)
 
-Five states plus one. Each renders one layout, one dot colour, one primary action at most.
+Seven states plus loading. Each renders one layout, one dot colour, one primary action at
+most. The provider's own `status` enum is `pending | approved | declined | expired` with a
+separate `key_collected` boolean (`holosign-openapi-2026-12-23.yaml`, `AccountRequest`
+schema); Rentular's states below are that enum plus the two states the provider has no word
+for, before a request exists and after a collected key stops working.
 
-| State | Dot | Primary action | Secondary | What the panel says |
-|-------|-----|----------------|-----------|---------------------|
-| `not_connected` | amber | "Connect signing account" | none | What the connection does, and that Rentular sends nothing on the landlord's behalf |
-| `pending` | amber | none | "Ask again" (disabled until the next calendar day) | The email address it went to, the approval deadline date, and the no-email retry line |
-| `connected` | green | none | "Disconnect" (outline, destructive text) | Connected on {date}, the request id in `font-mono`, and the signature-type line |
-| `declined` | red | "Use a different email address" | none | The lock, the date it lifts, and that nobody can lift it early |
-| `reconnect_required` | amber | "Connect again" | none | Not connected any more, **nothing was sent**, and the document goes out unchanged after reconnecting |
-| `loading` | none | none | none | `Loader2 className="h-5 w-5 animate-spin text-muted-foreground"`, exactly as `GoCardlessConnectionCard.tsx:131` |
+| State | Provider source | Dot | Primary action | Secondary | Poll |
+|-------|-----------------|-----|----------------|-----------|------|
+| `not_connected` | no request on file | amber | `connectButton` | none | none |
+| `pending` | `status: pending` | amber | none | `askAgainButton`, disabled until the next calendar day | 30s |
+| `approved` | `status: approved`, `key_collected: false` | amber | none | none | 5s |
+| `connected` | `status: approved`, `key_collected: true`, key working | green | none | `disconnectButton` (outline, destructive text) | none |
+| `declined` | `status: declined` | red | `useOtherEmailButton` | none | none |
+| `expired` | `status: expired` | amber | `askAgainButton` | none | none |
+| `reconnect_required` | a collected key answered 401 | amber | `reconnectButton` | none | none |
+| `loading` | first mount | none | none | none | n/a |
+
+`loading` renders `Loader2 className="h-5 w-5 animate-spin text-muted-foreground"`, exactly
+as `GoCardlessConnectionCard.tsx:131`.
 
 Rules the executor cannot trade away:
 
-- **`pending` is durable.** It is read from the API on every mount, not held in component
-  state, and it survives a reload, a new tab and a different device. The panel polls with
-  react-query `refetchInterval`, returning `30000` while `pending` and `false` on every
-  terminal state. That is the project's own polled-state pattern
-  (`app/(dashboard)/import/page.tsx:119`), with a slower interval because the approval
-  window is seven days, not two minutes.
+- **`pending` and `approved` are durable.** Both are read from the API on every mount, not
+  held in component state, and both survive a reload, a new tab and a different device. The
+  panel polls with react-query `refetchInterval`, returning `30000` while `pending`, `5000`
+  while `approved`, and `false` on every other state. That is the project's own polled-state
+  pattern (`app/(dashboard)/import/page.tsx:119`). 30 seconds respects the provider's
+  documented "no more than about once a minute per request" because the browser's poll reads
+  Rentular's own row, not Holosign; the server-side poller is what obeys that limit.
+- **`approved` is short and the landlord has nothing to do in it.** It exists so SIG-16's
+  five visible outcomes are all genuinely visible rather than collapsed into pending, and so
+  a landlord who approved and then reloads is not told they still have to approve. It
+  renders no date, no deadline and no action.
+- **`expired` has two causes and the copy guesses at neither.** The provider's own schema
+  says `expired` covers both the unapproved request and the approved-but-not-collected one,
+  and the response does not say which. The copy names the way forward and stops there.
 - **`expires_at` is never rendered without its status in the same breath.** While `pending`
-  it is the approval deadline and the copy says "approve by". Once approved it is the
-  collection deadline and Rentular, not the landlord, is racing it, so it is not rendered at
-  all. Two different labels, never one shared one.
+  it is the approval deadline and the copy says "approve by". Once `approved` it is the key
+  collection deadline, which is Rentular's race and not the landlord's, so it is not
+  rendered at all. Two different labels, never one shared one, and never a bare date.
 - **A 401 never produces a send error.** It flips the connection to `reconnect_required` and
   the lease panel shows S4. The words "failed", "error" and "try again" do not appear in any
   `reconnect_required` string in any language.
@@ -183,12 +230,13 @@ Rules the executor cannot trade away:
 
 ### The connect confirmation (names the lock before the landlord can decline)
 
-"Connect signing account" does **not** post the request. It opens an `AlertDialog`
+`connectButton` does **not** post the request. It opens an `AlertDialog`
 (`components/ui/alert-dialog.tsx`, precedent `components/CancelMandateDialog.tsx`) whose
-description names the thirty day lock, with actions "Send the request" and "Cancel". This is
-the mechanism SIG-17 asks for: the warning reaches the landlord before they are anywhere
+description is string 2 below, with actions `connectConfirmAction` and `common.cancel`. This
+is the mechanism SIG-17 asks for: the warning reaches the landlord before they are anywhere
 near a Decline button, because the Decline button is on Holosign's page and Rentular cannot
-annotate it.
+annotate it. The same dialog opens from `useOtherEmailButton` and `reconnectButton`, since
+each of those also ends in an approval email with a Decline button on it.
 
 `window.confirm` is not used. `GoCardlessConnectionCard.tsx:108` still uses it; that is the
 older pattern and is not copied.
@@ -202,25 +250,27 @@ waits on the other. Each row is `rounded-lg border p-3` with an icon, the docume
 status badge, and at most one action button, following the letter rows in
 `FormalNotice.tsx`.
 
-| Status | Badge | Icon | Action | Label (en / nl / fr / de) |
-|--------|-------|------|--------|---------------------------|
-| `draft` | `variant="outline"` | `FileText` | "Send for signature" (primary) | Not sent yet / Nog niet verstuurd / Pas encore envoyé / Noch nicht gesendet |
-| `sending` | amber `bg-amber-100 text-amber-800` | `Loader2 animate-spin` | none | Sending / Wordt verstuurd / Envoi en cours / Wird gesendet |
-| `sent` | `variant="secondary"` | `Clock` | "Withdraw" (outline) | Waiting for signatures / Wacht op handtekeningen / En attente de signatures / Wartet auf Unterschriften |
-| `partially_signed` | `variant="secondary"` | `Clock` | "Withdraw" (outline) | Partly signed / Gedeeltelijk getekend / Partiellement signé / Teilweise unterschrieben |
-| `completed` | `variant="default"` | `CheckCircle2` | "Download the signed PDF" (outline) | Signed by everyone / Door iedereen getekend / Signé par tous / Von allen unterschrieben |
-| `send_failed` | `variant="destructive"` | `AlertTriangle` | "Send again" (outline) | Sending did not work / Versturen is niet gelukt / L'envoi n'a pas abouti / Senden hat nicht geklappt |
-| `expired` | `variant="outline"` muted | `Hourglass` | "Send again" (outline) | Expired unsigned / Vervallen zonder handtekening / Expiré sans signature / Ohne Unterschrift abgelaufen |
-| `voided` | `variant="outline"` muted | `CircleSlash` | "Send again" (outline) | Withdrawn / Ingetrokken / Retiré / Zurückgezogen |
+| Status | Badge | Icon | Action | Label key |
+|--------|-------|------|--------|-----------|
+| `draft` | `variant="outline"` | `FileText` | `sendButton`, primary on the agreement row only | `signing.status.draft` |
+| `sending` | amber `bg-amber-100 text-amber-800` | `Loader2 animate-spin` | none | `signing.status.sending` |
+| `sent` | `variant="secondary"` | `Clock` | `withdrawButton` (outline) | `signing.status.sent` |
+| `partially_signed` | `variant="secondary"` | `Clock` | `withdrawButton` (outline) | `signing.status.partially_signed` |
+| `completed` | `variant="default"` | `CheckCircle2` | `downloadButton` (outline) | `signing.status.completed` |
+| `send_failed` | `variant="destructive"` | `AlertTriangle` | `sendAgainButton` (outline) | `signing.status.send_failed` |
+| `expired` | `variant="outline"` muted | `Hourglass` | `sendAgainButton` (outline) | `signing.status.expired` |
+| `voided` | `variant="outline"` muted | `CircleSlash` | `sendAgainButton` (outline) | `signing.status.voided` |
 
-Supporting detail, `text-xs text-muted-foreground`, one line under the status:
+Supporting detail, `text-xs text-muted-foreground`, under the status. Keys and copy are in
+the catalogue below.
 
-- `sent` and `partially_signed`: who has signed and who has not, by name, plus the expiry
-  date through `formatDate()` so it reads dd/mm/yyyy.
-- `completed`: the signature-type line (below) and the completion date.
-- `expired`: the date it expired.
-- `send_failed`: the mapped error copy for the stored `code`, never the provider's message
-  text.
+| Status | Detail lines |
+|--------|--------------|
+| `sent`, `partially_signed` | `signedBy` and `awaitingFrom` by name, then `expiresOn` |
+| `completed` | `completedOn`, then `signatureType` |
+| `expired` | `expiredOn` |
+| `voided` | nothing. The status word carries it |
+| `send_failed` | the mapped `signing.errors.*` copy for the stored `code`, never the provider's message text |
 
 **The download comes from Rentular, not Holosign.** The button fetches
 `GET /api/v1/leases/:id/signing/:documentId/pdf` with `credentials: "include"`, takes the
@@ -266,15 +316,16 @@ line prevents.
 
 **The same clause shows three different verdicts.** A blanket pet ban is `void` in Brussels
 for leases signed or renewed from 1 November 2024 and `permitted_unenforceable` in Flanders
-and Wallonia. The UI makes that legible by naming the region in the badge's own row heading,
-not only in the reason: the clause list carries a one-line subheading
-"Verdicts for {region}, {leaseType}" above it, so a landlord comparing two leases sees why
-the same sentence behaves differently. Verdict copy is region-specific text, never one
-sentence with the region interpolated into it.
+and Wallonia. The UI makes that legible with `signing.clauses.verdictsFor`, a one-line
+subheading above the list naming this lease's region and type, so a landlord comparing two
+leases sees why the same sentence behaves differently. Verdict reason copy is region-specific
+text under a region-keyed message id, never one sentence with the region interpolated into
+it.
 
 Row ordering: `enforceable` first, then `permitted_unenforceable`, then `void`. Within a
-group, catalogue order. The void group carries its own `Separator` and a subheading so it
-reads as a closed section rather than as more of the same list.
+group, catalogue order. The void group carries its own `Separator` and the
+`signing.clauses.unavailableHeading` subheading, so it reads as a closed section rather than
+as more of the same list.
 
 ---
 
@@ -282,9 +333,8 @@ reads as a closed section rather than as more of the same list.
 
 The agreement dialog offers two routes through a `RadioGroup`
 (`components/ui/radio-group.tsx`, precedent `components/PaymentMethodRadioGroup.tsx`):
-"Generate from this lease" (default) and "Upload my own agreement". Clause toggles render
-only under the generate route. The key receipt dialog (S3b) has neither route choice nor
-clauses.
+`routeGenerate` (default) and `routeUpload`. Clause toggles render only under the generate
+route. The key receipt dialog (S3b) has neither route choice nor clauses.
 
 The drop zone copies `EnableBankingWizard.tsx:440-468` exactly: a `border-2 border-dashed
 rounded-xl p-6` target with drag handlers, an `Upload` icon, and a `label` wrapping an
@@ -292,16 +342,29 @@ rounded-xl p-6` target with drag handlers, an `Upload` icon, and a `label` wrapp
 
 - `accept="application/pdf,.pdf"`.
 - The chosen-file icon stays `text-muted-foreground`. No green. Accent is reserved.
-- A standing hint line, always visible, not only after a rejection: PDF only, 4 MB at most.
+- `signing.upload.limits` is a standing hint line, always visible, not only after a rejection.
 
 Client-side checks before any upload starts, so the landlord gets the answer immediately:
 file size against 4,000,000 bytes, and the `.pdf` extension. The server re-checks both plus
-the `%PDF-` magic bytes, and the server's answer is authoritative. Both sides use the same
-four copy keys.
+the `%PDF-` magic bytes, whether the PDF is encrypted, and the size again **after** the
+signature page has been appended. The server's answer is authoritative, and both sides read
+the same five keys:
 
-A note under the drop zone states what happens to the file, because it is not obvious:
-Rentular appends its own signature page to the upload rather than placing fields on the
-landlord's last page. One sentence, `text-xs text-muted-foreground`.
+| Case | Key |
+|------|-----|
+| Nothing picked | `signing.errors.NO_FILE` |
+| Not a PDF, by extension or by magic bytes | `signing.errors.INVALID_UPLOAD` |
+| Over 4,000,000 bytes as uploaded | `signing.errors.FILE_TOO_LARGE` |
+| Under the ceiling, over it once the signature page is appended | `signing.errors.FILE_TOO_LARGE_AFTER_SIGNATURE_PAGE` |
+| Password protected | `signing.errors.ENCRYPTED_PDF` |
+
+That fourth case is the one that otherwise reads as a Rentular bug: a 3.9 MB file passes the
+client check, the landlord watches it upload, and the send fails on a number they already
+satisfied. It gets its own message rather than reusing `FILE_TOO_LARGE`, which would tell
+them something they can see is untrue.
+
+`signing.upload.signaturePageNote` sits under the drop zone in `text-xs text-muted-foreground`
+and says what happens to the file, because it is not obvious.
 
 ---
 
@@ -312,83 +375,308 @@ connection UI (`settings.goCardlessConnect`) sets this and the signing namespace
 `formalNotice` mixes `je` and `u` in Dutch; that inconsistency is not copied.
 
 Namespace: `signing.*` in `apps/web/messages/{en,nl,fr,de}/common.json`, with
-`signing.connect.*`, `signing.documents.*`, `signing.status.*`, `signing.clauses.*`,
-`signing.verdict.*`, `signing.upload.*`, `signing.errors.*`.
+`signing.common.*`, `signing.connect.*`, `signing.documents.*`, `signing.status.*`,
+`signing.send.*`, `signing.clauses.*`, `signing.verdict.*`, `signing.upload.*`,
+`signing.paste.*`, `signing.errors.*`. One key lives outside it: `settings.signingTab`, with
+the other tab labels.
 
-| Element | Copy |
-|---------|------|
-| Primary CTA, S1 | Connect signing account / Ondertekenaccount koppelen / Connecter le compte de signature / Signaturkonto verbinden |
-| Primary CTA, S3 and S3b | Send for signature / Versturen ter ondertekening / Envoyer pour signature / Zur Unterschrift senden |
-| Empty state heading, S2 | Nothing sent for signature yet |
-| Empty state body, S2 | Rentular writes the rental agreement and the key receipt from this lease. Connect your signing account once and you can send both from here. (links to the settings signing tab when not connected) |
-| Error state | Keyed by provider `code`, table below |
-| Destructive confirmation 1 | Withdraw the document: see below |
-| Destructive confirmation 2 | Disconnect the signing account: see below |
+### Short labels
 
-### The eight strings where wording is a legal or honesty requirement
+| Key | en | nl | fr | de |
+|-----|----|----|----|-----|
+| `settings.signingTab` | Signing | Ondertekenen | Signature | Unterschrift |
+| `common.cancel` | Cancel | Annuleren | Annuler | Abbrechen |
+| `common.close` | Close | Sluiten | Fermer | Schließen |
+| `connect.title` | Signing account | Ondertekenaccount | Compte de signature | Signaturkonto |
+| `connect.connectButton` | Connect signing account | Ondertekenaccount koppelen | Connecter le compte de signature | Signaturkonto verbinden |
+| `connect.connectConfirmTitle` | Send the connection request? | De koppelingsaanvraag versturen? | Envoyer la demande de connexion ? | Verbindungsanfrage senden? |
+| `connect.connectConfirmAction` | Send the request | Aanvraag versturen | Envoyer la demande | Anfrage senden |
+| `connect.pending` | Waiting for your approval | Wacht op je goedkeuring | En attente de votre approbation | Wartet auf Ihre Zustimmung |
+| `connect.askAgainButton` | Ask again | Opnieuw vragen | Redemander | Erneut fragen |
+| `connect.approved` | Approved. Rentular is finishing the connection. | Goedgekeurd. Rentular maakt de koppeling af. | Approuvé. Rentular termine la connexion. | Zugestimmt. Rentular schließt die Verbindung ab. |
+| `connect.connected` | Connected | Gekoppeld | Connecté | Verbunden |
+| `connect.connectedSince` | Connected on | Gekoppeld op | Connecté le | Verbunden am |
+| `connect.requestLabel` | Request | Aanvraag | Demande | Anfrage |
+| `connect.declinedTitle` | You declined this connection | Je hebt deze koppeling geweigerd | Vous avez refusé cette connexion | Sie haben diese Verbindung abgelehnt |
+| `connect.useOtherEmailButton` | Use a different email address | Een ander e-mailadres gebruiken | Utiliser une autre adresse e-mail | Andere E-Mail-Adresse verwenden |
+| `connect.expiredTitle` | The request lapsed | De aanvraag is vervallen | La demande a expiré | Die Anfrage ist verfallen |
+| `connect.reconnectTitle` | Connect your signing account again | Koppel je ondertekenaccount opnieuw | Reconnectez votre compte de signature | Verbinden Sie Ihr Signaturkonto erneut |
+| `connect.reconnectButton` | Connect again | Opnieuw koppelen | Reconnecter | Erneut verbinden |
+| `connect.disconnectButton` | Disconnect | Ontkoppelen | Déconnecter | Trennen |
+| `connect.disconnectTitle` | Disconnect the signing account? | Het ondertekenaccount ontkoppelen? | Déconnecter le compte de signature ? | Signaturkonto trennen? |
+| `connect.disconnectAction` | Disconnect | Ontkoppelen | Déconnecter | Trennen |
+| `documents.title` | Documents for signature | Documenten ter ondertekening | Documents à signer | Dokumente zur Unterschrift |
+| `documents.agreementName` | Rental agreement | Huurovereenkomst | Contrat de bail | Mietvertrag |
+| `documents.keyReceiptName` | Key receipt | Sleutelontvangstbewijs | Reçu de remise des clés | Schlüsselübergabebestätigung |
+| `documents.sendButton` | Send for signature | Versturen ter ondertekening | Envoyer pour signature | Zur Unterschrift senden |
+| `documents.sendAgainButton` | Send again | Opnieuw versturen | Renvoyer | Erneut senden |
+| `documents.withdrawButton` | Withdraw | Intrekken | Retirer | Zurückziehen |
+| `documents.downloadButton` | Download the signed PDF | Getekende PDF downloaden | Télécharger le PDF signé | Signiertes PDF herunterladen |
+| `documents.openSettings` | Open signing settings | Instellingen voor ondertekenen openen | Ouvrir les réglages de signature | Signatur-Einstellungen öffnen |
+| `documents.withdrawAgreementTitle` | Withdraw the rental agreement? | De huurovereenkomst intrekken? | Retirer le contrat de bail ? | Den Mietvertrag zurückziehen? |
+| `documents.withdrawKeyReceiptTitle` | Withdraw the key receipt? | Het sleutelontvangstbewijs intrekken? | Retirer le reçu de remise des clés ? | Die Schlüsselübergabebestätigung zurückziehen? |
+| `documents.withdrawAction` | Withdraw the document | Document intrekken | Retirer le document | Dokument zurückziehen |
+| `status.draft` | Not sent yet | Nog niet verstuurd | Pas encore envoyé | Noch nicht gesendet |
+| `status.sending` | Sending | Wordt verstuurd | Envoi en cours | Wird gesendet |
+| `status.sent` | Waiting for signatures | Wacht op handtekeningen | En attente de signatures | Wartet auf Unterschriften |
+| `status.partially_signed` | Partly signed | Gedeeltelijk getekend | Partiellement signé | Teilweise unterschrieben |
+| `status.completed` | Signed by everyone | Door iedereen getekend | Signé par tous | Von allen unterschrieben |
+| `status.send_failed` | Sending did not work | Versturen is niet gelukt | L'envoi n'a pas abouti | Senden hat nicht geklappt |
+| `status.expired` | Expired unsigned | Vervallen zonder handtekening | Expiré sans signature | Ohne Unterschrift abgelaufen |
+| `status.voided` | Withdrawn | Ingetrokken | Retiré | Zurückgezogen |
+| `send.agreementDialogTitle` | Send the rental agreement | De huurovereenkomst versturen | Envoyer le contrat de bail | Den Mietvertrag senden |
+| `send.keyReceiptDialogTitle` | Send the key receipt | Het sleutelontvangstbewijs versturen | Envoyer le reçu de remise des clés | Die Schlüsselübergabebestätigung senden |
+| `send.routeGenerate` | Generate from this lease | Opstellen uit dit contract | Générer à partir de ce bail | Aus diesem Vertrag erstellen |
+| `send.routeUpload` | Upload my own agreement | Mijn eigen overeenkomst opladen | Téléverser mon propre contrat | Eigenen Vertrag hochladen |
+| `send.sendButton` | Send for signature | Versturen ter ondertekening | Envoyer pour signature | Zur Unterschrift senden |
+| `send.sending` | Sending... | Bezig met versturen... | Envoi en cours... | Wird gesendet... |
+| `clauses.heading` | Optional clauses | Optionele clausules | Clauses optionnelles | Optionale Klauseln |
+| `clauses.unavailableHeading` | Not available on this lease | Niet mogelijk op dit contract | Impossible sur ce bail | Bei diesem Vertrag nicht möglich |
+| `verdict.enforceable` | Enforceable | Afdwingbaar | Opposable | Durchsetzbar |
+| `verdict.permitted_unenforceable` | Allowed, not enforceable | Toegelaten, niet afdwingbaar | Autorisée, non opposable | Zulässig, nicht durchsetzbar |
+| `verdict.void` | Not allowed on this lease | Niet toegelaten op dit contract | Non autorisée sur ce bail | Bei diesem Vertrag nicht zulässig |
+| `upload.drop` | Drop your PDF here | Sleep je PDF hierheen | Déposez votre PDF ici | PDF hier ablegen |
+| `upload.pick` | or pick a file | of kies een bestand | ou choisissez un fichier | oder Datei auswählen |
+| `upload.fileChosen` | {name} chosen | {name} gekozen | {name} sélectionné | {name} ausgewählt |
+| `paste.fieldLabel` | Holosign API key | Holosign API-sleutel | Clé API Holosign | Holosign-API-Schlüssel |
+| `paste.saveButton` | Save the key | Sleutel bewaren | Enregistrer la clé | Schlüssel speichern |
 
-All four languages given, because these are the ones a translator must not improvise.
+### Sentences
 
-**1. The signature type (SIG-08).** Shown under a `completed` document and in the connected
-state of S1.
+Numbered so the state tables and the error table can point at them. Every one is given in all
+four languages.
+
+**1. The signature type (SIG-08).** Key `signing.signatureType`. Shown under a `completed`
+document on S2 and in the `connected` state of S1.
 
 - en: Advanced electronic signature, with a SHA-256 certificate of completion and an audit trail.
-- nl: Geavanceerde elektronische handtekening, met een SHA-256-certificaat en een audittrail.
-- fr: Signature électronique avancée, avec un certificat SHA-256 et une piste d'audit.
+- nl: Geavanceerde elektronische handtekening, met een SHA-256-voltooiingscertificaat en een audittrail.
+- fr: Signature électronique avancée, avec un certificat de finalisation SHA-256 et une piste d'audit.
 - de: Fortgeschrittene elektronische Signatur, mit einem SHA-256-Abschlusszertifikat und einem Prüfpfad.
 
-**2. The thirty day decline lock, before the landlord can decline (SIG-17).** The
-`AlertDialog` description on "Connect signing account".
+**2. The thirty day decline lock, before the landlord can decline (SIG-17).** Key
+`signing.connect.connectConfirmBody`. The `AlertDialog` description on `connectButton`,
+`reconnectButton` and `useOtherEmailButton`.
 
 - en: Holosign will email you at {email}. Approving connects your account and Rentular collects the key itself. If you click Decline in that email, Holosign locks your address for thirty days, and neither Rentular nor Holosign can lift that. Not sure? Close the email instead.
 - nl: Holosign stuurt je een e-mail op {email}. Keur je goed, dan is je account gekoppeld en haalt Rentular de sleutel zelf op. Klik je in die e-mail op Weigeren, dan blokkeert Holosign je adres dertig dagen lang, en noch Rentular noch Holosign kan dat ongedaan maken. Twijfel je? Sluit de e-mail dan gewoon.
 - fr: Holosign vous enverra un e-mail à {email}. Si vous approuvez, votre compte est connecté et Rentular récupère la clé lui-même. Si vous cliquez sur Refuser dans cet e-mail, Holosign bloque votre adresse pendant trente jours, et ni Rentular ni Holosign ne peut lever ce blocage. En cas de doute, fermez simplement l'e-mail.
 - de: Holosign schickt Ihnen eine E-Mail an {email}. Mit Ihrer Zustimmung ist Ihr Konto verbunden und Rentular holt den Schlüssel selbst ab. Klicken Sie in dieser E-Mail auf Ablehnen, sperrt Holosign Ihre Adresse dreißig Tage lang, und weder Rentular noch Holosign kann das aufheben. Im Zweifel schließen Sie die E-Mail einfach.
 
-**3. No approval email: a retry, not a failure (SIG-17).** Shown inside the `pending` state,
-always, not only after a wait.
+**3. No approval email: a retry, not a failure (SIG-17).** Key
+`signing.connect.pendingNoEmail`. Shown inside `pending`, always, not only after a wait.
 
 - en: No email yet? Holosign does not tell us whether it went out, and it holds back anything over twenty five a day across all of Rentular. Check your spam folder, then ask again tomorrow. Do not click Decline.
 - nl: Nog geen e-mail? Holosign laat ons niet weten of die verstuurd is, en houdt alles boven vijfentwintig per dag voor heel Rentular tegen. Kijk in je spam en vraag het morgen opnieuw. Klik zeker niet op Weigeren.
 - fr: Pas encore d'e-mail ? Holosign ne nous dit pas s'il est parti, et retient tout ce qui dépasse vingt-cinq par jour pour l'ensemble de Rentular. Regardez dans vos spams, puis redemandez demain. Ne cliquez surtout pas sur Refuser.
 - de: Noch keine E-Mail? Holosign teilt uns nicht mit, ob sie rausgegangen ist, und hält alles über fünfundzwanzig pro Tag für ganz Rentular zurück. Sehen Sie im Spam nach und fragen Sie morgen erneut. Klicken Sie auf keinen Fall auf Ablehnen.
 
-**4. Reconnect, never a failed send (SIG-15).** The S4 banner and the
-`reconnect_required` state.
+**4. Reconnect, never a failed send (SIG-15).** Key `signing.connect.reconnectBody`. The S4
+banner and the `reconnect_required` state.
 
 - en: Your signing account is no longer connected. Nothing was sent. Connect again and the document goes out unchanged.
 - nl: Je ondertekenaccount is niet meer gekoppeld. Er is niets verstuurd. Koppel opnieuw, dan gaat het document ongewijzigd de deur uit.
 - fr: Votre compte de signature n'est plus connecté. Rien n'a été envoyé. Reconnectez-le et le document partira tel quel.
 - de: Ihr Signaturkonto ist nicht mehr verbunden. Es wurde nichts gesendet. Verbinden Sie erneut, dann geht das Dokument unverändert raus.
 
-**5. Quota, naming the quota and the period (SIG-07).** Never "upgrade to send", never a
-paid-feature gate.
+**5. Quota, naming the quota and the period (SIG-07).** Key
+`signing.errors.QUOTA_EXCEEDED`. Never "upgrade to send", never a paid-feature gate, and no
+reset date: the pinned spec calls it a "monthly document-send allowance" and states no reset
+day anywhere, so Rentular does not invent one.
 
-- en: You have used all five documents on your Holosign free plan this month. The counter goes back to zero on the first of next month. The monthly number is set in your own Holosign account.
-- nl: Je hebt deze maand alle vijf documenten van je gratis Holosign-abonnement gebruikt. De teller gaat op de eerste van volgende maand terug naar nul. Het maandelijkse aantal stel je in je eigen Holosign-account in.
-- fr: Vous avez utilisé les cinq documents de votre plan gratuit Holosign ce mois-ci. Le compteur repart à zéro le premier du mois prochain. Le quota mensuel se règle dans votre propre compte Holosign.
-- de: Sie haben diesen Monat alle fünf Dokumente Ihres kostenlosen Holosign-Tarifs verbraucht. Der Zähler beginnt am Ersten des nächsten Monats wieder bei null. Das monatliche Kontingent stellen Sie in Ihrem eigenen Holosign-Konto ein.
+- en: You have used all five documents your Holosign free plan allows in a month. Nothing was sent. The plan itself is changed in your own Holosign account, not in Rentular.
+- nl: Je hebt alle vijf documenten gebruikt die je gratis Holosign-abonnement per maand toelaat. Er is niets verstuurd. Het abonnement zelf wijzig je in je eigen Holosign-account, niet in Rentular.
+- fr: Vous avez utilisé les cinq documents que votre plan gratuit Holosign autorise par mois. Rien n'a été envoyé. Le plan lui-même se change dans votre propre compte Holosign, pas dans Rentular.
+- de: Sie haben alle fünf Dokumente verbraucht, die Ihr kostenloser Holosign-Tarif pro Monat erlaubt. Es wurde nichts gesendet. Den Tarif selbst ändern Sie in Ihrem eigenen Holosign-Konto, nicht in Rentular.
 
-**6. Withdraw a sent document.** `AlertDialog`, destructive action.
+**6a. Withdraw the rental agreement.** Key
+`signing.documents.withdrawAgreementBody`, under the title
+`documents.withdrawAgreementTitle`. `AlertDialog`, destructive action
+`documents.withdrawAction`. The title asks the question, so the body does not repeat it.
 
-- en: Withdraw the rental agreement? The signing link stops working for anyone who has not signed yet. Signatures already given stay in your Holosign audit trail, and this document still counts against your five for this month. Sending it again starts a new one. / Action label: Withdraw the document
-- nl: De huurovereenkomst intrekken? De ondertekenlink werkt niet meer voor wie nog niet getekend heeft. Handtekeningen die al gezet zijn, blijven in je audittrail bij Holosign staan, en dit document blijft meetellen voor je vijf van deze maand. Opnieuw versturen start een nieuw document. / Actie: Document intrekken
-- fr: Retirer le contrat de bail ? Le lien de signature cesse de fonctionner pour ceux qui n'ont pas encore signé. Les signatures déjà données restent dans votre piste d'audit chez Holosign, et ce document reste compté dans vos cinq du mois. Un nouvel envoi crée un nouveau document. / Action : Retirer le document
-- de: Den Mietvertrag zurückziehen? Der Signaturlink funktioniert nicht mehr für alle, die noch nicht unterschrieben haben. Bereits geleistete Unterschriften bleiben in Ihrem Prüfpfad bei Holosign, und dieses Dokument zählt weiterhin zu Ihren fünf in diesem Monat. Ein erneutes Senden erzeugt ein neues Dokument. / Aktion: Dokument zurückziehen
+- en: The signing link stops working for anyone who has not signed yet. Signatures already given stay in your Holosign audit trail. Sending it again is a new send, so it uses another of the documents your monthly allowance covers.
+- nl: De ondertekenlink werkt niet meer voor wie nog niet getekend heeft. Handtekeningen die al gezet zijn, blijven in je audittrail bij Holosign staan. Opnieuw versturen is een nieuwe verzending en gebruikt dus nog een document van je maandelijkse aantal.
+- fr: Le lien de signature cesse de fonctionner pour ceux qui n'ont pas encore signé. Les signatures déjà données restent dans votre piste d'audit chez Holosign. Un nouvel envoi est un envoi de plus et consomme donc un document supplémentaire de votre quota mensuel.
+- de: Der Signaturlink funktioniert nicht mehr für alle, die noch nicht unterschrieben haben. Bereits geleistete Unterschriften bleiben in Ihrem Prüfpfad bei Holosign. Erneutes Senden ist ein neuer Versand und verbraucht daher ein weiteres Dokument Ihres monatlichen Kontingents.
 
-**7. Disconnect the signing account.** `AlertDialog`, destructive action.
+**6b. Withdraw the key receipt.** Key `signing.documents.withdrawKeyReceiptBody`, under the
+title `documents.withdrawKeyReceiptTitle`. Same dialog, same destructive action, different
+subject and one extra consequence: the keys have usually already changed hands, so what is
+being withdrawn is the only signed record that they did.
 
-- en: Disconnect the signing account? Documents already sent keep running at Holosign and stay in your account there. Rentular can send nothing until you connect again, and connecting again means another approval email. / Action label: Disconnect
-- nl: Het ondertekenaccount ontkoppelen? Documenten die al verstuurd zijn, lopen gewoon door bij Holosign en blijven in je account daar staan. Rentular kan niets meer versturen tot je opnieuw koppelt, en opnieuw koppelen betekent opnieuw een goedkeuringsmail. / Actie: Ontkoppelen
-- fr: Déconnecter le compte de signature ? Les documents déjà envoyés continuent chez Holosign et restent dans votre compte là-bas. Rentular ne peut plus rien envoyer jusqu'à une nouvelle connexion, et se reconnecter demande un nouvel e-mail d'approbation. / Action : Déconnecter
-- de: Das Signaturkonto trennen? Bereits gesendete Dokumente laufen bei Holosign weiter und bleiben dort in Ihrem Konto. Rentular kann nichts mehr senden, bis Sie erneut verbinden, und das erfordert eine neue Zustimmungs-E-Mail. / Aktion: Trennen
+- en: The signing link stops working for anyone who has not signed yet, and this lease is left with no signed record of the handover. Signatures already given stay in your Holosign audit trail. Sending it again is a new send, so it uses another of the documents your monthly allowance covers.
+- nl: De ondertekenlink werkt niet meer voor wie nog niet getekend heeft, en dit contract blijft zonder getekend bewijs van de overdracht achter. Handtekeningen die al gezet zijn, blijven in je audittrail bij Holosign staan. Opnieuw versturen is een nieuwe verzending en gebruikt dus nog een document van je maandelijkse aantal.
+- fr: Le lien de signature cesse de fonctionner pour ceux qui n'ont pas encore signé, et ce bail se retrouve sans preuve signée de la remise. Les signatures déjà données restent dans votre piste d'audit chez Holosign. Un nouvel envoi est un envoi de plus et consomme donc un document supplémentaire de votre quota mensuel.
+- de: Der Signaturlink funktioniert nicht mehr für alle, die noch nicht unterschrieben haben, und zu diesem Vertrag bleibt kein unterschriebener Nachweis der Übergabe. Bereits geleistete Unterschriften bleiben in Ihrem Prüfpfad bei Holosign. Erneutes Senden ist ein neuer Versand und verbraucht daher ein weiteres Dokument Ihres monatlichen Kontingents.
 
-**8. Declined, with the lock date.**
+**7. Disconnect the signing account.** Key `signing.connect.disconnectBody`.
+
+- en: Disconnect the signing account? Documents already sent keep running at Holosign and stay in your account there. Rentular can send nothing until you connect again, and connecting again means another approval email.
+- nl: Het ondertekenaccount ontkoppelen? Documenten die al verstuurd zijn, lopen gewoon door bij Holosign en blijven in je account daar staan. Rentular kan niets meer versturen tot je opnieuw koppelt, en opnieuw koppelen betekent opnieuw een goedkeuringsmail.
+- fr: Déconnecter le compte de signature ? Les documents déjà envoyés continuent chez Holosign et restent dans votre compte là-bas. Rentular ne peut plus rien envoyer jusqu'à une nouvelle connexion, et se reconnecter demande un nouvel e-mail d'approbation.
+- de: Das Signaturkonto trennen? Bereits gesendete Dokumente laufen bei Holosign weiter und bleiben dort in Ihrem Konto. Rentular kann nichts mehr senden, bis Sie erneut verbinden, und das erfordert eine neue Zustimmungs-E-Mail.
+
+**8. Declined, with the lock date.** Key `signing.connect.declinedBody`.
 
 - en: You declined the connection on {declinedAt}. Holosign keeps that address locked until {lockedUntil} and nobody can shorten it, not Rentular and not Holosign. Ask again from {lockedUntil}, or connect a different email address now.
 - nl: Je hebt de koppeling geweigerd op {declinedAt}. Holosign houdt dat adres geblokkeerd tot {lockedUntil} en niemand kan dat inkorten, Rentular niet en Holosign niet. Vraag het opnieuw vanaf {lockedUntil}, of koppel nu een ander e-mailadres.
 - fr: Vous avez refusé la connexion le {declinedAt}. Holosign garde cette adresse bloquée jusqu'au {lockedUntil} et personne ne peut raccourcir ce délai, ni Rentular ni Holosign. Redemandez à partir du {lockedUntil}, ou connectez une autre adresse e-mail dès maintenant.
 - de: Sie haben die Verbindung am {declinedAt} abgelehnt. Holosign hält diese Adresse bis zum {lockedUntil} gesperrt, und niemand kann das verkürzen, weder Rentular noch Holosign. Fragen Sie ab {lockedUntil} erneut, oder verbinden Sie jetzt eine andere E-Mail-Adresse.
+
+**9. The request lapsed (SIG-16).** Key `signing.connect.expiredBody`. Covers both causes
+without guessing between them, because the provider's own schema says `expired` means either
+and the response does not say which.
+
+- en: Nobody approved this request within the seven days Holosign allows, so it has lapsed. Nothing is locked and nothing went wrong. Ask again and a fresh email goes out.
+- nl: Deze aanvraag is binnen de zeven dagen die Holosign toestaat niet goedgekeurd en is daardoor vervallen. Er is niets geblokkeerd en er is niets misgegaan. Vraag opnieuw, dan gaat er een nieuwe e-mail de deur uit.
+- fr: Cette demande n'a pas été approuvée dans les sept jours accordés par Holosign, elle a donc expiré. Rien n'est bloqué et rien n'a mal tourné. Redemandez et un nouvel e-mail partira.
+- de: Diese Anfrage wurde nicht innerhalb der sieben Tage genehmigt, die Holosign einräumt, und ist deshalb verfallen. Nichts ist gesperrt und nichts ist schiefgelaufen. Fragen Sie erneut, dann geht eine neue E-Mail raus.
+
+**10. What the connection is for.** Key `signing.connect.intro`, the `CardDescription` on S1.
+
+- en: Rentular sends the rental agreement and the key receipt from your own Holosign account. Rentular signs nothing on your behalf and sends nothing from its own account. Your tenants need no account at all: they sign in the browser from an email link.
+- nl: Rentular verstuurt de huurovereenkomst en het sleutelontvangstbewijs vanuit je eigen Holosign-account. Rentular tekent niets in jouw plaats en verstuurt niets vanuit zijn eigen account. Je huurders hebben helemaal geen account nodig: ze tekenen in de browser via een link in een e-mail.
+- fr: Rentular envoie le contrat de bail et le reçu de remise des clés depuis votre propre compte Holosign. Rentular ne signe rien à votre place et n'envoie rien depuis son propre compte. Vos locataires n'ont besoin d'aucun compte : ils signent dans le navigateur à partir d'un lien reçu par e-mail.
+- de: Rentular sendet den Mietvertrag und die Schlüsselübergabebestätigung aus Ihrem eigenen Holosign-Konto. Rentular unterschreibt nichts in Ihrem Namen und sendet nichts aus dem eigenen Konto. Ihre Mieter brauchen gar kein Konto: Sie unterschreiben im Browser über einen Link in einer E-Mail.
+
+**11. Not connected yet.** Keys `signing.connect.notConnected` (first line) and
+`signing.connect.notConnectedHelp` (the rest).
+
+- en: You have not connected a signing account yet. / Rentular asks Holosign to connect you, Holosign emails you to approve, and that is the whole of your part. You never see or copy a key. No Holosign account yet? Approving gets you a free one.
+- nl: Je hebt nog geen ondertekenaccount gekoppeld. / Rentular vraagt Holosign om de koppeling, Holosign stuurt je een e-mail om goed te keuren, en daar houdt jouw deel op. Je krijgt nooit een sleutel te zien en kopieert er ook geen. Nog geen Holosign-account? Door goed te keuren krijg je er gratis een.
+- fr: Vous n'avez pas encore connecté de compte de signature. / Rentular demande la connexion à Holosign, Holosign vous envoie un e-mail à approuver, et votre part s'arrête là. Vous ne voyez jamais de clé et n'en copiez aucune. Pas encore de compte Holosign ? En approuvant, vous en obtenez un gratuit.
+- de: Sie haben noch kein Signaturkonto verbunden. / Rentular bittet Holosign um die Verbindung, Holosign schickt Ihnen eine E-Mail zur Zustimmung, und damit ist Ihr Teil erledigt. Einen Schlüssel bekommen Sie nie zu sehen und kopieren auch keinen. Noch kein Holosign-Konto? Mit der Zustimmung bekommen Sie ein kostenloses.
+
+**12. Pending detail.** Keys `signing.connect.pendingSentTo` and
+`signing.connect.pendingApproveBy`.
+
+- en: Holosign emailed {email}. / Approve by {date}. After that the request lapses and you can ask again.
+- nl: Holosign heeft een e-mail gestuurd naar {email}. / Keur goed tegen {date}. Daarna vervalt de aanvraag en kun je opnieuw vragen.
+- fr: Holosign a envoyé un e-mail à {email}. / Approuvez avant le {date}. Passé ce délai, la demande expire et vous pouvez redemander.
+- de: Holosign hat eine E-Mail an {email} geschickt. / Stimmen Sie bis zum {date} zu. Danach verfällt die Anfrage und Sie können erneut fragen.
+
+**13. Ask again is not available today.** Key `signing.connect.askAgainTomorrow`, the hint
+under the disabled `askAgainButton` in `pending`. The provider states that repeating an open
+request the same day returns the same request and sends no second email, while an email held
+back by the daily cap is sent on a repeat a day later.
+
+- en: Asking again today changes nothing, because Holosign returns the same request and sends no second email. From tomorrow a repeat does send one.
+- nl: Vandaag opnieuw vragen verandert niets: Holosign geeft dezelfde aanvraag terug en stuurt geen tweede e-mail. Vanaf morgen levert een herhaling er wel een op.
+- fr: Redemander aujourd'hui ne change rien : Holosign renvoie la même demande et n'envoie pas de deuxième e-mail. À partir de demain, une nouvelle demande en envoie bien un.
+- de: Heute erneut zu fragen ändert nichts: Holosign gibt dieselbe Anfrage zurück und schickt keine zweite E-Mail. Ab morgen löst eine Wiederholung eine neue E-Mail aus.
+
+**14. Empty state on S2.** Keys `signing.documents.emptyHeading` and
+`signing.documents.emptyBody`. Shown when neither document has ever been sent.
+
+- en: Nothing sent for signature yet / Rentular writes the rental agreement and the key receipt from this lease, or you upload an agreement you already have. Both go out separately, and your tenant signs in the browser without an account.
+- nl: Nog niets ter ondertekening verstuurd / Rentular stelt de huurovereenkomst en het sleutelontvangstbewijs op uit dit contract, of je laadt een overeenkomst op die je al hebt. Ze gaan los van elkaar de deur uit en je huurder tekent in de browser, zonder account.
+- fr: Rien n'a encore été envoyé pour signature / Rentular rédige le contrat de bail et le reçu de remise des clés à partir de ce bail, ou vous téléversez un contrat que vous avez déjà. Les deux partent séparément et votre locataire signe dans le navigateur, sans compte.
+- de: Noch nichts zur Unterschrift gesendet / Rentular erstellt den Mietvertrag und die Schlüsselübergabebestätigung aus diesem Vertrag, oder Sie laden einen Vertrag hoch, den Sie schon haben. Beide gehen getrennt raus, und Ihr Mieter unterschreibt im Browser, ohne Konto.
+
+**15. Not connected, seen from the lease page.** Key
+`signing.documents.notConnectedHint`, shown in place of the send buttons, with
+`documents.openSettings` as the link beneath it (precedent: `formalNotice.openSettings`).
+
+- en: Connect your signing account once and you can send both documents from here.
+- nl: Koppel je ondertekenaccount één keer, dan verstuur je beide documenten vanaf hier.
+- fr: Connectez votre compte de signature une fois et vous enverrez les deux documents d'ici.
+- de: Verbinden Sie Ihr Signaturkonto einmal, dann senden Sie beide Dokumente von hier aus.
+
+**16. The S2 detail lines.** Keys `signedBy`, `awaitingFrom`, `expiresOn`, `expiredOn` and
+`completedOn` under `signing.documents.*`. Dates go through `formatDate()`.
+
+| Key | en | nl | fr | de |
+|-----|----|----|----|-----|
+| `signedBy` | Signed: {names} | Getekend: {names} | Signé : {names} | Unterschrieben: {names} |
+| `awaitingFrom` | Still to sign: {names} | Moet nog tekenen: {names} | Doit encore signer : {names} | Muss noch unterschreiben: {names} |
+| `expiresOn` | The signing link expires on {date}. | De ondertekenlink vervalt op {date}. | Le lien de signature expire le {date}. | Der Signaturlink läuft am {date} ab. |
+| `expiredOn` | Expired on {date} with nobody signed. | Vervallen op {date}, niemand had getekend. | Expiré le {date}, personne n'avait signé. | Am {date} abgelaufen, niemand hatte unterschrieben. |
+| `completedOn` | Signed by everyone on {date}. | Door iedereen getekend op {date}. | Signé par tous le {date}. | Am {date} von allen unterschrieben. |
+
+**17. The send dialogs.** Keys `signing.send.agreementDialogDescription`,
+`keyReceiptDialogDescription`, `routeGenerateHint` and `routeUploadHint`.
+
+| Key | en | nl | fr | de |
+|-----|----|----|----|-----|
+| `agreementDialogDescription` | Your tenant gets an email link and signs in the browser. You sign too, and the signed PDF comes back here. | Je huurder krijgt een link per e-mail en tekent in de browser. Jij tekent ook, en de getekende PDF komt hier terug. | Votre locataire reçoit un lien par e-mail et signe dans le navigateur. Vous signez aussi, et le PDF signé revient ici. | Ihr Mieter erhält einen Link per E-Mail und unterschreibt im Browser. Sie unterschreiben ebenfalls, und das signierte PDF kommt hierher zurück. |
+| `keyReceiptDialogDescription` | Rentular writes the key receipt from this lease: which keys, how many, and the date they changed hands. | Rentular stelt het sleutelontvangstbewijs op uit dit contract: welke sleutels, hoeveel, en op welke datum ze zijn overhandigd. | Rentular rédige le reçu de remise des clés à partir de ce bail : quelles clés, combien, et la date de la remise. | Rentular erstellt die Schlüsselübergabebestätigung aus diesem Vertrag: welche Schlüssel, wie viele, und an welchem Datum sie übergeben wurden. |
+| `routeGenerateHint` | Correct for {region} and for this lease type, in your tenant's own language. | Correct voor {region} en voor dit contracttype, in de eigen taal van je huurder. | Correct pour {region} et pour ce type de bail, dans la langue de votre locataire. | Passend für {region} und für diesen Vertragstyp, in der Sprache Ihres Mieters. |
+| `routeUploadHint` | A PDF you already have. Rentular adds its own signature page at the end. | Een PDF die je al hebt. Rentular zet er zijn eigen handtekeningpagina achteraan. | Un PDF que vous avez déjà. Rentular y ajoute sa propre page de signature à la fin. | Ein PDF, das Sie schon haben. Rentular hängt am Ende seine eigene Signaturseite an. |
+
+**18. Clause list framing.** Keys `signing.clauses.verdictsFor` and
+`signing.clauses.none`.
+
+| Key | en | nl | fr | de |
+|-----|----|----|----|-----|
+| `verdictsFor` | Judged for {region}, {leaseType} | Beoordeeld voor {region}, {leaseType} | Apprécié pour {region}, {leaseType} | Beurteilt für {region}, {leaseType} |
+| `none` | This lease type has no optional clauses on offer. | Voor dit contracttype zijn er geen optionele clausules. | Aucune clause optionnelle n'est proposée pour ce type de bail. | Für diesen Vertragstyp gibt es keine optionalen Klauseln. |
+
+**19. The upload hints.** Keys `signing.upload.limits` and
+`signing.upload.signaturePageNote`.
+
+- en: PDF only, 4 MB at most (4,000,000 bytes). / Rentular adds its own signature page at the end of your PDF, so the signature boxes sit where Rentular drew them rather than where we guessed on your layout.
+- nl: Alleen PDF, hoogstens 4 MB (4.000.000 bytes). / Rentular zet zijn eigen handtekeningpagina achteraan je PDF, zodat de handtekeningvakken staan waar Rentular ze getekend heeft en niet waar wij ze in jouw opmaak gegokt hadden.
+- fr: PDF uniquement, 4 Mo au maximum (4 000 000 octets). / Rentular ajoute sa propre page de signature à la fin de votre PDF, de sorte que les cadres de signature se trouvent là où Rentular les a dessinés et non là où nous les aurions devinés dans votre mise en page.
+- de: Nur PDF, höchstens 4 MB (4.000.000 Byte). / Rentular hängt am Ende Ihres PDF seine eigene Signaturseite an, damit die Signaturfelder dort sitzen, wo Rentular sie gezeichnet hat, und nicht dort, wo wir sie in Ihrem Layout geraten hätten.
+
+**20. The hidden paste path (S5).** Keys `signing.paste.title`, `intro`, `fieldHint` and
+`badKey`. Reached only at `/settings?signing=paste` and linked from nowhere.
+
+- en title: Paste a key by hand
+- nl title: Een sleutel met de hand plakken
+- fr title: Coller une clé à la main
+- de title: Schlüssel von Hand einfügen
+
+- en intro: This is the way in when the approval email never arrives. Normally you never touch a key at all. If support sent you here, generate a key in Holosign under Settings, API Key, and paste it below. Rentular stores it encrypted and never shows it back to you.
+- nl intro: Dit is de weg naar binnen als de goedkeuringsmail nooit aankomt. Normaal krijg je helemaal geen sleutel in handen. Als support je hierheen gestuurd heeft: maak in Holosign een sleutel aan onder Settings, API Key, en plak die hieronder. Rentular bewaart hem versleuteld en toont hem je nooit meer.
+- fr intro: C'est la voie d'entrée lorsque l'e-mail d'approbation n'arrive jamais. Normalement, vous ne touchez aucune clé. Si le support vous a envoyé ici, générez une clé dans Holosign sous Settings, API Key, et collez-la ci-dessous. Rentular la conserve chiffrée et ne vous la montre plus jamais.
+- de intro: Das ist der Weg hinein, wenn die Zustimmungs-E-Mail nie ankommt. Normalerweise bekommen Sie gar keinen Schlüssel in die Hand. Wenn der Support Sie hierher geschickt hat, erzeugen Sie in Holosign unter Settings, API Key einen Schlüssel und fügen Sie ihn unten ein. Rentular speichert ihn verschlüsselt und zeigt ihn Ihnen nie wieder.
+
+- en fieldHint: Starts with hsk_live_. Rentular never shows it back to you.
+- nl fieldHint: Begint met hsk_live_. Rentular toont hem je nooit meer.
+- fr fieldHint: Commence par hsk_live_. Rentular ne vous la remontre jamais.
+- de fieldHint: Beginnt mit hsk_live_. Rentular zeigt ihn Ihnen nie wieder.
+
+- en badKey: Holosign did not accept that key. Check you copied all of it, including hsk_live_, and that you have not generated a newer one since, because generating a key revokes the one before it.
+- nl badKey: Holosign aanvaardt die sleutel niet. Kijk na of je hem volledig gekopieerd hebt, hsk_live_ inbegrepen, en of je sindsdien geen nieuwere hebt aangemaakt: een nieuwe sleutel trekt de vorige meteen in.
+- fr badKey: Holosign n'a pas accepté cette clé. Vérifiez que vous l'avez copiée en entier, hsk_live_ compris, et que vous n'en avez pas généré une plus récente depuis, car générer une clé révoque la précédente.
+- de badKey: Holosign hat diesen Schlüssel nicht akzeptiert. Prüfen Sie, ob Sie ihn vollständig kopiert haben, einschließlich hsk_live_, und ob Sie seither keinen neueren erzeugt haben, denn ein neuer Schlüssel widerruft den vorherigen.
+
+**21. Success toasts.** `sonner`, `toast.success`, following
+`GoCardlessConnectionCard.tsx` and `FormalNotice.tsx`. Keys under `signing.toasts.*`.
+
+| Key | en | nl | fr | de |
+|-----|----|----|----|-----|
+| `requestSent` | The request is on its way. Watch for Holosign's email. | De aanvraag is onderweg. Kijk uit naar de e-mail van Holosign. | La demande est partie. Guettez l'e-mail de Holosign. | Die Anfrage ist unterwegs. Achten Sie auf die E-Mail von Holosign. |
+| `connected` | Your signing account is connected. | Je ondertekenaccount is gekoppeld. | Votre compte de signature est connecté. | Ihr Signaturkonto ist verbunden. |
+| `disconnected` | The signing account is disconnected. Rentular has no access to it any more. | Het ondertekenaccount is ontkoppeld. Rentular heeft er geen toegang meer toe. | Le compte de signature est déconnecté. Rentular n'y a plus accès. | Das Signaturkonto ist getrennt. Rentular hat keinen Zugriff mehr darauf. |
+| `sent` | Sent. Your tenant has the signing link. | Verstuurd. Je huurder heeft de ondertekenlink. | Envoyé. Votre locataire a le lien de signature. | Gesendet. Ihr Mieter hat den Signaturlink. |
+| `withdrawn` | Withdrawn. The signing link no longer works. | Ingetrokken. De ondertekenlink werkt niet meer. | Retiré. Le lien de signature ne fonctionne plus. | Zurückgezogen. Der Signaturlink funktioniert nicht mehr. |
+| `keySaved` | The key is saved and your signing account is connected. | De sleutel is bewaard en je ondertekenaccount is gekoppeld. | La clé est enregistrée et votre compte de signature est connecté. | Der Schlüssel ist gespeichert und Ihr Signaturkonto ist verbunden. |
+
+### Clause reason text: owner checkpoint
+
+The sentence a landlord reads beside each clause toggle is **not written in this contract**.
+The verdicts come from the matrix in `14-RESEARCH.md`; the wording is approved by the owner
+per language and per region before any generated lease reaches a real tenant, which is the
+checkpoint the ROADMAP already names.
+
+What is settled here is the key shape, so the catalogue and the four-locale parity test can
+be built before the sentences land:
+
+```
+signing.clauses.reason.{clauseId}.{region}
+```
+
+One value per clause, per region, per locale. Never one sentence with the region
+interpolated into it: a Brussels pet ban is void under CBL art. 218/1 and a Flemish one is
+merely unenforceable under quiet-enjoyment case law, and those are different sentences, not
+one sentence with a different noun.
+
+Until the owner approves them, the keys exist with the English draft in all four locales and
+the parity test is exempted for the `signing.clauses.reason.*` subtree alone, by an explicit
+named exemption in the test rather than by a loose prefix filter. The exemption is removed in
+the same commit that lands the approved wording.
 
 ### Error copy, keyed by `code`
 
@@ -396,63 +684,167 @@ Branch on `code`, never on the provider's message text. The lookup is the projec
 one: `t.has(\`errors.${code}\`) ? t(\`errors.${code}\`) : t("errors.failed")`, from
 `FormalNotice.tsx`.
 
-| `code` | HTTP | What the landlord sees |
-|--------|------|------------------------|
-| `QUOTA_EXCEEDED` | 402 | String 5 above, in full |
-| `RATE_LIMITED` | 429 | Holosign is taking too many documents at once right now. Try again in {minutes} minutes. Nothing was sent and nothing was used up. |
-| `UNAUTHORIZED` | 401 | **No error string.** Flips the connection to `reconnect_required` and shows string 4 |
-| `FORBIDDEN` | 403 | Rentular cannot ask Holosign for a connection at the moment. This is on our side, not yours. We have been told. |
-| `INVALID_STATE` | 409 | This document is not at that step any more. Reload the page to see where it stands. |
-| `IDEMPOTENCY_IN_PROGRESS` | 409 | This send is still being processed. Give it a moment and reload rather than sending again. |
-| `VALIDATION_ERROR` | 400 | Rentular built this document wrong and Holosign refused it. Nothing was sent. We have been told, and the lease is unchanged. |
-| `INVALID_UPLOAD` | 400 | That file is not a PDF. Rentular reads the first bytes of the file, so a renamed Word document will not pass. Export it as a PDF and upload it again. |
-| `ENCRYPTED_PDF` | 400 | That PDF is password protected, so Rentular cannot add a signature page to it. Open it, save a copy without the password, and upload that one. |
-| `FILE_TOO_LARGE` | 413 | That PDF is over 4 MB, which is the most Holosign takes. Save it again at a lower quality, or leave the annexes out and hand those over separately. |
-| `NO_FILE` | 400 | Pick a PDF first. |
-| `INTERNAL_ERROR` | 500 | Holosign could not handle this just now. Nothing was sent. Try again in a few minutes. |
-| anything else | any | `signing.errors.failed`: That did not work. Nothing was sent. Try again, and tell us if it keeps happening. |
+What these say about cost and delivery is deliberate and uneven, because our knowledge is
+uneven. Where Rentular can tell whether the document went out and whether it used up one of
+the monthly documents, the copy says so. Where Rentular cannot tell, the copy says to reload
+and check rather than guessing on the landlord's behalf. No row claims more than the code
+behind it supports.
 
-Notice what every one of these says: whether anything was sent, and whether it cost a
-document. That is the question a landlord on a five-a-month plan actually has.
+| `code` | HTTP | Copy |
+|--------|------|------|
+| `QUOTA_EXCEEDED` | 402 | String 5, in full |
+| `UNAUTHORIZED` | 401 | **No error string.** Flips the connection to `reconnect_required` and shows string 4 |
+| `RATE_LIMITED` | 429 | see below |
+| `FORBIDDEN` | 403 | see below |
+| `INVALID_STATE` | 409 | see below |
+| `IDEMPOTENCY_IN_PROGRESS` | 409 | see below |
+| `VALIDATION_ERROR` | 400 | see below |
+| `INVALID_UPLOAD` | 400 | see below |
+| `ENCRYPTED_PDF` | 400 | see below |
+| `FILE_TOO_LARGE` | 413 | see below |
+| `FILE_TOO_LARGE_AFTER_SIGNATURE_PAGE` | 413 | see below |
+| `NO_FILE` | 400 | see below |
+| `INTERNAL_ERROR` | 500 | see below |
+| anything else | any | `signing.errors.failed`, see below |
+
+`signing.errors.RATE_LIMITED`
+
+- en: Holosign is handling too many documents at once right now. Try again in {minutes} minutes. Nothing was sent and nothing was used up.
+- nl: Holosign verwerkt op dit moment te veel documenten tegelijk. Probeer het over {minutes} minuten opnieuw. Er is niets verstuurd en er is niets verbruikt.
+- fr: Holosign traite trop de documents à la fois en ce moment. Réessayez dans {minutes} minutes. Rien n'a été envoyé et rien n'a été consommé.
+- de: Holosign verarbeitet gerade zu viele Dokumente auf einmal. Versuchen Sie es in {minutes} Minuten erneut. Es wurde nichts gesendet und nichts verbraucht.
+
+`signing.errors.FORBIDDEN`
+
+- en: Rentular cannot ask Holosign for a connection right now. This is on our side, not yours, and nothing you do here will change it. Let us know through support and we will sort it out.
+- nl: Rentular kan Holosign op dit moment niet om een koppeling vragen. Dat ligt aan onze kant, niet aan die van jou, en er is hier niets dat je eraan kunt doen. Laat het ons weten via support, dan lossen we het op.
+- fr: Rentular ne peut pas demander de connexion à Holosign pour le moment. Cela vient de chez nous, pas de chez vous, et rien de ce que vous faites ici n'y changera quelque chose. Signalez-le au support et nous le réglerons.
+- de: Rentular kann Holosign im Moment nicht um eine Verbindung bitten. Das liegt an uns, nicht an Ihnen, und hier können Sie nichts daran ändern. Melden Sie es dem Support, dann bringen wir es in Ordnung.
+
+`signing.errors.INVALID_STATE`
+
+- en: This document is not at that step any more. Reload the page to see where it stands.
+- nl: Dit document staat niet meer op die stap. Herlaad de pagina om te zien waar het staat.
+- fr: Ce document n'en est plus à cette étape. Rechargez la page pour voir où il en est.
+- de: Dieses Dokument ist nicht mehr in diesem Schritt. Laden Sie die Seite neu, um den Stand zu sehen.
+
+`signing.errors.IDEMPOTENCY_IN_PROGRESS`
+
+- en: This send is still being processed. Give it a moment and reload, rather than sending again.
+- nl: Deze verzending wordt nog verwerkt. Geef het even en herlaad, in plaats van opnieuw te versturen.
+- fr: Cet envoi est encore en cours de traitement. Patientez un instant et rechargez, plutôt que de renvoyer.
+- de: Dieser Versand wird noch verarbeitet. Warten Sie einen Moment und laden Sie neu, statt erneut zu senden.
+
+`signing.errors.VALIDATION_ERROR`
+
+- en: Holosign refused this document because Rentular built it wrong. Nothing was sent and the lease is unchanged. Let us know through support, with this lease in front of you.
+- nl: Holosign heeft dit document geweigerd omdat Rentular het verkeerd opgebouwd heeft. Er is niets verstuurd en aan het contract is niets veranderd. Laat het ons weten via support, met dit contract bij de hand.
+- fr: Holosign a refusé ce document parce que Rentular l'a mal construit. Rien n'a été envoyé et le bail est inchangé. Signalez-le au support, avec ce bail sous les yeux.
+- de: Holosign hat dieses Dokument abgelehnt, weil Rentular es falsch aufgebaut hat. Es wurde nichts gesendet und am Vertrag hat sich nichts geändert. Melden Sie es dem Support, mit diesem Vertrag vor sich.
+
+`signing.errors.INVALID_UPLOAD`
+
+- en: That file is not a PDF. Rentular reads the first bytes of the file, so a renamed Word document will not pass. Export it as a PDF and upload it again.
+- nl: Dat bestand is geen PDF. Rentular leest de eerste bytes van het bestand, dus een hernoemd Word-document komt er niet door. Exporteer het als PDF en laad het opnieuw op.
+- fr: Ce fichier n'est pas un PDF. Rentular lit les premiers octets du fichier, donc un document Word renommé ne passera pas. Exportez-le en PDF et téléversez-le à nouveau.
+- de: Diese Datei ist kein PDF. Rentular liest die ersten Bytes der Datei, ein umbenanntes Word-Dokument kommt also nicht durch. Exportieren Sie es als PDF und laden Sie es erneut hoch.
+
+`signing.errors.ENCRYPTED_PDF`
+
+- en: That PDF is password protected, so Rentular cannot add a signature page to it. Open it, save a copy without the password, and upload that one.
+- nl: Die PDF is met een wachtwoord beveiligd, dus Rentular kan er geen handtekeningpagina aan toevoegen. Open hem, bewaar een kopie zonder wachtwoord en laad die op.
+- fr: Ce PDF est protégé par un mot de passe, Rentular ne peut donc pas y ajouter de page de signature. Ouvrez-le, enregistrez une copie sans mot de passe et téléversez celle-ci.
+- de: Dieses PDF ist passwortgeschützt, deshalb kann Rentular keine Signaturseite anhängen. Öffnen Sie es, speichern Sie eine Kopie ohne Passwort und laden Sie diese hoch.
+
+`signing.errors.FILE_TOO_LARGE`
+
+- en: That PDF is over 4 MB, which is the most Holosign takes. Save it again at a lower quality, or leave the annexes out and hand those over separately.
+- nl: Die PDF is groter dan 4 MB, en dat is het maximum dat Holosign aanvaardt. Bewaar hem opnieuw in lagere kwaliteit, of laat de bijlagen eruit en overhandig die apart.
+- fr: Ce PDF dépasse 4 Mo, le maximum accepté par Holosign. Enregistrez-le à nouveau en qualité inférieure, ou laissez les annexes de côté et remettez-les séparément.
+- de: Dieses PDF ist größer als 4 MB, mehr nimmt Holosign nicht an. Speichern Sie es erneut in geringerer Qualität, oder lassen Sie die Anlagen weg und übergeben Sie diese separat.
+
+`signing.errors.FILE_TOO_LARGE_AFTER_SIGNATURE_PAGE`
+
+- en: Your PDF fits on its own, but not once Rentular adds its signature page: together they go over the 4 MB Holosign takes. Save the PDF again at a lower quality, or leave the annexes out and hand those over separately.
+- nl: Je PDF past op zich, maar niet zodra Rentular er zijn handtekeningpagina bij zet: samen gaan ze over de 4 MB die Holosign aanvaardt. Bewaar de PDF opnieuw in lagere kwaliteit, of laat de bijlagen eruit en overhandig die apart.
+- fr: Votre PDF tient tout seul, mais plus une fois que Rentular y ajoute sa page de signature : ensemble, ils dépassent les 4 Mo acceptés par Holosign. Enregistrez le PDF à nouveau en qualité inférieure, ou laissez les annexes de côté et remettez-les séparément.
+- de: Ihr PDF passt für sich allein, aber nicht mehr, sobald Rentular seine Signaturseite anhängt: zusammen überschreiten sie die 4 MB, die Holosign annimmt. Speichern Sie das PDF erneut in geringerer Qualität, oder lassen Sie die Anlagen weg und übergeben Sie diese separat.
+
+`signing.errors.NO_FILE`
+
+- en: Pick a PDF first.
+- nl: Kies eerst een PDF.
+- fr: Choisissez d'abord un PDF.
+- de: Wählen Sie zuerst ein PDF aus.
+
+`signing.errors.INTERNAL_ERROR`
+
+- en: Holosign could not handle this just now. Reload the page and check where the document stands before you send again, because a send that timed out may still have gone through.
+- nl: Holosign kon dit nu niet verwerken. Herlaad de pagina en kijk waar het document staat voor je opnieuw verstuurt, want een verzending die vastliep kan toch doorgegaan zijn.
+- fr: Holosign n'a pas pu traiter cela pour l'instant. Rechargez la page et vérifiez où en est le document avant de renvoyer, car un envoi qui a expiré a pu malgré tout aboutir.
+- de: Holosign konnte das gerade nicht verarbeiten. Laden Sie die Seite neu und prüfen Sie den Stand des Dokuments, bevor Sie erneut senden, denn ein Versand mit Zeitüberschreitung kann trotzdem durchgegangen sein.
+
+`signing.errors.failed`
+
+- en: That did not work. Reload the page and check where the document stands before you try again, because from here we cannot tell whether it went out. Tell us through support if it keeps happening.
+- nl: Dat is niet gelukt. Herlaad de pagina en kijk waar het document staat voor je het opnieuw probeert, want van hieruit kunnen we niet zien of het verstuurd is. Laat het ons weten via support als het blijft gebeuren.
+- fr: Cela n'a pas fonctionné. Rechargez la page et vérifiez où en est le document avant de réessayer, car d'ici nous ne pouvons pas savoir s'il est parti. Signalez-le au support si cela se reproduit.
+- de: Das hat nicht funktioniert. Laden Sie die Seite neu und prüfen Sie den Stand des Dokuments, bevor Sie es erneut versuchen, denn von hier aus können wir nicht erkennen, ob es rausgegangen ist. Melden Sie es dem Support, wenn es weiter auftritt.
 
 ### Banned wording, enforced by a test
 
-No string in any locale, and no generated document footer, may claim a qualified
-electronic signature. A vitest beside
-`apps/api/src/__tests__/i18n-completeness.test.ts` greps all four catalogues and the lease
-and key-receipt text modules, case-insensitively, for:
+No string in any locale, no generated document footer, and **no email this phase sends** may
+claim a qualified electronic signature. A vitest beside
+`apps/api/src/__tests__/i18n-completeness.test.ts` greps, case-insensitively, for:
 
 ```
 qualified, gekwalificeerd, qualifié, qualifiée, qualifizierte, qualifizierter,
-qualifiziertes, qualifiziert, QES, "gekwalificeerde handtekening",
-"signature qualifiée", "qualifizierte Signatur"
+qualifiziertes, qualifiziert, QES
 ```
 
-The allowlist is empty and starts empty: a repo-wide grep on 2026-12-26 found zero matches
-in `apps/web/messages/` and `apps/api/src/services/`, so this test passes from the first
-commit and can only be broken by new copy.
+The glob it runs over, which must name every surface SIG-08 covers and not only the two the
+first draft of this contract named:
+
+1. `apps/web/messages/{en,nl,fr,de}/common.json`, whole file.
+2. The lease and key-receipt text modules this phase adds under `apps/api/src/services/`,
+   the pure four-language dictionaries that follow `formalNoticeText.ts`.
+3. The signature page this phase appends to a generated or uploaded document, including its
+   footer, since that footer is where a signature-type claim would be most natural and most
+   wrong.
+4. **Every email template this phase adds**, in whichever of
+   `apps/api/src/services/`, `apps/api/src/lib/` or the settings template overrides it lands.
+   If this phase ends up sending no Rentular email of its own, because Holosign sends the
+   signing invitation and Rentular only notifies on completion, the glob still runs and
+   matches nothing, which is the correct outcome rather than a reason to drop it.
+
+The allowlist is empty and starts empty: a repo-wide grep on 2026-12-26 found zero matches in
+`apps/web/messages/` and `apps/api/src/services/`, so this test passes from the first commit
+and can only be broken by new copy.
 
 Two more rules in the same test file:
 
-- **Four-locale parity for `signing.*`.** Same pattern as the existing
-  `communications.*` parity assertions: flatten every catalogue, filter to the `signing`
-  prefix, assert the key sets are identical and non-empty across en, nl, fr and de.
+- **Four-locale parity for `signing.*`.** Same pattern as the existing `communications.*`
+  parity assertions: flatten every catalogue, filter to the `signing` prefix, assert the key
+  sets are identical and non-empty across en, nl, fr and de. `settings.signingTab` is covered
+  by the same assertion through its own prefix.
 - **No placeholder left untranslated.** No `signing.*` value in nl, fr or de is byte-identical
-  to its en counterpart, except for the keys on a short allowlist (brand names, "Holosign",
-  "PDF", "SEPA", "IBAN"). This catches the copy-paste-English-and-fix-it-later habit that
-  phase 13 had to repair in the auth strings.
+  to its en counterpart, except for the keys on a short named allowlist (`Holosign`, `PDF`,
+  `hsk_live_`) and the `signing.clauses.reason.*` subtree while the owner checkpoint is open.
+  This catches the copy-paste-English-and-fix-it-later habit that phase 13 had to repair in
+  the auth strings.
 
 ---
 
 ## Accessibility and Interaction
 
 - The clause toggle is `button type="button" role="switch" aria-checked={on} aria-label={clauseName}`, the pattern at `leases/page.tsx:1222`. A void clause has no button, so there is nothing to label.
-- The reconnect banner and the declined state are `role="alert"`, following `BankReauthBanner.tsx:95`.
+- The reconnect banner, the declined state and the expired state are `role="alert"`, following `BankReauthBanner.tsx:95`.
 - Status is never colour alone: every badge carries its own text label, and the dot in S1 is always paired with a word.
-- The polled `pending` state uses `aria-live="polite"` on the status line so a change from pending to connected is announced without stealing focus.
+- The polled `pending` and `approved` states use `aria-live="polite"` on the status line, so a change to connected is announced without stealing focus.
 - Loading uses `Skeleton` on first mount (`settings/page.tsx:928` does this) and `Loader2 animate-spin` for an action in flight. Never both at once.
 - The drop zone is reachable by keyboard because the `input type="file"` is `sr-only` inside a `label`, not hidden with `display: none`.
 - Every date in these surfaces goes through `formatDate()` from `apps/web/lib/dateLocale.ts`, which renders dd/mm/yyyy. No `toLocaleDateString` calls.
+- The S5 field is `type="password" autoComplete="off" spellCheck={false}`, clears on save, and is never populated from a GET.
 
 ---
 
@@ -488,15 +880,42 @@ criteria rather than the code:
 
 1. **Clause reason text, per language and per region.** The verdicts come from
    `14-RESEARCH.md`; the sentences a landlord reads next to each toggle are approved by the
-   owner before any generated lease reaches a real tenant. This is the checkpoint the
-   ROADMAP already names.
+   owner before any generated lease reaches a real tenant. Keys are fixed, wording is not.
+   This is the checkpoint the ROADMAP already names.
 2. **The hidden paste path staying hidden.** S5 is reachable only at
-   `/settings?signing=paste`, is linked from nowhere in the UI, and its field is
-   `type="password" autoComplete="off"` that clears on save and is never read back. If a
-   plan proposes a visible link to it, that is a change to SIG-14 and needs the owner.
+   `/settings?signing=paste`, is linked from nowhere in the UI, and its field clears on save
+   and is never read back. If a plan proposes a visible link to it, that is a change to
+   SIG-14 and needs the owner.
+
+---
+
+## Revision Log
+
+**2026-12-26, after the first checker pass.** Four blocking fixes: every user-facing string
+now carries en, nl, fr and de, with its message key; the `approved` and `expired` connection
+states were added, so all five SIG-16 outcomes are visible; the key receipt got its own
+withdraw confirmation; and 12px moved from the scale to the inherited exceptions.
+
+Seven accuracy fixes, all of them removing a claim the pinned provider spec does not support:
+the quota reset date is gone (the spec says "monthly document-send allowance" and names no
+reset day), the claim that a withdrawn document still counts is gone and is replaced by the
+one thing the spec does support (a re-send is a new send against the allowance), "the monthly
+number is set in your own Holosign account" became changing the plan, "nothing was sent" on
+`INTERNAL_ERROR` and on the fallback became reload-and-check because a timeout can go either
+way, "we have been told" became a support route because no operator alert is required by this
+contract, the claim that every error states its cost was narrowed to what the rows actually
+do, and nl and fr picked up the "of completion" that en and de already had on the certificate.
+
+Folded in while there: the near-ceiling upload that grows past 4 MB once the signature page
+is appended got its own code and message, the banned-wording glob now names the email
+templates and the signature page footer that SIG-08 also covers, a focal point is declared
+per surface, every primary action is listed in the accent reserved-for list with a rule for
+two drafts on one card, and the unused 700 weight row left the typography table.
 
 ---
 
 *Phase: 14-digital-signing-of-the-rental-agreement-and-key-receipt-via-*
 *Design system detected from `apps/web/`, not chosen. Upstream decisions pre-populated from
-14-CONTEXT.md, 14-RESEARCH.md and 14-PROVIDER-FACTS.md.*
+14-CONTEXT.md, 14-RESEARCH.md and 14-PROVIDER-FACTS.md, with the provider claims re-checked
+against `holosign-openapi-2026-12-23.yaml` before any of them reached a landlord-facing
+string.*
