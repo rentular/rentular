@@ -105,11 +105,21 @@ export interface StubLogEntry {
   idempotencyKeyType: string;
 }
 
+/**
+ * Where deliveries go, as the provider holds it: on the account, set once, and
+ * never a part of the request that triggers an event.
+ */
+interface WebhookTarget {
+  url: string;
+  secret: string;
+}
+
 interface StubState {
   accountRequests: Map<string, StubAccountRequest>;
   documents: Map<string, StubDocument>;
   /** Keys this stub handed out. A bearer token not in here is a 401. */
   issuedKeys: Set<string>;
+  webhook: WebhookTarget | null;
   log: StubLogEntry[];
 }
 
@@ -118,6 +128,7 @@ function emptyState(): StubState {
     accountRequests: new Map(),
     documents: new Map(),
     issuedKeys: new Set(),
+    webhook: null,
     log: [],
   };
 }
@@ -387,45 +398,32 @@ export function startHolosignStub(port: number): Promise<HolosignStub> {
   });
 
   /**
-   * Mark a document completed and tell the receiver, signed the way the
-   * provider signs: `HMAC-SHA256(secret, "<t>.<raw body>")`, hex, over exactly
-   * the bytes that go on the wire.
+   * Deliver one event, signed the way the provider signs it:
+   * `HMAC-SHA256(secret, "<t>.<raw body>")`, hex, over exactly the bytes that
+   * go on the wire. Re-serialising a parsed body would never match, so the
+   * string that is signed is the string that is sent.
+   *
+   * The spec requires an HTTPS receiver. A loopback stack has no certificate
+   * and no way to get one, so this delivers over http. That relaxation is the
+   * stub's, never Rentular's: the receiver does not care which scheme carried
+   * a delivery, it cares about the signature.
    */
-  const completeDocument = async (
-    document: StubDocument,
-    webhookUrl: string,
-    webhookSecret: string,
+  const deliver = async (
+    target: WebhookTarget,
+    type: "sent" | "completed",
+    data: Record<string, unknown>,
   ): Promise<{ delivered: boolean; status: number | null }> => {
-    const at = new Date().toISOString();
-    document.status = "completed";
-    document.completed_at = at;
-    for (const signer of document.signers) signer.signed_at = at;
-
-    const envelope = {
+    const raw = JSON.stringify({
       id: `evt_${randomUUID()}`,
-      type: "completed",
+      type,
       created: Math.floor(Date.now() / 1000),
-      data: {
-        document_id: document.id,
-        document_name: document.name,
-        status: "completed",
-        completed_at: at,
-        document_hash: randomBytes(32).toString("hex"),
-        signers: document.signers.map((signer) => ({
-          id: signer.id,
-          name: signer.name,
-          email: signer.email,
-          signed_at: at,
-        })),
-      },
-    };
-
-    const raw = JSON.stringify(envelope);
+      data,
+    });
     const t = String(Math.floor(Date.now() / 1000));
-    const v1 = createHmac("sha256", webhookSecret).update(`${t}.${raw}`).digest("hex");
+    const v1 = createHmac("sha256", target.secret).update(`${t}.${raw}`).digest("hex");
 
     try {
-      const res = await fetch(webhookUrl, {
+      const res = await fetch(target.url, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -436,9 +434,34 @@ export function startHolosignStub(port: number): Promise<HolosignStub> {
       return { delivered: res.ok, status: res.status };
     } catch {
       // A receiver that is down is the provider's problem to retry, and this
-      // stub does not retry. The control call reports it and the suite fails.
+      // stub does not retry. The caller reports it and the suite fails.
       return { delivered: false, status: null };
     }
+  };
+
+  /** Mark a document completed, every signer signed, and say so. */
+  const completeDocument = async (
+    document: StubDocument,
+    target: WebhookTarget,
+  ): Promise<{ delivered: boolean; status: number | null }> => {
+    const at = new Date().toISOString();
+    document.status = "completed";
+    document.completed_at = at;
+    for (const signer of document.signers) signer.signed_at = at;
+
+    return deliver(target, "completed", {
+      document_id: document.id,
+      document_name: document.name,
+      status: "completed",
+      completed_at: at,
+      document_hash: randomBytes(32).toString("hex"),
+      signers: document.signers.map((signer) => ({
+        id: signer.id,
+        name: signer.name,
+        email: signer.email,
+        signed_at: at,
+      })),
+    });
   };
 
   const handleProvider = async (
@@ -582,6 +605,23 @@ export function startHolosignStub(port: number): Promise<HolosignStub> {
       // nothing here actually queues anything.
       document.status = "sent";
       send(res, 202, documentBody(document, "sending"));
+
+      // The `sent` event, which is what the spec says lets a caller stop
+      // polling after a 202. Fired after the answer, so a receiver that reads
+      // the document back always finds the send already recorded.
+      const target = state.webhook;
+      if (target) {
+        setImmediate(() => {
+          void deliver(target, "sent", {
+            document_id: document.id,
+            document_name: document.name,
+            status: "sent",
+            sent_at: document.sent_at,
+            expires_at: document.expires_at,
+            signer_count: document.signers.length,
+          });
+        });
+      }
       return true;
     }
 
@@ -678,14 +718,29 @@ export function startHolosignStub(port: number): Promise<HolosignStub> {
       return true;
     }
 
+    // Where this account's deliveries go. At the provider a landlord sets this
+    // once in their own account and no request carries it; here the suite does
+    // the same, so a `sent` event can fire from a send that knows nothing
+    // about a receiver.
+    if (method === "POST" && path === "/__control/webhook") {
+      const body = parseJson(await readBody(req));
+      const url = typeof body.webhookUrl === "string" ? body.webhookUrl : "";
+      const secret = typeof body.webhookSecret === "string" ? body.webhookSecret : "";
+      if (url === "" || secret === "") refuse(400, "VALIDATION_ERROR");
+      state.webhook = { url, secret };
+      send(res, 200, { configured: true });
+      return true;
+    }
+
     const complete = /^\/__control\/documents\/([^/]+)\/complete$/.exec(path);
     if (method === "POST" && complete) {
       const document = documentOr404(decodeURIComponent(complete[1]));
       const body = parseJson(await readBody(req));
-      const webhookUrl = typeof body.webhookUrl === "string" ? body.webhookUrl : "";
-      const webhookSecret = typeof body.webhookSecret === "string" ? body.webhookSecret : "";
-      if (webhookUrl === "" || webhookSecret === "") refuse(400, "VALIDATION_ERROR");
-      const delivery = await completeDocument(document, webhookUrl, webhookSecret);
+      const url = typeof body.webhookUrl === "string" ? body.webhookUrl : state.webhook?.url ?? "";
+      const secret =
+        typeof body.webhookSecret === "string" ? body.webhookSecret : state.webhook?.secret ?? "";
+      if (url === "" || secret === "") refuse(400, "VALIDATION_ERROR");
+      const delivery = await completeDocument(document, { url, secret });
       send(res, 200, { ...delivery, document: documentBody(document) });
       return true;
     }
@@ -752,8 +807,13 @@ export function startHolosignStub(port: number): Promise<HolosignStub> {
   });
 }
 
-/** Paths that must carry an `Idempotency-Key`, for the suite to assert on. */
-export function requiresIdempotencyKey(path: string): boolean {
+/**
+ * Whether the spec requires an `Idempotency-Key` on this call, for the suite
+ * to assert on. The method matters: `POST /api/v1/documents` creates and must
+ * carry one, `GET /api/v1/documents` lists and must not.
+ */
+export function requiresIdempotencyKey(method: string, path: string): boolean {
+  if (method !== "POST") return false;
   return IDEMPOTENT_PATHS.some((pattern) => pattern.test(path));
 }
 

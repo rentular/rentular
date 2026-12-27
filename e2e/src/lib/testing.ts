@@ -18,7 +18,15 @@ export interface TestCase {
   name: string;
   /** Browser locale; also sets Accept-Language. Default en-US. */
   locale?: string;
-  skip?: (cfg: E2eConfig) => boolean;
+  /**
+   * Whether to skip, given the config and the project about to run.
+   *
+   * The project is a parameter because a case that holds one shared row for
+   * the whole account (the signing connection) has to run in one project only,
+   * and reporting the other three as passed when they did nothing would be a
+   * green that means nothing.
+   */
+  skip?: (cfg: E2eConfig, project: ProjectName) => boolean;
   run: (ctx: TestContext) => Promise<void>;
 }
 

@@ -13,6 +13,7 @@ import { appHandoffTests } from "./suites/appHandoff";
 import { appHandoffGatingTests } from "./suites/appHandoffGating";
 import { onboardingTests } from "./suites/onboarding";
 import { dashboardSweepTests } from "./suites/dashboardSweep";
+import { signingTests } from "./suites/signing";
 import { smokeTests } from "./suites/smoke";
 
 const PROJECTS: Record<ProjectName, { engine: "chromium" | "webkit"; options: BrowserContextOptions }> = {
@@ -29,8 +30,24 @@ const ALL_TESTS: TestCase[] = [
   ...appHandoffGatingTests,
   ...onboardingTests,
   ...dashboardSweepTests,
+  ...signingTests,
   ...smokeTests,
 ];
+
+/**
+ * Flags headless Chromium needs to produce frames at all on a host with no
+ * working GL stack.
+ *
+ * Without them Chromium starts, lays the page out and answers every query
+ * about it, and then never commits a compositor frame: `page.screenshot` hangs
+ * until it times out, and so does the actionability check in front of every
+ * click, because "stable" means two animation frames with the same box and no
+ * frame ever arrives. Every test then fails on a click that was never refused,
+ * which is a very expensive thing to diagnose. SwiftShader is what stalls, so
+ * the CPU path is forced instead. Neither flag changes layout or what a
+ * screenshot contains, and a headed run keeps its acceleration.
+ */
+const HEADLESS_ARGS = ["--disable-gpu", "--disable-software-rasterizer"];
 
 function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
@@ -44,7 +61,7 @@ async function runTest(
 ): Promise<void> {
   const cfg = loadConfig();
   const started = Date.now();
-  if (test.skip?.(cfg)) {
+  if (test.skip?.(cfg, project)) {
     report.add({ project, name: test.name, status: "skipped", durationMs: 0 });
     return;
   }
@@ -113,7 +130,10 @@ async function main(): Promise<number> {
     console.log(`\n${project}`);
     let browser: Browser;
     try {
-      browser = await (engine === "chromium" ? chromium : webkit).launch({ headless: !cfg.headed });
+      browser = await (engine === "chromium" ? chromium : webkit).launch({
+        headless: !cfg.headed,
+        ...(engine === "chromium" && !cfg.headed ? { args: HEADLESS_ARGS } : {}),
+      });
     } catch (err) {
       // A missing browser must not hide the results of the other projects.
       report.add({
