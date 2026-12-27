@@ -4,12 +4,12 @@ milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
 stopped_at: "Phase 14 planned: 22 plans in 7 waves, plan-checker passed with 0 blockers"
-last_updated: "2026-12-26T19:44:20.742Z"
+last_updated: "2026-12-27T12:56:53.265Z"
 progress:
   total_phases: 18
   completed_phases: 11
   total_plans: 126
-  completed_plans: 94
+  completed_plans: 108
   percent: 61
 ---
 
@@ -220,6 +220,7 @@ Recent decisions affecting current work:
 - [Phase ?]: [Phase 11]: 11-05 Settings API-tokens UI keeps the plaintext rtl_ token only in React newToken state (show-once dialog, cleared on close), scope defaults to read, revoke needs a naming confirmation; 34 keys added across en/nl/fr/de
 - [Phase 11]: 11-06 MCP server is a standalone ESM package (apps/mcp-server) holding a PAT and calling the HTTP API; 7 read + 4 write tools, Bearer rtl_ + X-Rentular-Tool, transport confined to index.ts so remote/OpenAPI stay a clean follow-on
 - [Phase 14]: pdf-lib@1.17.1 (unscoped, exact pin) approved for apps/api — plan 14-14 blocking human gate. Owner reviewed npm registry facts (created 2017-09-04, last publish 2022-05-12, ~39.5M weekly downloads, github.com/Hopding/pdf-lib, no install scripts) and replied verbatim "approved pdf-lib 1.17.1". The maintained fork @cantoo/pdf-lib 2.11.1 was offered and not chosen; it remains the named swap-in. Install deferred until the other wave-1 worktrees merge, since pnpm add mutates the shared node_modules those worktrees symlink.
+- [Phase 14]: 14-20 legal gate, owner reply 2026-12-27 ("2" / "continue as recommended"): French gender-agreement fixed by rewording to invariable constructions (option 2 of 3), applied at five sites (Walloon residential, student lease in all three regions, commercial lease), commit 2c44dd1. Remaining gate items taken as drafted, per "continue as recommended": (a) landlord exit on a lifetime lease stays VOID, (b) smoking clause stays permitted-but-unenforceable, (c) electronic originals mitigated by stating the number of originals and mailing every signer the file, commercial lease ships minimal, 55 added screen strings ship as drafted. No region/language pair was individually approved: all twelve are recorded NOT APPROVED (no legal sign-off, no lawyer has read the content) and none is on hold, so all twelve stay generatable. Any pair that must not reach a real tenant needs an explicit hold later.
 
 ### Pending Todos
 
