@@ -32,6 +32,7 @@
  */
 
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { zValidator } from "@hono/zod-validator";
 import { eq } from "drizzle-orm";
@@ -41,6 +42,12 @@ import type { PropertyManagerRole } from "@rentular/shared";
 import { safeErrorMessage } from "../lib/holosign";
 import type { SigningErrorCode } from "../lib/holosignErrors";
 import { getConnectionStatus } from "../lib/holosignConnections";
+import {
+  MULTIPART_MAX,
+  appendSignaturePage,
+  inspectUploadedPdf,
+} from "../lib/holosignUpload";
+import { renderSignaturePagePdf } from "../lib/pdfLetter";
 import {
   listLatestDocuments,
   loadDocumentForLease,
@@ -59,7 +66,10 @@ import {
   listClauses,
   type ClauseId,
 } from "../services/leaseClauses";
-import { assembleGeneratedDocument } from "../services/leaseDocument";
+import {
+  assembleGeneratedDocument,
+  documentName,
+} from "../services/leaseDocument";
 import {
   buildRecipients,
   loadLeaseDocumentContext,
@@ -73,6 +83,7 @@ import {
   applyParticulars,
   listParticulars,
 } from "../services/leaseParticulars";
+import { buildSignaturePageContent } from "../services/signaturePageText";
 import {
   createAndSend,
   resendDocument,
@@ -149,6 +160,11 @@ const HTTP_FOR_CODE: Partial<Record<SigningErrorCode, ContentfulStatusCode>> = {
   PROVIDER_DOCUMENT_GONE: 409,
   SEND_FORBIDDEN: 409,
   FILE_TOO_LARGE: 413,
+  // The three an upload can add. A refused file is the caller's to fix, so
+  // they are 400s, except the one about size, which is the 413 it was before.
+  INVALID_UPLOAD: 400,
+  ENCRYPTED_PDF: 400,
+  FILE_TOO_LARGE_AFTER_SIGNATURE_PAGE: 413,
   INTERNAL_ERROR: 502,
   failed: 502,
 };
@@ -185,6 +201,17 @@ function respondToOutcome(
     },
     statusFor(outcome.code),
   );
+}
+
+/**
+ * A refused upload, under the code the upload library decided on.
+ *
+ * Deliberately the same envelope as every other refusal on this router, so the
+ * browser reads `code` here exactly as it does for a send failure, and nothing
+ * out of the landlord's file reaches the response.
+ */
+function respondToUploadRefusal(c: Context, code: SigningErrorCode): Response {
+  return c.json({ error: OUTCOME_MESSAGE, code }, statusFor(code));
 }
 
 /** The one printable line that names the property, for the document name. */
@@ -398,6 +425,121 @@ leaseSigningRouter.post(
       return respondToOutcome(c, outcome, new Date());
     } catch (err) {
       console.error("[Holosign] agreement send failed:", safeErrorMessage(err));
+      return c.json(
+        { error: "Could not send the agreement", code: "failed" },
+        500,
+      );
+    }
+  },
+);
+
+/**
+ * Send the landlord's own agreement, with a Rentular signature page behind it.
+ *
+ * No clause toggle, no particular and no deposit cap applies here. The
+ * landlord wrote that text and owns it; Rentular adds one page so there is
+ * somewhere to sign, and says on that page that the pages above it were
+ * supplied by the parties.
+ *
+ * The order of the middleware and the first two statements is the security
+ * property of this route, and it is asserted in the tests rather than trusted:
+ *
+ * 1. `bodyLimit` answers 413 on the Content-Length, before a byte is read.
+ * 2. `authoriseLease` runs before `formData()`, so a caller with no role on
+ *    the property never gets the API to parse a file for them, and learns
+ *    nothing from the timing either.
+ * 3. `inspectUploadedPdf` decides on the size and the magic bytes before the
+ *    parser sees anything.
+ *
+ * The part's declared content type is not consulted anywhere: a browser sends
+ * whatever the operating system guessed from the extension.
+ */
+leaseSigningRouter.post(
+  "/:id/signing/agreement/upload",
+  bodyLimit({
+    maxSize: MULTIPART_MAX,
+    onError: (c) =>
+      c.json({ error: OUTCOME_MESSAGE, code: "FILE_TOO_LARGE" }, 413),
+  }),
+  async (c) => {
+    const leaseId = c.req.param("id");
+    const authorised = await authoriseLease(c, leaseId, "write");
+    if (isResponse(authorised)) return authorised;
+
+    let form: FormData;
+    try {
+      form = await c.req.formData();
+    } catch {
+      // A malformed envelope. The parser error says nothing a landlord can use.
+      return respondToUploadRefusal(c, "INVALID_UPLOAD");
+    }
+
+    const part = form.get("file");
+    if (!(part instanceof File)) {
+      return respondToUploadRefusal(c, "INVALID_UPLOAD");
+    }
+
+    const bytes = Buffer.from(await part.arrayBuffer());
+    const inspected = await inspectUploadedPdf(bytes);
+    if (!inspected.ok) return respondToUploadRefusal(c, inspected.code);
+
+    try {
+      const ctx = await loadLeaseDocumentContext(leaseId);
+      if (!ctx) return c.json({ error: "Not found" }, 404);
+
+      const propertyLabel = propertyLabelOf(ctx);
+      // Generated from the lease, in the document's own language. Whatever the
+      // browser called the file is dropped with the rest of the part headers:
+      // it would reach a Content-Disposition at the provider (T-14-97).
+      const name = documentName("agreement", ctx.language, propertyLabel);
+
+      const page = await renderSignaturePagePdf(
+        buildSignaturePageContent({
+          language: ctx.language,
+          documentName: name,
+          signers: buildRecipients(ctx).map((recipient) => ({
+            signerKey: recipient.signerKey,
+            role: recipient.role,
+            name: recipient.name,
+          })),
+          uploadedPageCount: inspected.pageCount,
+        }),
+        // Drawn at the upload's own last page, so the page a tenant signs is
+        // not an A4 sheet stapled onto a document of another size.
+        { size: inspected.lastPageSize },
+      );
+
+      const merged = await appendSignaturePage({
+        uploaded: bytes,
+        signaturePage: page.bytes,
+        anchors: page.anchors,
+      });
+      if (!merged.ok) return respondToUploadRefusal(c, merged.code);
+
+      const outcome = await createAndSend({
+        ctx,
+        kind: "agreement",
+        source: "uploaded",
+        // propertyLabel is stored flat, like both generated paths, because the
+        // reconciler names the property from the row's inputs alone.
+        inputs: {
+          uploaded: true,
+          uploadedPageCount: inspected.pageCount,
+          propertyLabel,
+        },
+        name,
+        pdf: merged.pdf,
+        // The anchors and the count both come out of the merge, so the bounds
+        // check in front of the send runs against the bytes being sent.
+        anchors: merged.anchors,
+        pageCount: merged.pageCount,
+      });
+      return respondToOutcome(c, outcome, new Date());
+    } catch (err) {
+      console.error(
+        "[Holosign] agreement upload failed:",
+        safeErrorMessage(err),
+      );
       return c.json(
         { error: "Could not send the agreement", code: "failed" },
         500,
