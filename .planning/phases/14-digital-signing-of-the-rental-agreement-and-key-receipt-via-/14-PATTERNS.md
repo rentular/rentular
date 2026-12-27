@@ -53,7 +53,15 @@ two analog files and the two analog tests are named in the assignments below.
 | `apps/api/src/lib/pdfLetter.ts` **(modified)** | utility (renderer) | transform | itself: `renderLetterPdf` at lines 330 to 360 is the shape the new entry point copies | exact |
 | `apps/api/src/lib/letterDocument.ts` **(modified)** | model (type union) | transform | itself: the `LetterBlock` union at lines 14 to 22 | exact |
 | `apps/api/src/lib/holosignUpload.ts` | utility (pdf-lib merge) | file-I/O | **no analog exists in this codebase.** First pdf-lib use, first PDF read of any kind |
-| `apps/api/src/lib/csrfPolicy.ts` **(modified)** | config | request-response | itself: the anchored prefix list at lines 17 to 23 | exact |
+| `apps/api/src/lib/csrfPolicy.ts` **(READ ONLY, not modified)** | config | request-response | itself: the anchored prefix list at lines 17 to 23 | exact |
+
+> Correction, 2026-12-27 (plan 14-16): the row above said **(modified)**. It is
+> wrong and it contradicts this same document at lines 514 and 529, which say not
+> to touch the file and call a diff on it a warning sign. `csrfPolicy.ts:18`
+> already anchors `/api/v1/webhooks/`, so the webhook mount sits outside CSRF
+> with no edit, and 14-16 shipped with `git diff --stat -- apps/api/src/lib/csrfPolicy.ts`
+> empty. Plans 14-15, 14-16 and 14-21 all gate on that diff being empty. Read the
+> file; do not change it.
 
 ### API, service tier
 
