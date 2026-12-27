@@ -122,6 +122,7 @@ export default async function DashboardLayout({
         <DashboardUserProvider
           userName={session.user?.name}
           userId={session.user?.id || session.user?.email}
+          userEmail={session.user?.email}
           supportEmail={getSupportEmail()}
         >
           <div className="relative">{children}</div>

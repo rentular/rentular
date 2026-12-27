@@ -9,6 +9,8 @@ interface DashboardUser {
   firstName: string | null;
   /** Stable id of the signed-in user, for per-user browser preferences. */
   userId: string | null;
+  /** The address the account is known by, for surfaces that have to name it. */
+  userEmail: string | null;
   supportEmail: string;
 }
 
@@ -16,6 +18,7 @@ const DashboardUserContext = createContext<DashboardUser>({
   userName: null,
   firstName: null,
   userId: null,
+  userEmail: null,
   supportEmail: DEFAULT_SUPPORT_EMAIL,
 });
 
@@ -23,11 +26,13 @@ const DashboardUserContext = createContext<DashboardUser>({
 export function DashboardUserProvider({
   userName,
   userId,
+  userEmail,
   supportEmail,
   children,
 }: {
   userName?: string | null;
   userId?: string | null;
+  userEmail?: string | null;
   supportEmail?: string | null;
   children: React.ReactNode;
 }) {
@@ -38,9 +43,10 @@ export function DashboardUserProvider({
       userName: name,
       firstName,
       userId: userId || null,
+      userEmail: userEmail?.trim() || null,
       supportEmail: supportEmail?.trim() || DEFAULT_SUPPORT_EMAIL,
     };
-  }, [userName, userId, supportEmail]);
+  }, [userName, userId, userEmail, supportEmail]);
 
   return (
     <DashboardUserContext.Provider value={value}>
