@@ -36,6 +36,9 @@ import { apiTokensRouter } from "./routes/apiTokens";
 import { billingRouter } from "./routes/billing";
 import { appVersionRouter } from "./routes/appVersion";
 import { inboundRouter } from "./routes/inbound";
+import { holosignRouter } from "./routes/holosign";
+import { leaseSigningRouter } from "./routes/leaseSigning";
+import { holosignWebhookRouter } from "./routes/holosignWebhook";
 import { setupPaymentCheckSchedule } from "./jobs/paymentCheckWorker";
 import { setupLandlordReportSchedule } from "./jobs/landlordReportWorker";
 import { setupWebhookCleanupSchedule } from "./services/webhookCleanup";
@@ -44,6 +47,8 @@ import { setupHealthIndexSchedule } from "./jobs/healthIndexWorker";
 import { setupIndexationAlertSchedule } from "./jobs/indexationAlertWorker";
 import { setupSepaCollectionSchedule } from "./jobs/sepaCollectionWorker";
 import { setupBillingReconcileSchedule } from "./jobs/billingReconcileWorker";
+import { setupHolosignConnectPollSchedule } from "./jobs/holosignConnectPollWorker";
+import { setupHolosignReconcileSchedule } from "./jobs/holosignReconcileWorker";
 import { emailQueue } from "./jobs/emailQueueWorker";
 import { smsQueue } from "./jobs/smsQueueWorker";
 import { importDiscoveryQueue } from "./jobs/importDiscoveryWorker";
@@ -52,6 +57,7 @@ import { authMiddleware } from "./lib/authMiddleware";
 import { requireAuth, requireWriteScope } from "./lib/routeAuth";
 import { shouldSkipCsrf } from "./lib/csrfPolicy";
 import { logBillingBootState } from "./lib/billing";
+import { safeErrorMessage } from "./lib/holosign";
 import { bearerRateLimit, bearerAuditLog } from "./lib/apiTokenGuards";
 
 const app = new Hono().basePath("/api/v1");
@@ -77,6 +83,9 @@ const protectedPrefixes = [
   "/property-managers",
   "/communications",
   "/gocardless",
+  // The lease signing routes need no entry of their own: they are mounted on
+  // /leases, which is already here.
+  "/holosign",
   "/maintenance",
   "/import",
   "/ledger",
@@ -185,9 +194,15 @@ app.route("/app", appVersionRouter);
 app.route("/properties", propertiesRouter);
 app.route("/tenants", tenantsRouter);
 app.route("/leases", reminderMuteRouter);
+app.route("/leases", leaseSigningRouter);
 app.route("/leases", leasesRouter);
 app.route("/payments", paymentsRouter);
 app.route("/indexation", indexationRouter);
+// Before the generic /webhooks mount, so the more specific path wins whatever
+// the generic router comes to define. Public on purpose: a Holosign delivery
+// carries no session cookie, it is authenticated by the signature over its raw
+// body, and /api/v1/webhooks/ is already outside the CSRF check.
+app.route("/webhooks/holosign", holosignWebhookRouter);
 app.route("/webhooks", webhooksRouter);
 app.route("/settings", settingsRouter);
 app.route("/auth", authRouter);
@@ -199,6 +214,7 @@ app.route("/bank-transactions", bankTransactionsRouter);
 app.route("/property-managers", propertyManagersRouter);
 app.route("/communications", communicationsRouter);
 app.route("/gocardless", gocardlessRouter);
+app.route("/holosign", holosignRouter);
 app.route("/support", supportRouter);
 app.route("/maintenance", maintenanceRouter);
 app.route("/stripe", stripeRouter);
@@ -240,6 +256,16 @@ setupSepaCollectionSchedule().catch((err) =>
 // billing is off: syncBankTrackingQuantity returns at once without a key.
 setupBillingReconcileSchedule().catch((err) =>
   console.error("[BillingReconcile] schedule setup failed:", err)
+);
+// Both Holosign schedules talk to Redis to register their repeat job. A Redis
+// outage at boot must not take the whole API down with it, and only the text of
+// the error is logged: an error object can carry a bearer key on a nested
+// request-options property.
+setupHolosignConnectPollSchedule().catch((err) =>
+  console.error("[Holosign] schedule setup failed:", safeErrorMessage(err))
+);
+setupHolosignReconcileSchedule().catch((err) =>
+  console.error("[Holosign] schedule setup failed:", safeErrorMessage(err))
 );
 
 // Email queue is auto-started by importing the worker module
