@@ -11,6 +11,8 @@
 # 127.0.0.1 only, with their data in tmpfs. The API and the web app run on the
 # host with a clean environment that holds only the e2e settings, so nothing
 # from your shell (real SMTP, Stripe, bank keys) leaks into the test run.
+# A stand-in for the Holosign API (src/lib/holosignStub.ts) runs on 127.0.0.1
+# too, and the API is pointed at it, because Holosign has no sandbox.
 # Everything started here is stopped again on exit, also on failure or Ctrl-C.
 set -euo pipefail
 
@@ -29,6 +31,15 @@ set -a
 # shellcheck disable=SC1091
 . "$E2E_DIR/.env.e2e.local"
 set +a
+
+# The Holosign stand-in (src/lib/holosignStub.ts). Holosign has no sandbox and
+# no test environment, so the stack must never be able to reach the real API:
+# HOLOSIGN_API_BASE below points at this loopback port and nothing else, inside
+# env -i, so no HOLOSIGN_* value from your shell can replace it.
+E2E_HOLOSIGN_PORT="${E2E_HOLOSIGN_PORT:-4899}"
+HOLOSIGN_STUB_URL="http://127.0.0.1:${E2E_HOLOSIGN_PORT}"
+# A fixed fake, accepted only by the stub. Rentular's own platform credential.
+HOLOSIGN_STUB_PLATFORM_KEY="hsk_live_e2e_platform"
 
 STAMP="$(date +%Y-%m-%dT%H-%M-%S)"
 export E2E_ARTIFACTS_DIR="${E2E_ARTIFACTS_DIR:-$E2E_DIR/artifacts/$STAMP}"
@@ -72,7 +83,10 @@ app_env() {
     AUTH_GOOGLE_ID=e2e-not-a-real-client AUTH_GOOGLE_SECRET=e2e-not-a-real-secret \
     WEB_URL="$WEB_URL" ALLOWED_ORIGINS="$WEB_URL" \
     NEXT_PUBLIC_API_URL="${API_BASE}" NEXT_PUBLIC_SITE_URL="$WEB_URL" \
+    API_URL="$API_BASE" \
     API_PORT="$E2E_API_PORT" PORT="$E2E_WEB_PORT" \
+    HOLOSIGN_API_BASE="$HOLOSIGN_STUB_URL" \
+    HOLOSIGN_PLATFORM_API_KEY="$HOLOSIGN_STUB_PLATFORM_KEY" \
     SMS_PROVIDER=console APP_TIMEZONE=Europe/Brussels NEXT_TELEMETRY_DISABLED=1 \
     "${@:2}"
 }
@@ -104,6 +118,13 @@ if [ "${E2E_SKIP_BUILD:-0}" != "1" ] || [ ! -f apps/web/.next/BUILD_ID ]; then
 fi
 
 set -m
+log "starting the Holosign stand-in on ${HOLOSIGN_STUB_URL}"
+E2E_HOLOSIGN_PORT="$E2E_HOLOSIGN_PORT" \
+  pnpm --silent --filter @rentular/e2e exec tsx src/lib/holosignStub.ts \
+  >"$E2E_ARTIFACTS_DIR/holosign-stub.log" 2>&1 &
+PIDS+=("$!")
+wait_for "${HOLOSIGN_STUB_URL}/__control/log" "Holosign stand-in" 60
+
 log "starting the API on ${API_BASE}"
 app_env development pnpm --filter @rentular/api exec tsx src/index.ts >"$E2E_ARTIFACTS_DIR/api.log" 2>&1 &
 PIDS+=("$!")
@@ -130,6 +151,7 @@ fi
 log "running browser tests"
 set +e
 E2E_BASE_URL="$WEB_URL" E2E_API_URL="${API_BASE}/api/v1" \
+  E2E_HOLOSIGN_STUB_URL="$HOLOSIGN_STUB_URL" \
   pnpm --silent --filter @rentular/e2e exec tsx src/run.ts
 RESULT=$?
 set -e

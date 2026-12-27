@@ -22,6 +22,12 @@ export interface E2eConfig {
   fixtures: { propertyName: string; tenantEmail: string };
   onboarding: { email: string; password: string };
   db: { host: string; port: number; user: string; password: string; name: string };
+  /**
+   * The local Holosign stand-in, or empty when there is none. Only
+   * `run-local.sh` starts it, so the signing suite skips without it rather
+   * than reaching for a provider that has no sandbox.
+   */
+  holosignStubUrl: string;
   mailUiUrl: string;
   artifactsDir: string;
   projects: ProjectName[];
@@ -104,6 +110,7 @@ export function loadConfig(): E2eConfig {
       password: process.env.E2E_DB_PASSWORD || "",
       name: process.env.E2E_DB_NAME || "rentular_e2e",
     },
+    holosignStubUrl: (process.env.E2E_HOLOSIGN_STUB_URL || "").replace(/\/$/, ""),
     mailUiUrl: process.env.E2E_MAIL_UI_URL || `http://localhost:${process.env.E2E_MAIL_UI_PORT || 38025}`,
     artifactsDir: process.env.E2E_ARTIFACTS_DIR || path.join(E2E_DIR, "artifacts", stamp),
     projects: requested as ProjectName[],
