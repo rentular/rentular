@@ -465,7 +465,7 @@ Plans:
 **Owner checkpoint (gates its own criterion, does not block the code):** the lease clause text is approved per language and per region before any generated lease reaches a real tenant.
 **Answered 2026-12-23:** provisioning now exists. Holosign published an account-request flow (three endpoints, no OAuth) that lets Rentular ask a landlord by email to connect their account and collect that account's key once they approve, so the landlord never generates or copies anything. What it does not give us is a sandbox, so this flow cannot be exercised end to end without sending a real approval email to a real address. Still worth asking: where documents are hosted, the retention policy, whether the once-daily webhook retry drain will be replaced, and whether expired and send_failed will get webhook events.
 **Depends on:** Phase 10 (production deploy on the canonical origin, for the HTTPS webhook receiver)
-**Plans:** 19/22 plans executed
+**Plans:** 20/22 plans executed
 
 Plans:
 **Wave 1**
@@ -501,7 +501,7 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] 14-19-PLAN.md: browser suite against a local Holosign stand-in
+- [x] 14-19-PLAN.md: browser suite against a local Holosign stand-in
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
