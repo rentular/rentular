@@ -465,7 +465,7 @@ Plans:
 **Owner checkpoint (gates its own criterion, does not block the code):** the lease clause text is approved per language and per region before any generated lease reaches a real tenant.
 **Answered 2026-12-23:** provisioning now exists. Holosign published an account-request flow (three endpoints, no OAuth) that lets Rentular ask a landlord by email to connect their account and collect that account's key once they approve, so the landlord never generates or copies anything. What it does not give us is a sandbox, so this flow cannot be exercised end to end without sending a real approval email to a real address. Still worth asking: where documents are hosted, the retention policy, whether the once-daily webhook retry drain will be replaced, and whether expired and send_failed will get webhook events.
 **Depends on:** Phase 10 (production deploy on the canonical origin, for the HTTPS webhook receiver)
-**Plans:** 15/22 plans executed
+**Plans:** 19/22 plans executed
 
 Plans:
 **Wave 1**
@@ -494,10 +494,10 @@ Plans:
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] 14-15-PLAN.md: upload of a landlord's own PDF with an appended signature page
-- [ ] 14-16-PLAN.md: mount routers, protect the prefix, register schedules, document the env
-- [ ] 14-17-PLAN.md: Settings: the connection card with the decline-lock dialog, and the hidden paste card
-- [ ] 14-18-PLAN.md: lease page: signing card, agreement dialog with clause verdicts and upload, key receipt dialog
+- [x] 14-15-PLAN.md: upload of a landlord's own PDF with an appended signature page
+- [x] 14-16-PLAN.md: mount routers, protect the prefix, register schedules, document the env
+- [x] 14-17-PLAN.md: Settings: the connection card with the decline-lock dialog, and the hidden paste card
+- [x] 14-18-PLAN.md: lease page: signing card, agreement dialog with clause verdicts and upload, key receipt dialog
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
