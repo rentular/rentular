@@ -84,8 +84,11 @@ const DOCUMENT_NAME: Record<LetterLanguage, { agreement: string; key_receipt: st
  * a header at the provider, so every CR and LF goes first: a header split is
  * what a newline in a name buys an attacker. Whitespace runs collapse so the
  * cap counts characters a reader sees.
+ *
+ * Exported because an uploaded agreement is named the same way, and the upload
+ * route must not grow a second copy of this sanitising.
  */
-function documentName(
+export function documentName(
   kind: "agreement" | "key_receipt",
   language: LetterLanguage,
   propertyLabel: string,
