@@ -134,7 +134,8 @@ export function SendAgreementDialog({
     setMissing([]);
     const prefilled: Record<string, string> = {};
     for (const particular of state.particulars) {
-      if (particular.suggestion) prefilled[particular.key] = particular.suggestion;
+      if (particular.suggestion)
+        prefilled[particular.key] = particular.suggestion;
     }
     setAnswers(prefilled);
   }, [open, state.particulars]);
@@ -153,7 +154,8 @@ export function SendAgreementDialog({
 
   /** A particular the landlord has given an answer for. */
   const answered = (particular: SigningParticular): boolean => {
-    if (particular.kind === "text_or_none" && noneFlags[particular.key]) return true;
+    if (particular.kind === "text_or_none" && noneFlags[particular.key])
+      return true;
     return (answers[particular.key] ?? "").trim() !== "";
   };
 
@@ -164,7 +166,8 @@ export function SendAgreementDialog({
         set.add(particular.key);
         continue;
       }
-      if ((answers[particular.key] ?? "").trim() !== "") set.add(particular.key);
+      if ((answers[particular.key] ?? "").trim() !== "")
+        set.add(particular.key);
     }
     return set;
   }, [state.particulars, answers, noneFlags]);
@@ -201,7 +204,8 @@ export function SendAgreementDialog({
   const particularsOpen =
     route === "generate" &&
     state.particulars.some((p) => requiredNow(p) && !answered(p));
-  const expertMissing = route === "generate" && expertPicked && expertName.trim() === "";
+  const expertMissing =
+    route === "generate" && expertPicked && expertName.trim() === "";
 
   const canSubmit =
     !busy &&
@@ -262,7 +266,8 @@ export function SendAgreementDialog({
 
   const refusalMessage = (body: Record<string, unknown>, code: string | null) =>
     t(signingErrorKey(code), {
-      minutes: typeof body.retryAfterMinutes === "number" ? body.retryAfterMinutes : 0,
+      minutes:
+        typeof body.retryAfterMinutes === "number" ? body.retryAfterMinutes : 0,
       months: typeof body.capMonths === "number" ? body.capMonths : 0,
     });
 
@@ -301,7 +306,10 @@ export function SendAgreementDialog({
       }
 
       if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+        const body = (await res.json().catch(() => ({}))) as Record<
+          string,
+          unknown
+        >;
         const code = typeof body.code === "string" ? body.code : null;
         // A dead key is not a send failure: the document is stored, so the card
         // takes over with the reconnect banner and the row's own send again.
@@ -311,7 +319,9 @@ export function SendAgreementDialog({
           return;
         }
         if (Array.isArray(body.missing)) {
-          setMissing(body.missing.filter((k): k is string => typeof k === "string"));
+          setMissing(
+            body.missing.filter((k): k is string => typeof k === "string"),
+          );
         }
         const message = refusalMessage(body, code);
         // The landlord needs to see the document that is already open, so the
@@ -336,15 +346,24 @@ export function SendAgreementDialog({
     }
   };
 
-  const routeOption = (value: "generate" | "upload", label: string, hint: string) => (
+  const routeOption = (
+    value: "generate" | "upload",
+    label: string,
+    hint: string,
+  ) => (
     <div
       className={`rounded-md border p-4 ${
-        route === value ? "border-primary ring-2 ring-primary/20" : "border-border"
+        route === value
+          ? "border-primary ring-2 ring-primary/20"
+          : "border-border"
       }`}
     >
       <div className="flex items-center space-x-2">
         <RadioGroupItem value={value} id={`signing-route-${value}`} />
-        <Label htmlFor={`signing-route-${value}`} className="cursor-pointer font-medium">
+        <Label
+          htmlFor={`signing-route-${value}`}
+          className="cursor-pointer font-medium"
+        >
           {label}
         </Label>
       </div>
@@ -365,13 +384,24 @@ export function SendAgreementDialog({
 
     return (
       <div key={particular.key} className="space-y-1">
-        <Label htmlFor={id} className={flagged ? "text-red-700" : undefined}>
+        <Label
+          // A radio group has no single control to point at: the id belongs to
+          // each option, not to the group. htmlFor={id} here referenced an
+          // element that does not exist, so the group had a visible label and
+          // no programmatic one, and clicking the label did nothing. The group
+          // is labelled by aria-labelledby instead.
+          {...(particular.kind === "choice"
+            ? { id: `${id}-label` }
+            : { htmlFor: id })}
+          className={flagged ? "text-red-700" : undefined}
+        >
           {label}
           {required && <span className="ml-1 text-red-700">*</span>}
         </Label>
 
         {particular.kind === "choice" ? (
           <RadioGroup
+            aria-labelledby={`${id}-label`}
             value={answers[particular.key] ?? ""}
             onValueChange={(next) =>
               setAnswers((prev) => ({ ...prev, [particular.key]: next }))
@@ -381,7 +411,10 @@ export function SendAgreementDialog({
             {(particular.options ?? []).map((option) => (
               <div key={option} className="flex items-center space-x-2">
                 <RadioGroupItem value={option} id={`${id}-${option}`} />
-                <Label htmlFor={`${id}-${option}`} className="cursor-pointer font-normal">
+                <Label
+                  htmlFor={`${id}-${option}`}
+                  className="cursor-pointer font-normal"
+                >
                   {t(optionLabelKey(particular, option))}
                 </Label>
               </div>
@@ -391,17 +424,26 @@ export function SendAgreementDialog({
           <LocaleDateInput
             id={id}
             value={answers[particular.key] ?? ""}
-            onChange={(iso) => setAnswers((prev) => ({ ...prev, [particular.key]: iso }))}
+            onChange={(iso) =>
+              setAnswers((prev) => ({ ...prev, [particular.key]: iso }))
+            }
           />
         ) : (
-          <div className={particular.kind === "text_or_none" ? "space-y-2" : undefined}>
+          <div
+            className={
+              particular.kind === "text_or_none" ? "space-y-2" : undefined
+            }
+          >
             <Input
               id={id}
               value={answers[particular.key] ?? ""}
               maxLength={500}
               disabled={isNone}
               onChange={(e) =>
-                setAnswers((prev) => ({ ...prev, [particular.key]: e.target.value }))
+                setAnswers((prev) => ({
+                  ...prev,
+                  [particular.key]: e.target.value,
+                }))
               }
             />
             {particular.kind === "text_or_none" && noneKey && (
@@ -430,7 +472,9 @@ export function SendAgreementDialog({
 
         {particular.suggestion && (
           <p className="text-xs text-muted-foreground">
-            {t("particulars.domicileHint", { name: particular.subjectName ?? "" })}
+            {t("particulars.domicileHint", {
+              name: particular.subjectName ?? "",
+            })}
           </p>
         )}
       </div>
@@ -476,7 +520,9 @@ export function SendAgreementDialog({
             <p className="text-sm font-medium">{name}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Badge variant={BADGE_FOR_VERDICT[verdict]}>{t(`verdict.${verdict}`)}</Badge>
+            <Badge variant={BADGE_FOR_VERDICT[verdict]}>
+              {t(`verdict.${verdict}`)}
+            </Badge>
             {verdict === "void" ? (
               // No control of any kind, and no disabled or hidden stand-in for
               // one. There is nothing here to click through.
@@ -539,7 +585,9 @@ export function SendAgreementDialog({
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("send.agreementDialogTitle")}</DialogTitle>
-          <DialogDescription>{t("send.agreementDialogDescription")}</DialogDescription>
+          <DialogDescription>
+            {t("send.agreementDialogDescription")}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
@@ -556,7 +604,11 @@ export function SendAgreementDialog({
               t("send.routeGenerate"),
               t("send.routeGenerateHint", { region: regionLabel }),
             )}
-            {routeOption("upload", t("send.routeUpload"), t("send.routeUploadHint"))}
+            {routeOption(
+              "upload",
+              t("send.routeUpload"),
+              t("send.routeUploadHint"),
+            )}
           </RadioGroup>
 
           <div className="space-y-1 rounded-lg bg-muted p-3">
@@ -581,7 +633,9 @@ export function SendAgreementDialog({
                     <span className="mt-1 flex flex-wrap items-center gap-1 text-xs text-red-700">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       <span>
-                        {t("send.recipientMissingEmail", { name: recipient.name })}
+                        {t("send.recipientMissingEmail", {
+                          name: recipient.name,
+                        })}
                       </span>
                       <Link href="/tenants" className="font-medium underline">
                         {t("send.recipientFixHint", { name: recipient.name })}
@@ -623,7 +677,9 @@ export function SendAgreementDialog({
                 </p>
               </div>
               {sortedClauses.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t("clauses.none")}</p>
+                <p className="text-sm text-muted-foreground">
+                  {t("clauses.none")}
+                </p>
               ) : (
                 sortedClauses.map((clause, index) => (
                   <div key={clause.clauseId} className="space-y-2">
@@ -656,7 +712,9 @@ export function SendAgreementDialog({
                   pickFile(e.dataTransfer.files?.[0]);
                 }}
                 className={`flex flex-col items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center text-sm transition-colors ${
-                  dragging ? "border-primary bg-primary/5" : "border-muted-foreground/30"
+                  dragging
+                    ? "border-primary bg-primary/5"
+                    : "border-muted-foreground/30"
                 }`}
               >
                 {file ? (
@@ -664,7 +722,11 @@ export function SendAgreementDialog({
                 ) : (
                   <Upload className="h-8 w-8 text-muted-foreground" />
                 )}
-                <p>{file ? t("upload.fileChosen", { name: file.name }) : t("upload.drop")}</p>
+                <p>
+                  {file
+                    ? t("upload.fileChosen", { name: file.name })
+                    : t("upload.drop")}
+                </p>
                 {file && (
                   <p className="text-xs text-muted-foreground">
                     {(file.size / 1000000).toFixed(1)} MB
@@ -680,7 +742,9 @@ export function SendAgreementDialog({
                   />
                 </label>
               </div>
-              <p className="text-xs text-muted-foreground">{t("upload.limits")}</p>
+              <p className="text-xs text-muted-foreground">
+                {t("upload.limits")}
+              </p>
               <p className="text-xs text-muted-foreground">
                 {t("upload.signaturePageNote")}
               </p>
