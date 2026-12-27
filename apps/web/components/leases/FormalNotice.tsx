@@ -60,16 +60,15 @@ const MIN_DEADLINE_DAYS = 1;
 const MAX_DEADLINE_DAYS = 90;
 
 /**
- * Save a base64 PDF as a file. The API hands the bytes over inside JSON, so
- * there is no response to stream: the base64 is decoded here, wrapped in a
- * Blob and handed to a synthetic anchor. The object URL is always revoked, or
- * the bytes stay alive for the rest of the browser session.
+ * Hand a Blob to the browser as a download. The object URL is always revoked,
+ * or the bytes stay alive for the rest of the browser session.
+ *
+ * This is the part `downloadPdf` and `downloadBlob` have in common: one starts
+ * from base64 inside a JSON body, the other from a streamed response, and both
+ * end here.
  */
-export function downloadPdf(filename: string, base64: string): void {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
@@ -78,6 +77,33 @@ export function downloadPdf(filename: string, base64: string): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Save a base64 PDF as a file. The API hands the bytes over inside JSON, so
+ * there is no response to stream: the base64 is decoded here and wrapped in a
+ * Blob.
+ */
+export function downloadPdf(filename: string, base64: string): void {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  saveBlob(new Blob([bytes], { type: "application/pdf" }), filename);
+}
+
+/**
+ * Fetch a PDF from one of Rentular's own routes and save it. Used where the
+ * bytes are too big to travel inside JSON: a certificate-stamped signed lease
+ * runs to four megabytes and base64 would add a third again to the body.
+ *
+ * Answers false when the route refused, so the caller can show its own message
+ * instead of silently saving nothing.
+ */
+export async function downloadBlob(url: string, fileName: string): Promise<boolean> {
+  const res = await fetch(url, { credentials: "include" });
+  if (!res.ok) return false;
+  saveBlob(await res.blob(), fileName);
+  return true;
 }
 
 /**

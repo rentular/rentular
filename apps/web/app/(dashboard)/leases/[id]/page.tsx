@@ -28,6 +28,7 @@ import { eur } from "@/components/overview/format";
 import { ContractBalanceCard } from "@/components/leases/ContractBalanceCard";
 import { ReminderMuteCard, type ReminderMuteInfo } from "@/components/leases/ReminderMute";
 import { FormalNoticeCard } from "@/components/leases/FormalNotice";
+import { SigningCard } from "@/components/signing/SigningCard";
 import { MarkPostedDialog } from "@/components/leases/MarkPostedDialog";
 import { ManualMarksCard, monthName } from "@/components/payments/ManualMarkUndo";
 
@@ -433,6 +434,7 @@ export default function LeaseCommunicationPage() {
             label={[data.lease.propertyName, data.lease.tenantName].filter(Boolean).join(", ")}
             onChanged={reload}
           />
+          <SigningCard leaseId={leaseId} apiUrl={apiUrl} />
         </>
       )}
 
