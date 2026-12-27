@@ -132,7 +132,10 @@ function personName(party: LeaseParty): string {
 }
 
 function joinLines(lines: string[]): string {
-  return lines.map((line) => line.trim()).filter((line) => line !== "").join(", ");
+  return lines
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .join(", ");
 }
 
 function byLanguage<T>(
@@ -261,7 +264,8 @@ const FLANDERS_STUDENT_COPY: Record<LetterLanguage, FlandersStudentCopy> = {
         `De huurwaarborg bedraagt ${amount}.`,
         "Artikel 62 par. 1 van het Vlaams Woninghuurdecreet beperkt de waarborg bij een studentenhuurovereenkomst tot twee maanden huur en verbiedt de verhuurder ze vroeger te vragen dan drie maanden voor de overeenkomst in werking treedt.",
       ];
-      if (account) out.push(`De waarborg wordt geplaatst op rekening ${account}.`);
+      if (account)
+        out.push(`De waarborg wordt geplaatst op rekening ${account}.`);
       return out;
     },
 
@@ -318,9 +322,14 @@ const FLANDERS_STUDENT_COPY: Record<LetterLanguage, FlandersStudentCopy> = {
     tenantIs: (identity) => `Preneur: ${identity}.`,
     partiesStatute:
       "Les parties concluent un bail étudiant soumis au titre 3 du décret flamand sur le bail d'habitation du 9 novembre 2018. Le titre 3 est de droit impératif (article 54).",
-    identityBase: (name, domicile) => `${name}, domicilié à ${domicile}`,
+    // Worded so no French past participle has to agree with the tenant: a
+    // lease carries no gender, so "domicilié"/"né" printed masculine for
+    // everyone. Matches the residential leases.
+    identityBase: (name, domicile) =>
+      `${name}, ayant son domicile à ${domicile}`,
     identityRegister: (register) => `numéro de registre national ${register}`,
-    identityBirth: (date, place) => `né le ${date} à ${place}`,
+    identityBirth: (date, place) =>
+      `date et lieu de naissance : ${date} à ${place}`,
     identityCompany: (company, office, enterpriseNumber) =>
       `${company}, dont le siège est établi à ${office}, numéro d'entreprise ${enterpriseNumber}`,
 
@@ -457,7 +466,8 @@ const FLANDERS_STUDENT_COPY: Record<LetterLanguage, FlandersStudentCopy> = {
         `Die Mietkaution beträgt ${amount}.`,
         "Artikel 62 par. 1 des flämischen Wohnmietdekrets begrenzt die Kaution bei einem Studentenmietvertrag auf zwei Monatsmieten und untersagt dem Vermieter, sie früher als drei Monate vor Wirksamwerden des Vertrags zu verlangen.",
       ];
-      if (account) out.push(`Die Kaution wird auf das Konto ${account} hinterlegt.`);
+      if (account)
+        out.push(`Die Kaution wird auf das Konto ${account} hinterlegt.`);
       return out;
     },
 
@@ -653,7 +663,9 @@ function flandersContent(copy: FlandersStudentCopy): StudentLeaseContent {
         title: copy.termTitle,
         paragraphs: copy.termParagraphs(
           formatLongDate(params.startDate, params.language),
-          params.endDate ? formatLongDate(params.endDate, params.language) : null,
+          params.endDate
+            ? formatLongDate(params.endDate, params.language)
+            : null,
         ),
       },
       {
@@ -673,8 +685,14 @@ function flandersContent(copy: FlandersStudentCopy): StudentLeaseContent {
       },
       { title: copy.inventoryTitle, paragraphs: copy.inventoryParagraphs },
       { title: copy.tenantExitTitle, paragraphs: copy.tenantExitParagraphs },
-      { title: copy.landlordExitTitle, paragraphs: copy.landlordExitParagraphs },
-      { title: copy.registrationTitle, paragraphs: copy.registrationParagraphs },
+      {
+        title: copy.landlordExitTitle,
+        paragraphs: copy.landlordExitParagraphs,
+      },
+      {
+        title: copy.registrationTitle,
+        paragraphs: copy.registrationParagraphs,
+      },
       { title: copy.annexTitle, paragraphs: copy.annexParagraphs },
     ],
     closing: (params) => ({
@@ -811,7 +829,8 @@ const WALLONIA_STUDENT_COPY: Record<LetterLanguage, WalloniaStudentCopy> = {
       `Gemeenschappelijke kosten, aard en maandbedrag: ${nature}.`,
     chargesCommonNone:
       "De verhuurder heeft bevestigd dat er geen gemeenschappelijke kosten worden aangerekend.",
-    chargesPrivate: (nature) => `Privatieve kosten, aard en maandbedrag: ${nature}.`,
+    chargesPrivate: (nature) =>
+      `Privatieve kosten, aard en maandbedrag: ${nature}.`,
     chargesPrivateNone:
       "De verhuurder heeft bevestigd dat er geen privatieve kosten worden aangerekend.",
     chargesFixed: (amount) =>
@@ -841,7 +860,8 @@ const WALLONIA_STUDENT_COPY: Record<LetterLanguage, WalloniaStudentCopy> = {
         `De huurwaarborg bedraagt ${amount}.`,
         "Artikel 82/1 van het decreet beperkt de waarborg bij een studentenhuurovereenkomst tot twee maanden huur.",
       ];
-      if (account) out.push(`De waarborg wordt geplaatst op rekening ${account}.`);
+      if (account)
+        out.push(`De waarborg wordt geplaatst op rekening ${account}.`);
       return out;
     },
 
@@ -897,8 +917,10 @@ const WALLONIA_STUDENT_COPY: Record<LetterLanguage, WalloniaStudentCopy> = {
     tenantIs: (identity) => `Preneur: ${identity}.`,
     partiesStatute:
       "Les parties concluent un bail étudiant régi par le chapitre V du décret wallon du 15 mars 2018 relatif au bail d'habitation. L'article 84 de ce décret rend ce chapitre impératif.",
-    identityBase: (name, domicile) => `${name}, domicilié à ${domicile}`,
-    identityBirth: (date, place) => `né le ${date} à ${place}`,
+    identityBase: (name, domicile) =>
+      `${name}, ayant son domicile à ${domicile}`,
+    identityBirth: (date, place) =>
+      `date et lieu de naissance : ${date} à ${place}`,
     identityCompany: (company, office, enterpriseNumber) =>
       `${company}, dont le siège est établi à ${office}, numéro d'entreprise ${enterpriseNumber}`,
 
@@ -1089,7 +1111,8 @@ const WALLONIA_STUDENT_COPY: Record<LetterLanguage, WalloniaStudentCopy> = {
         `Die Mietkaution beträgt ${amount}.`,
         "Artikel 82/1 des Dekrets begrenzt die Kaution bei einem Studentenmietvertrag auf zwei Monatsmieten.",
       ];
-      if (account) out.push(`Die Kaution wird auf das Konto ${account} hinterlegt.`);
+      if (account)
+        out.push(`Die Kaution wird auf das Konto ${account} hinterlegt.`);
       return out;
     },
 
@@ -1354,7 +1377,9 @@ function walloniaContent(copy: WalloniaStudentCopy): StudentLeaseContent {
         title: copy.termTitle,
         paragraphs: copy.termParagraphs(
           formatLongDate(params.startDate, params.language),
-          params.endDate ? formatLongDate(params.endDate, params.language) : null,
+          params.endDate
+            ? formatLongDate(params.endDate, params.language)
+            : null,
         ),
       },
       {
@@ -1382,8 +1407,14 @@ function walloniaContent(copy: WalloniaStudentCopy): StudentLeaseContent {
       },
       { title: copy.inventoryTitle, paragraphs: copy.inventoryParagraphs },
       { title: copy.tenantExitTitle, paragraphs: copy.tenantExitParagraphs },
-      { title: copy.landlordExitTitle, paragraphs: copy.landlordExitParagraphs },
-      { title: copy.registrationTitle, paragraphs: copy.registrationParagraphs },
+      {
+        title: copy.landlordExitTitle,
+        paragraphs: copy.landlordExitParagraphs,
+      },
+      {
+        title: copy.registrationTitle,
+        paragraphs: copy.registrationParagraphs,
+      },
       { title: copy.annexTitle, paragraphs: copy.annexParagraphs },
     ],
     closing: (params) => ({
@@ -1590,7 +1621,8 @@ const BRUSSELS_STUDENT_COPY: Record<LetterLanguage, BrusselsStudentCopy> = {
     tenantIs: (identity) => `Preneur: ${identity}.`,
     partiesStatute:
       "Les parties concluent un bail étudiant régi par les articles 253 à 261 du Code bruxellois du Logement.",
-    identityBase: (name, domicile) => `${name}, domicilié à ${domicile}`,
+    identityBase: (name, domicile) =>
+      `${name}, ayant son domicile à ${domicile}`,
     identityWithoutDomicile: (name) => name,
     identityCompany: (company, office, enterpriseNumber) =>
       `${company}, dont le siège est établi à ${office}, numéro d'entreprise ${enterpriseNumber}`,
@@ -1936,7 +1968,9 @@ function brusselsCharges(
   const out = [
     copy.chargesList(money.chargesBreakdown ?? ""),
     copy.chargesAmount(formatEur(money.monthlyCharges)),
-    money.chargesType === "provision" ? copy.chargesProvision : copy.chargesFixed,
+    money.chargesType === "provision"
+      ? copy.chargesProvision
+      : copy.chargesFixed,
   ];
   if (money.chargesType === "provision" && money.chargesAllocation) {
     out.push(copy.chargesAllocation(money.chargesAllocation));
@@ -1950,7 +1984,9 @@ function brusselsMeters(
 ): string[] {
   const { metersKind, meters } = params.premises;
   if (metersKind === "collective") return [copy.metersCollective];
-  const out = [metersKind === "mixed" ? copy.metersMixed : copy.metersIndividual];
+  const out = [
+    metersKind === "mixed" ? copy.metersMixed : copy.metersIndividual,
+  ];
   if (meters) out.push(copy.metersNumbers(meters));
   return out;
 }
@@ -2001,7 +2037,9 @@ function brusselsContent(copy: BrusselsStudentCopy): StudentLeaseContent {
         title: copy.termTitle,
         paragraphs: copy.termParagraphs(
           formatLongDate(params.startDate, params.language),
-          params.endDate ? formatLongDate(params.endDate, params.language) : null,
+          params.endDate
+            ? formatLongDate(params.endDate, params.language)
+            : null,
         ),
       },
       {
@@ -2029,7 +2067,10 @@ function brusselsContent(copy: BrusselsStudentCopy): StudentLeaseContent {
       { title: copy.metersTitle, paragraphs: brusselsMeters(copy, params) },
       { title: copy.depositTitle, paragraphs: brusselsDeposit(copy, params) },
       { title: copy.inventoryTitle, paragraphs: copy.inventoryParagraphs },
-      { title: copy.registrationTitle, paragraphs: copy.registrationParagraphs },
+      {
+        title: copy.registrationTitle,
+        paragraphs: copy.registrationParagraphs,
+      },
       { title: copy.annexTitle, paragraphs: copy.annexParagraphs },
     ],
     closing: (params) => ({
@@ -2148,7 +2189,12 @@ export function buildStudentLease(
     });
     for (const clauseId of printable) {
       article(
-        clauseText(clauseId, params.region, params.language, params.clauseInputs),
+        clauseText(
+          clauseId,
+          params.region,
+          params.language,
+          params.clauseInputs,
+        ),
       );
     }
   }

@@ -130,8 +130,7 @@ const WALLONIA_COPY: Record<LetterLanguage, WalloniaCopy> = {
       `De verhuring betreft ${description}.`,
       "Het goed is bestemd om de huurder tot woning te dienen.",
     ],
-    startLine: (date) =>
-      `De huurovereenkomst treedt in werking op ${date}.`,
+    startLine: (date) => `De huurovereenkomst treedt in werking op ${date}.`,
     endLine: (date) => `De huurovereenkomst loopt af op ${date}.`,
     rentLines: (rent, day) => [
       `De huurprijs bedraagt ${rent} per maand, zonder de kosten en de lasten.`,
@@ -228,10 +227,14 @@ const WALLONIA_COPY: Record<LetterLanguage, WalloniaCopy> = {
     },
     landlordHeading: "Entre le bailleur :",
     tenantHeading: "et le preneur :",
-    domicile: (value) => `domicilié à ${value}`,
+    // French past participles agree with the person, and a lease carries no
+    // gender for its parties, so "domicilié"/"né" print masculine for every
+    // tenant. Flanders already words it with constructions that do not
+    // inflect; Wallonia now uses the same ones.
+    domicile: (value) => `ayant son domicile à ${value}`,
     registeredOffice: (value) => `ayant son siège à ${value}`,
     enterprise: (value) => `portant le numéro d'entreprise ${value}`,
-    birth: (date, place) => `né le ${date} à ${place}`,
+    birth: (date, place) => `date et lieu de naissance : ${date} à ${place}`,
     partiesClosing:
       "Les parties concluent le présent bail sous le décret wallon du 15 mars 2018 relatif au bail d'habitation.",
     natureLine: {

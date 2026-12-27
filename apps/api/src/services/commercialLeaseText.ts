@@ -189,7 +189,11 @@ const COMMERCIAL_LEASE_COPY: Record<LetterLanguage, CommercialLeaseCopy> = {
     partiesTitle: "Parties",
     landlordIs: (identity) => `Bailleur: ${identity}.`,
     tenantIs: (identity) => `Preneur: ${identity}.`,
-    identityPerson: (name, address) => `${name}, domicilié à ${address}`,
+    // Worded so no French past participle has to agree with the tenant: a
+    // lease carries no gender, so "domicilié"/"né" printed masculine for
+    // everyone. Matches the residential leases.
+    identityPerson: (name, address) =>
+      `${name}, ayant son domicile à ${address}`,
     identityCompany: (company, office, enterpriseNumber) =>
       `${company}, dont le siège est établi à ${office}, numéro d'entreprise ${enterpriseNumber}`,
 
@@ -423,7 +427,10 @@ function personName(party: LeaseParty): string {
 }
 
 function joinLines(lines: string[]): string {
-  return lines.map((line) => line.trim()).filter((line) => line !== "").join(", ");
+  return lines
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .join(", ");
 }
 
 function identity(copy: CommercialLeaseCopy, party: LeaseParty): string {
@@ -449,7 +456,9 @@ function articlesFor(
       title: copy.partiesTitle,
       paragraphs: [
         copy.landlordIs(identity(copy, params.landlord)),
-        ...params.tenants.map((tenant) => copy.tenantIs(identity(copy, tenant))),
+        ...params.tenants.map((tenant) =>
+          copy.tenantIs(identity(copy, tenant)),
+        ),
       ],
     },
     {
