@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Settings,
   Mail,
@@ -32,6 +33,8 @@ import IbanInput, { BicSelect, BankNameSelect } from "@/components/IbanInput";
 import BelgianCityInput from "@/components/BelgianCityInput";
 import CountrySelect from "@/components/CountrySelect";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { HolosignConnectionCard } from "@/components/signing/HolosignConnectionCard";
+import { HolosignPasteKeyCard } from "@/components/signing/HolosignPasteKeyCard";
 import {
   Card,
   CardHeader,
@@ -598,6 +601,7 @@ const SETTINGS_TABS = [
   "landlord-reports",
   "bank-accounts",
   "gocardless",
+  "signing",
   "profile",
   "api-tokens",
   "billing",
@@ -605,12 +609,22 @@ const SETTINGS_TABS = [
 
 export default function SettingsPage() {
   const t = useTranslations("settings");
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState("follow-up");
+  // The support path for pasting a signing key by hand. It is reached only by
+  // typing the query string, so nothing on the page links to it.
+  const [pasteSigningKey, setPasteSigningKey] = useState(false);
   // ?tab=gocardless (for example after the GoCardless connect flow) or
   // ?tab=billing (from an upgrade link) opens that tab. An unknown value falls
   // back to the first tab instead of leaving the page with no panel at all.
   useEffect(() => {
-    const tab = new URLSearchParams(window.location.search).get("tab");
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get("tab");
+    if (params.get("signing") === "paste") {
+      setPasteSigningKey(true);
+      setActiveTab("signing");
+      return;
+    }
     if (tab && SETTINGS_TABS.includes(tab)) setActiveTab(tab);
   }, []);
   const [templateLang, setTemplateLang] = useState<Lang>("nl");
@@ -943,11 +957,12 @@ export default function SettingsPage() {
       </div>
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        <TabsList className="grid w-full grid-cols-2 md:grid-cols-7 mb-6">
+        <TabsList className="grid w-full grid-cols-2 md:grid-cols-8 mb-6">
           <TabsTrigger value="follow-up">{t("paymentFollowUp")}</TabsTrigger>
           <TabsTrigger value="landlord-reports">{t("landlordReports")}</TabsTrigger>
           <TabsTrigger value="bank-accounts">{t("bankAccounts")}</TabsTrigger>
           <TabsTrigger value="gocardless">{t("goCardless")}</TabsTrigger>
+          <TabsTrigger value="signing">{t("signingTab")}</TabsTrigger>
           <TabsTrigger value="profile">{t("profileTab")}</TabsTrigger>
           <TabsTrigger value="api-tokens">{t("apiTokensTab")}</TabsTrigger>
           <TabsTrigger value="billing">{t("billingTab")}</TabsTrigger>
@@ -1553,6 +1568,21 @@ export default function SettingsPage() {
         {/* GoCardless Tab */}
         <TabsContent value="gocardless">
           <GoCardlessSettingsTab apiUrl={apiUrl} />
+        </TabsContent>
+
+        {/* Signing Tab */}
+        <TabsContent value="signing">
+          <div className="space-y-6">
+            <HolosignConnectionCard apiUrl={apiUrl} />
+            {pasteSigningKey && (
+              <HolosignPasteKeyCard
+                apiUrl={apiUrl}
+                onSaved={() =>
+                  queryClient.invalidateQueries({ queryKey: ["holosign-connection"] })
+                }
+              />
+            )}
+          </div>
         </TabsContent>
 
         {/* Profile Tab */}
