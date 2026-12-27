@@ -36,7 +36,7 @@ Phase 14's DDL joins the m1 queue behind `sepa-collection.sql`,
 `phase-12-billing.sql` and `app-handoff-codes.sql`, and the operator must check
 `max_allowed_packet` clears about 8.1 MB before applying it.
 
-Phase: 14 (digital-signing-of-the-rental-agreement-and-key-receipt-via-) — EXECUTING
+Phase: 14 (digital-signing-of-the-rental-agreement-and-key-receipt-via-): EXECUTING
 Plan: 1 of 22
 Next: the operator runs plan 18 (rollout on m1), then plan 19 (production UAT and enablement)
 
@@ -111,8 +111,8 @@ Plans: 20 in 6 waves (numbered 01 to 21, no 08). Waves 1 to 4 autonomous; wave 5
 ### Roadmap Evolution
 
 - Phase 8 added: GoCardless Settings UI & SEPA Mandate Management
-- Phase 9 added: PSD2 bank connection flow — API routes + UI for landlords to connect their bank account so the existing polling worker can auto-import statements and match incoming rent transfers
-- Phase 10 added: Deploy to Hetzner (m1) — production deployment (Docker web+api, nginx reverse proxy + LE TLS, env/secrets, atomic-release deploy; folds in Stripe-boot and API-env bug fixes). Depends on Phase 9 incl. 09-05.
+- Phase 9 added: PSD2 bank connection flow: API routes + UI for landlords to connect their bank account so the existing polling worker can auto-import statements and match incoming rent transfers
+- Phase 10 added: Deploy to Hetzner (m1): production deployment (Docker web+api, nginx reverse proxy + LE TLS, env/secrets, atomic-release deploy; folds in Stripe-boot and API-env bug fixes). Depends on Phase 9 incl. 09-05.
 - Phase 11.1 inserted after Phase 11: Launch blockers from v1.0 re-audit: NTF-05 settings save, ONB-03 onboarding JWT refresh, PAY-04 SEPA collection (per-lease button + automatic on due date), indexation re-schedules expected payments, BANK-MATCHER matchedPaymentId (URGENT)
 - Phase 12 added: Billing and plan limits aligned with the public pricing (Onbeperkt EUR 19/month excl. VAT, 3-property free limit, SMS on Onbeperkt only, bank tracking 5 euro per account)
 - Phase 11.2 inserted after Phase 11: Aangetekende ingebrekestelling genereren bij huurachterstal (URGENT)
@@ -196,13 +196,13 @@ Recent decisions affecting current work:
 - [Phase 09]: Plan 04 already seeded the bankConnections.* UI keys with full NL/FR/DE values; Plan 05 added only the email.renewalWarning block (11 keys → 76 total per locale) to avoid churn that could break the live UI
 - [Phase 09]: Renewal-warning email is locale-aware (loaded from web messages by users.locale at runtime, fallback en); no tokens interpolated (T-09-05-02)
 - [Phase 09]: bank_statements GDPR retention is a hard-delete weekly cron (Sunday 03:00) driven by BANK_STATEMENTS_RETENTION_DAYS (default 2555 / 7-year Belgian tax law), mirroring the webhookCleanup pattern
-- [Phase 09]: Rule 1 fix in 09-05 — transactionMatcher auto-mark-paid wrote a string to payments.paidDate (Date column) in the bank-reconciliation path; wrapped with new Date()
+- [Phase 09]: Rule 1 fix in 09-05: transactionMatcher auto-mark-paid wrote a string to payments.paidDate (Date column) in the bank-reconciliation path; wrapped with new Date()
 - [Phase 10]: Stripe client lazily constructed via getStripeClient() inside handlers (mirrors gocardless guard) so API boots crash-safe with STRIPE_SECRET_KEY unset (D-09)
-- [Phase 10]: D-10 confirmed — no dotenv in apps/api/src; container-injected process.env is sufficient
+- [Phase 10]: D-10 confirmed: no dotenv in apps/api/src; container-injected process.env is sufficient
 - [Phase 10]: next.config.ts uses output standalone + outputFileTracingRoot at monorepo root; build emits apps/web/server.js for Docker runner
-- [Phase ?]: [Phase 10]: First-run bootstrap seeds owner as plain user (name=Owner, onboardingComplete=true) — no role column in users schema (D-08)
+- [Phase ?]: [Phase 10]: First-run bootstrap seeds owner as plain user (name=Owner, onboardingComplete=true): no role column in users schema (D-08)
 - [Phase ?]: [Phase 10]: Bootstrap CLI guarded by import.meta.url entrypoint check so the unit test imports createOwnerIfMissing without triggering drizzle-kit push or a DB connection
-- [Phase ?]: [Phase 10]: tsup bundles first-party @rentular/* (main points at raw .ts) + createRequire banner for CJS deps so the API ESM entry dist/index.mjs is actually runnable — verified by booting it locally
+- [Phase ?]: [Phase 10]: tsup bundles first-party @rentular/* (main points at raw .ts) + createRequire banner for CJS deps so the API ESM entry dist/index.mjs is actually runnable: verified by booting it locally
 - [Phase ?]: [Phase 10]: NEXT_PUBLIC_API_URL baked as a Docker build ARG (ENV before next build) in apps/web/Dockerfile; runtime injection is ignored by the compiled browser bundle
 - [Phase ?]: [Phase 10]: docker-compose.prod.yml publishes every port on 127.0.0.1 loopback only (host nginx sole ingress); mariadb/redis loopback-published so deploy.sh host-shell bootstrap reaches DB at 127.0.0.1:3306 while off the public interface
 - [Phase ?]: [Phase 10]: prod DB passwords required via VAR-colon-question form (no default fallbacks/literals); api+web secrets via env_file /opt/rentular/.env (root:600); web NEXT_PUBLIC_API_URL baked via compose build.args
@@ -219,7 +219,7 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-04: redactAuditArgs keeps exact sensitive field names (value masked) but masks compound keys embedding a sensitive word, so audit rows leak no token material or field-name context
 - [Phase ?]: [Phase 11]: 11-05 Settings API-tokens UI keeps the plaintext rtl_ token only in React newToken state (show-once dialog, cleared on close), scope defaults to read, revoke needs a naming confirmation; 34 keys added across en/nl/fr/de
 - [Phase 11]: 11-06 MCP server is a standalone ESM package (apps/mcp-server) holding a PAT and calling the HTTP API; 7 read + 4 write tools, Bearer rtl_ + X-Rentular-Tool, transport confined to index.ts so remote/OpenAPI stay a clean follow-on
-- [Phase 14]: pdf-lib@1.17.1 (unscoped, exact pin) approved for apps/api — plan 14-14 blocking human gate. Owner reviewed npm registry facts (created 2017-09-04, last publish 2022-05-12, ~39.5M weekly downloads, github.com/Hopding/pdf-lib, no install scripts) and replied verbatim "approved pdf-lib 1.17.1". The maintained fork @cantoo/pdf-lib 2.11.1 was offered and not chosen; it remains the named swap-in. Install deferred until the other wave-1 worktrees merge, since pnpm add mutates the shared node_modules those worktrees symlink.
+- [Phase 14]: pdf-lib@1.17.1 (unscoped, exact pin) approved for apps/api: plan 14-14 blocking human gate. Owner reviewed npm registry facts (created 2017-09-04, last publish 2022-05-12, ~39.5M weekly downloads, github.com/Hopding/pdf-lib, no install scripts) and replied verbatim "approved pdf-lib 1.17.1". The maintained fork @cantoo/pdf-lib 2.11.1 was offered and not chosen; it remains the named swap-in. Install deferred until the other wave-1 worktrees merge, since pnpm add mutates the shared node_modules those worktrees symlink.
 - [Phase 14]: 14-20 legal gate, owner reply 2026-12-27 ("2" / "continue as recommended"): French gender-agreement fixed by rewording to invariable constructions (option 2 of 3), applied at five sites (Walloon residential, student lease in all three regions, commercial lease), commit 2c44dd1. Remaining gate items taken as drafted, per "continue as recommended": (a) landlord exit on a lifetime lease stays VOID, (b) smoking clause stays permitted-but-unenforceable, (c) electronic originals mitigated by stating the number of originals and mailing every signer the file, commercial lease ships minimal, 55 added screen strings ship as drafted. No region/language pair was individually approved: all twelve are recorded NOT APPROVED (no legal sign-off, no lawyer has read the content) and none is on hold, so all twelve stay generatable. Any pair that must not reach a real tenant needs an explicit hold later.
 
 ### Pending Todos
@@ -231,8 +231,8 @@ None yet.
 - [Research]: GoCardless webhook handlers return 200 OK without persisting state -- critical bug, addressed in Phase 2
 - [Research]: Statbel beSTAT API has no SLA or versioning -- needs caching with manual fallback in Phase 3
 - [Research]: Smovin scraping approach has LOW confidence -- Cloudflare anti-bot may block Playwright
-- [RESOLVED 2026-07-09, quick 260708-x0r]: ~~`pnpm lint` is RED — ~57 pre-existing @rentular/api `tsc --noEmit` errors~~ Fixed: 59 errors → 0. Root cause was Drizzle `date()` columns typed as `Date` while mysql2/code use strings — flipped 17 columns to `mode:"string"` (type-only), fixed `getDb()` generic, added module shims. `pnpm lint` now clean (api+web); 77 tests pass.
-- [Phase 09]: `db:push` idempotency unverified in sandbox (no MySQL; ECONNREFUSED). Plan 05 changed zero schema files — human must confirm "no changes to apply" against the real DB at the checkpoint.
+- [RESOLVED 2026-07-09, quick 260708-x0r]: ~~`pnpm lint` is RED: ~57 pre-existing @rentular/api `tsc --noEmit` errors~~ Fixed: 59 errors → 0. Root cause was Drizzle `date()` columns typed as `Date` while mysql2/code use strings: flipped 17 columns to `mode:"string"` (type-only), fixed `getDb()` generic, added module shims. `pnpm lint` now clean (api+web); 77 tests pass.
+- [Phase 09]: `db:push` idempotency unverified in sandbox (no MySQL; ECONNREFUSED). Plan 05 changed zero schema files: human must confirm "no changes to apply" against the real DB at the checkpoint.
 
 ### Quick Tasks Completed
 

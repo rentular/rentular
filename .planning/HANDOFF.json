@@ -91,12 +91,12 @@
       "workaround": ""
     },
     {
-      "description": "[RESOLVED 2026-07-09, quick 260708-x0r]: ~~`pnpm lint` is RED — ~57 pre-existing @rentular/api `tsc --noEmit` errors~~ Fixed: 59 errors → 0. Root cause was Drizzle `date()` columns typed as `Date` while mysql2/code use strings — flipped 17 columns to `mode:\"string\"` (type-only), fixed `getDb()` generic, added module shims. `pnpm lint` now clean (api+web); 77 tests pass.",
+      "description": "[RESOLVED 2026-07-09, quick 260708-x0r]: ~~`pnpm lint` is RED: ~57 pre-existing @rentular/api `tsc --noEmit` errors~~ Fixed: 59 errors → 0. Root cause was Drizzle `date()` columns typed as `Date` while mysql2/code use strings: flipped 17 columns to `mode:\"string\"` (type-only), fixed `getDb()` generic, added module shims. `pnpm lint` now clean (api+web); 77 tests pass.",
       "type": "technical",
       "workaround": ""
     },
     {
-      "description": "[Phase 09]: `db:push` idempotency unverified in sandbox (no MySQL; ECONNREFUSED). Plan 05 changed zero schema files — human must confirm \"no changes to apply\" against the real DB at the checkpoint.",
+      "description": "[Phase 09]: `db:push` idempotency unverified in sandbox (no MySQL; ECONNREFUSED). Plan 05 changed zero schema files: human must confirm \"no changes to apply\" against the real DB at the checkpoint.",
       "type": "technical",
       "workaround": ""
     }
@@ -419,7 +419,7 @@
       "phase": "13"
     },
     {
-      "decision": "[Phase 09]: Rule 1 fix in 09-05 — transactionMatcher auto-mark-paid wrote a string to payments.paidDate (Date column) in the bank-reconciliation path; wrapped with new Date()",
+      "decision": "[Phase 09]: Rule 1 fix in 09-05: transactionMatcher auto-mark-paid wrote a string to payments.paidDate (Date column) in the bank-reconciliation path; wrapped with new Date()",
       "rationale": "",
       "phase": "13"
     },
@@ -429,7 +429,7 @@
       "phase": "13"
     },
     {
-      "decision": "[Phase 10]: D-10 confirmed — no dotenv in apps/api/src; container-injected process.env is sufficient",
+      "decision": "[Phase 10]: D-10 confirmed: no dotenv in apps/api/src; container-injected process.env is sufficient",
       "rationale": "",
       "phase": "13"
     },
@@ -439,7 +439,7 @@
       "phase": "13"
     },
     {
-      "decision": "[Phase ?]: [Phase 10]: First-run bootstrap seeds owner as plain user (name=Owner, onboardingComplete=true) — no role column in users schema (D-08)",
+      "decision": "[Phase ?]: [Phase 10]: First-run bootstrap seeds owner as plain user (name=Owner, onboardingComplete=true): no role column in users schema (D-08)",
       "rationale": "",
       "phase": "13"
     },
@@ -449,7 +449,7 @@
       "phase": "13"
     },
     {
-      "decision": "[Phase ?]: [Phase 10]: tsup bundles first-party @rentular/* (main points at raw .ts) + createRequire banner for CJS deps so the API ESM entry dist/index.mjs is actually runnable — verified by booting it locally",
+      "decision": "[Phase ?]: [Phase 10]: tsup bundles first-party @rentular/* (main points at raw .ts) + createRequire banner for CJS deps so the API ESM entry dist/index.mjs is actually runnable: verified by booting it locally",
       "rationale": "",
       "phase": "13"
     },

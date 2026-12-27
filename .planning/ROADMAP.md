@@ -212,7 +212,7 @@ Plans:
   1. Landlord can click "Connect bank account" from /dashboard/bank-connections, view the €4/account/month Ibanity cost disclosure + ToS notice, select a Belgian bank from the picker, and be redirected through Ponto's OAuth flow
   2. On successful OAuth callback the system stores AES-256-GCM-encrypted access + refresh tokens in `bank_connections`, sources `consentExpiresAt` from the provider response (not a hardcoded value), and shows the connection as Active in the dashboard
   3. The Phase 2 polling worker picks up the new active connection on its next cycle and persists every transaction to a new `bank_statements` audit table with encrypted counterparty PII before invoking the existing matcher
-  4. Landlord can manually Sync now (rate-limited 1/min), Renew consent (signs a fresh state JWT and redirects to Ponto), and Revoke (calls Ponto revoke endpoint then soft-deletes — bank_statements retained for 7 years)
+  4. Landlord can manually Sync now (rate-limited 1/min), Renew consent (signs a fresh state JWT and redirects to Ponto), and Revoke (calls Ponto revoke endpoint then soft-deletes: bank_statements retained for 7 years)
   5. Renewal warning emails sent at 7-day and 1-day pre-expiry thresholds use locale-aware subject and body strings (EN/NL/FR/DE) rather than hardcoded English
   6. Sidebar "Bank Connections" entry appears between Payments and Mandates for owner role only; hidden from co_owner/manager/accountant/viewer
   7. All UI strings translated in EN, NL, FR, DE with zero missing keys (enforced by extended i18n-completeness test)
@@ -227,7 +227,7 @@ Plans:
 - [x] 09-02-PLAN.md -- PontoConnectProvider class + pontoConnect.ts REST client + bankOAuthState.ts JWT helper + factory dispatch + .env.example
 - [x] 09-03-PLAN.md -- /api/v1/bank-connections Hono router (8 endpoints), bankStatementImporter, bankConnectionSync service, paymentCheckWorker Phase B refactor
 - [x] 09-04-PLAN.md -- Bank Connections dashboard UI (list, connect, detail, callback pages), sidebar nav, status badge, institution picker, Settings tab cross-link
-- [x] 09-05-PLAN.md -- i18n in 4 locales, locale-aware renewal emails, TOS + Privacy clauses, BANK_STATEMENTS_RETENTION_DAYS cron, full integration gates (lint + build + db:push + test + i18n audit) — Tasks 1-4 done; awaiting human-verify checkpoint
+- [x] 09-05-PLAN.md -- i18n in 4 locales, locale-aware renewal emails, TOS + Privacy clauses, BANK_STATEMENTS_RETENTION_DAYS cron, full integration gates (lint + build + db:push + test + i18n audit): Tasks 1-4 done; awaiting human-verify checkpoint
 
 ## Progress
 
@@ -247,7 +247,7 @@ Note: Phases 3 and 5 depend only on Phase 1 (not Phase 2), so they could theoret
 | 8. GoCardless Settings UI & SEPA Mandate Management | 0/4 | Planning complete | - |
 | 9. PSD2 Bank Connection Flow (Ponto Connect, Customer-Paying) | 5/5 | Complete   | 2026-06-30 |
 
-### Phase 10: Deploy to Hetzner (m1) — production deployment
+### Phase 10: Deploy to Hetzner (m1): production deployment
 
 **Goal:** A complete, translated Rentular (Phase 09 incl. 09-05 done) deployed and reachable at https://rentular.com on the m1 host, enabling live end-to-end UI verification and Ponto sandbox→production bank-connection testing.
 **Requirements**: TBD
@@ -259,20 +259,20 @@ Note: Phases 3 and 5 depend only on Phase 1 (not Phase 2), so they could theoret
 - **Host:** `m1` (`m1.linuxbe.com`), Hetzner Ubuntu 24.04, passwordless sudo. Already runs nginx + Let's Encrypt TLS automation and hosts linuxbe.com / opensource-enterprise.com / modulejail.com. Point `rentular.com` A record here.
 - **Containerize:** Dockerfile for `apps/web` (Next `start`, :3000) and `apps/api` (`node dist`, :4000); extend `docker-compose.yml` with `web` + `api` services alongside the existing mariadb/redis/mailpit.
 - **Reverse proxy:** nginx `rentular.com` → web :3000, `/api/v1` → api :4000, TLS via existing LE automation.
-- **Env/secrets:** inject on the box via compose/systemd — the Hono API does NOT load `.env` itself, so prod env cannot rely on a `.env` file being read by the app.
+- **Env/secrets:** inject on the box via compose/systemd: the Hono API does NOT load `.env` itself, so prod env cannot rely on a `.env` file being read by the app.
 - **First-run:** DB schema push + initial owner-user bootstrap (no seed script exists).
 - **Deploy model:** atomic `releases/<ts>` + `current` symlink + git-push→webhook, adapted from modulejail.com (which is static rsync; Rentular needs the dynamic multi-process variant).
 - **Prerequisite bug fixes folded in:** (1) guard the Stripe client so the API does not crash at boot when `STRIPE_SECRET_KEY` is unset (mirror `isGoCardlessConfigured`); (2) make env loading reliable for the API.
-- **Out of scope (tracked separately):** production Ponto Connect mTLS + request-signing in `pontoConnect.ts` — sandbox works with Basic auth; production hardening is its own work.
+- **Out of scope (tracked separately):** production Ponto Connect mTLS + request-signing in `pontoConnect.ts`: sandbox works with Basic auth; production hardening is its own work.
 
 Plans:
 
-- [x] 10-01-PLAN.md — Prerequisite code fixes: Stripe boot-guard (D-09), Next standalone config, env-loading confirm (D-10)
-- [x] 10-02-PLAN.md — Idempotent first-run bootstrap: drizzle-kit push + owner creation (D-08)
-- [x] 10-03-PLAN.md — Multi-stage Dockerfiles (api tsup ESM, web Next standalone w/ NEXT_PUBLIC_API_URL build ARG) + .dockerignore
-- [x] 10-04-PLAN.md — Hardened docker-compose.prod.yml (loopback binds, no default DB passwords, env_file) + prod env template
-- [x] 10-05-PLAN.md — Deploy pipeline: atomic deploy.sh (build gate not lint), HMAC webhook receiver, smoke.sh, nginx conf
-- [x] 10-06-PLAN.md — Live deployment on m1: DNS/secrets/TLS, deploy+bootstrap+smoke, owner login, unblock 09-HUMAN-UAT (checkpoints)
+- [x] 10-01-PLAN.md: Prerequisite code fixes: Stripe boot-guard (D-09), Next standalone config, env-loading confirm (D-10)
+- [x] 10-02-PLAN.md: Idempotent first-run bootstrap: drizzle-kit push + owner creation (D-08)
+- [x] 10-03-PLAN.md: Multi-stage Dockerfiles (api tsup ESM, web Next standalone w/ NEXT_PUBLIC_API_URL build ARG) + .dockerignore
+- [x] 10-04-PLAN.md: Hardened docker-compose.prod.yml (loopback binds, no default DB passwords, env_file) + prod env template
+- [x] 10-05-PLAN.md: Deploy pipeline: atomic deploy.sh (build gate not lint), HMAC webhook receiver, smoke.sh, nginx conf
+- [x] 10-06-PLAN.md: Live deployment on m1: DNS/secrets/TLS, deploy+bootstrap+smoke, owner login, unblock 09-HUMAN-UAT (checkpoints)
 
 ### Phase 11: MCP Server & External API Access
 

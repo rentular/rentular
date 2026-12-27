@@ -109,7 +109,7 @@ The library and the renderer are real in the route test. A stubbed merge would m
 
 ### Acceptance criteria that were wrong rather than unmet
 
-**`grep -c "file.name" apps/api/src/routes/leaseSigning.ts` equals 0 — the criterion is wrong, the code is right.**
+**`grep -c "file.name" apps/api/src/routes/leaseSigning.ts` equals 0: the criterion is wrong, the code is right.**
 
 It returns `1`. The match is line 656, `/** A fixed ASCII file name per kind. No landlord or tenant text in a header. */`, where the unescaped `.` in the pattern matches the space in the English phrase "file name". That comment was written by plan 14-11 (commit `3e3fb3d`) and it asserts the very property the criterion is testing for.
 
