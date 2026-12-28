@@ -4,12 +4,12 @@ milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
 stopped_at: "Phase 14 planned: 22 plans in 7 waves, plan-checker passed with 0 blockers"
-last_updated: "2026-12-27T12:56:53.265Z"
+last_updated: "2026-12-28T13:38:03.293Z"
 progress:
   total_phases: 18
   completed_phases: 11
   total_plans: 126
-  completed_plans: 108
+  completed_plans: 115
   percent: 61
 ---
 
@@ -221,6 +221,7 @@ Recent decisions affecting current work:
 - [Phase 11]: 11-06 MCP server is a standalone ESM package (apps/mcp-server) holding a PAT and calling the HTTP API; 7 read + 4 write tools, Bearer rtl_ + X-Rentular-Tool, transport confined to index.ts so remote/OpenAPI stay a clean follow-on
 - [Phase 14]: pdf-lib@1.17.1 (unscoped, exact pin) approved for apps/api: plan 14-14 blocking human gate. Owner reviewed npm registry facts (created 2017-09-04, last publish 2022-05-12, ~39.5M weekly downloads, github.com/Hopding/pdf-lib, no install scripts) and replied verbatim "approved pdf-lib 1.17.1". The maintained fork @cantoo/pdf-lib 2.11.1 was offered and not chosen; it remains the named swap-in. Install deferred until the other wave-1 worktrees merge, since pnpm add mutates the shared node_modules those worktrees symlink.
 - [Phase 14]: 14-20 legal gate, owner reply 2026-12-27 ("2" / "continue as recommended"): French gender-agreement fixed by rewording to invariable constructions (option 2 of 3), applied at five sites (Walloon residential, student lease in all three regions, commercial lease), commit 2c44dd1. Remaining gate items taken as drafted, per "continue as recommended": (a) landlord exit on a lifetime lease stays VOID, (b) smoking clause stays permitted-but-unenforceable, (c) electronic originals mitigated by stating the number of originals and mailing every signer the file, commercial lease ships minimal, 55 added screen strings ship as drafted. No region/language pair was individually approved: all twelve are recorded NOT APPROVED (no legal sign-off, no lawyer has read the content) and none is on hold, so all twelve stay generatable. Any pair that must not reach a real tenant needs an explicit hold later.
+- [Phase 14]: 14-21 on m1 (2026-12-28): schema applied, code deploy deliberately not run. The plan named three waiting DDL files; six were waiting, because production code sat 459 commits behind main at 7d258c9 (2026-11-14) with phases 11.2, 12 and 13 all undeployed. formal-notice.sql, payment-follow-up-templates.sql and payments-gc-unique-index.sql were pending too; indexation-alerts.sql was already applied and correctly skipped. All seven applied after a 733K mysqldump backup; schema drift against the drizzle schema is now 0; holosign column counts 16/14/29 confirmed; live app unaffected. Steps 6 to 8 remain open: HOLOSIGN_PLATFORM_API_KEY exists nowhere on disk, the Holosign account is not reachable from here, and step 8 would ship four undeployed phases to seven live users while the feature stays inert without the key, so it is the owner's call. Two deploy blockers pre-flighted: apps/api/src/scripts/fireAlarmReminder.ts sits untracked on the box and tracked in main so git pull will abort (box copy is byte-identical, safe to delete), and the box runs Node v22.23.4 against a volta pin of 20.19.0. Separately: m1's scheduled database backup has never produced a file since April 2022 because its crontab line has three unescaped % characters; shared box, so the fix belongs to the box owner.
 
 ### Pending Todos
 
