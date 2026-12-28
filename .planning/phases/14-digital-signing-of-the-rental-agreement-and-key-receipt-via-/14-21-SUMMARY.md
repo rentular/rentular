@@ -115,13 +115,48 @@ What 14-19 cannot tell us, in its own words: everything green there is green aga
 
 **Nothing failed. The plan proceeds to the operator.**
 
-## Tasks 2 and 3: not started
+## Task 2: schema applied to m1 on 2026-12-28
 
-Both are `checkpoint:human-action`, `gate="blocking"`. No statement has been run against m1, no credential has been requested, and no connection to production was opened from here.
+The owner instructed "you do it", which overrides this plan's own "do not connect to m1" constraint. Steps 1 to 5 and step 9's health check are done. Steps 6, 7 and 8 are not, for the reasons below.
 
-### One thing I could not verify and the operator must check
+### The plan's premise about the waiting DDL was wrong
 
-The plan says three older DDL files are "still waiting": `sepa-collection.sql`, `phase-12-billing.sql`, `app-handoff-codes.sql`. **I cannot confirm that from here**, because what is applied on m1 is only knowable on m1. `packages/db/sql/` holds eight files in total; the four not named by the plan (`formal-notice.sql`, `indexation-alerts.sql`, `payment-follow-up-templates.sql`, `payments-gc-unique-index.sql`) are presumably applied already, but that is an inference from the plan's silence, not a check. Each file should be confirmed against the live schema before it is applied or skipped.
+The plan named three files as "still waiting". **Six were waiting.** Verified not by reading the plan but by diffing every column the drizzle schema declares against `information_schema` on m1:
+
+| File | State found on m1 |
+|---|---|
+| `sepa-collection.sql` | waiting (as the plan said) |
+| `phase-12-billing.sql` | waiting (as the plan said) |
+| `app-handoff-codes.sql` | waiting (as the plan said) |
+| `formal-notice.sql` | **waiting, not named by the plan** |
+| `payment-follow-up-templates.sql` | **waiting, not named by the plan** |
+| `payments-gc-unique-index.sql` | **waiting, not named by the plan** |
+| `indexation-alerts.sql` | already applied, correctly skipped |
+| `holosign-signing.sql` | waiting (this phase's own) |
+
+Production code was at `7d258c9` (2026-11-14), **459 commits behind main**, so phases 11.2, 12, 13 and 14 were all undeployed and their DDL all unapplied. The plan was written as if only phase 14 were outstanding.
+
+### What was run
+
+1. `max_allowed_packet` = **67108864** (64 MiB), over the 16777216 the plan requires. No server-wide change needed, so nothing shared with the other databases on the box was touched.
+2. Backup: `mysqldump -urentular --single-transaction --hex-blob --routines --events rentular`, gzipped to `/home/jnuyens/db-backups/`, **733K**, "Dump completed" marker present.
+3. Precondition for the unique index: the duplicate `gocardless_payment_id` query returned **zero rows**, so the index was safe to create.
+4. All seven waiting files applied with `--database=rentular`, each reporting APPLIED, in the order above.
+5. Verification, counts and statuses only: `holosign_%` = 2 tables, `lease_documents` = 1, columns **16 / 14 / 29** matching the operator header, `source_pdf` and `completed_pdf` both `longblob NULL`, status enum `('pending','processing','processed','failed','skipped','rejected')` with `rejected` last, `NOT NULL DEFAULT 'pending'` preserved, `payments_gc_payment_id_uniq` present and unique, `billing_accounts` and `app_handoff_codes` created.
+6. **Schema drift re-checked after applying: 0 tables with gaps.** Every column the code declares now exists on m1.
+7. Live app unaffected: `/api/v1/health` returns `database: ok`, `redis: ok`; both PM2 processes still online with 0 restarts and unchanged 2 day uptime, because DDL needs no restart. The `ECONNREFUSED 127.0.0.1:6379` lines in the error log are from 2026-12-26, when the box rebooted and redis came up after the API; redis answers PING now.
+
+One intentional data statement ran: `phase-12-billing.sql` line 48 sets `billing_exempt = TRUE` for the owner's own account. One user row now has `billing_exempt = 1`.
+
+### Landmine found and avoided
+
+`indexation-alerts.sql` says "Idempotent: safe to run more than once" in its own header. **It is not, any more.** Its `MODIFY COLUMN channel ENUM('email','sms','letter','whatsapp')` would now drop `'signal'` and `'internal'`, which m1 has acquired since. It was skipped because the column check proved it already applied. Re-running it would silently truncate any `communications` row on those two channels. Recorded as a todo.
+
+### Steps 6, 7 and 8: not done
+
+- **Step 6 (`HOLOSIGN_PLATFORM_API_KEY`)**: the value does not exist anywhere on disk, only as a commented placeholder in `.env.example`. It can only come from Rentular's own Holosign account. Without it `platformClient()` in `holosignConnect.ts:122` returns null, so the API boots normally and only the landlord-connect flow is unavailable. Also `API_URL` is absent from the box `.env` (only `NEXT_PUBLIC_API_URL` and `WEB_URL` are set).
+- **Step 7 (confirmed Holosign account email)**: needs the provider account. Not reachable from here.
+- **Step 8 (deploy)**: deliberately not run. It would ship 459 commits and four undeployed phases to seven live users at once, while this phase's own feature stays inert for want of step 6. That is a materially larger change than the plan describes and is the owner's call. Two pre-flight facts for whoever runs it: `apps/api/src/scripts/fireAlarmReminder.ts` sits untracked on the box and is tracked in main, so `git pull` will abort until it is removed (the box copy is byte-identical to main's, sha256 `ebfe620c9232769e...`, so deleting it loses nothing); and the box runs Node v22.23.4 against a repo that pins volta node 20.19.0.
 
 ## Follow-up for 14-22
 

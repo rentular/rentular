@@ -1,4 +1,39 @@
 {
   "version": 1,
-  "entries": {}
+  "entries": {
+    "8b2860732645a469": {
+      "decisionText": "D-10 confirmed: no dotenv in apps/api/src; container-injected process.env is sufficient",
+      "candidates": [
+        {
+          "file": "CLAUDE.md",
+          "ruleText": "`...Settings` suffix for configuration objects: `PaymentFollowUpSettings`"
+        }
+      ]
+    },
+    "e31c68e502d5e30b": {
+      "decisionText": "14-20 legal gate, owner reply 2026-12-27 (\"2\" / \"continue as recommended\"): French gender-agreement fixed by rewording to invariable constructions (option 2 of 3), applied at five sites (Walloon residential, student lease in all three regions, commercial lease), commit 2c44dd1. Remaining gate items taken as drafted, per \"continue as recommended\": (a) landlord exit on a lifetime lease stays VOID, (b) smoking clause stays permitted-but-unenforceable, (c) electronic originals mitigated by stating the number of originals and mailing every signer the file, commercial lease ships minimal, 55 added screen strings ship as drafted. No region/language pair was individually approved: all twelve are recorded NOT APPROVED (no legal sign-off, no lawyer has read the content) and none is on hold, so all twelve stay generatable. Any pair that must not reach a real tenant needs an explicit hold later.",
+      "candidates": [
+        {
+          "file": "CLAUDE.md",
+          "ruleText": "**Market**: Belgian rental law context (health index, SEPA, residential + commercial leases)"
+        },
+        {
+          "file": "CLAUDE.md",
+          "ruleText": "Next.js configuration (if exists, not explicitly read)"
+        },
+        {
+          "file": "CLAUDE.md",
+          "ruleText": "Optional fields use `z.string().optional().default(\"\")`"
+        },
+        {
+          "file": ".planning/PROJECT.md",
+          "ruleText": "✓ Residential + commercial lease types supported in schema — Phase 1"
+        },
+        {
+          "file": ".planning/PROJECT.md",
+          "ruleText": "**Market**: Belgian rental law context (health index, SEPA, residential + commercial leases)"
+        }
+      ]
+    }
+  }
 }
