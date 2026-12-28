@@ -270,8 +270,21 @@ behind them, which is exactly why the SIG-05 reconciler cannot be dropped.
 ## Account requests: the provisioning path, new on 2026-12-23
 
 **Read this as documentation, not as verified behaviour.** Nothing below has been
-exercised against the live API. We hold no Holosign key, so every claim here is the
-provider's agent describing its own system. The parts that will bite are the parts
+exercised against the live API, so every claim here is the provider's agent describing
+its own system.
+
+**Update 2026-12-28: we now hold a platform key and auth is verified.** The owner
+generated an `hsk_live_` key on Rentular's own Holosign account and set
+`HOLOSIGN_PLATFORM_API_KEY` on m1. A read-only `GET /api/v1/documents?limit=1` from m1
+returned **HTTP 200**, which is the exact call `HolosignClient.verifyKey()` makes, so
+that path is proven rather than assumed, and the base URL `https://app.holosign.co` and
+the bearer scheme are both confirmed. The account is not new: it already holds signed
+documents from March 2026. Everything in the account-request section below is still
+unexercised, because the only way to test it is to post a real request that emails a
+real landlord and locks that address for 30 days on a decline. **Whether our account's
+email is confirmed cannot be checked read-only**: there is no account endpoint, and an
+unconfirmed address surfaces only as a `403 FORBIDDEN` on the first create. Check it in
+the web app before relying on it. The parts that will bite are the parts
 no document can confirm: whether the approval email actually arrives, and how often.
 
 Three endpoints, all on the existing base:
