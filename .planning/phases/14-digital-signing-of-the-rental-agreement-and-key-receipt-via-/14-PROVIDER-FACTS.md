@@ -7,7 +7,7 @@ Everything below was read from the provider's own published material, not from m
 - `holosign-openapi-2026-12-22.yaml`, OpenAPI 3.1, 1747 lines, sha `74a9303a25fd0ec6`.
   **This is the one every SIG requirement was written against** and it is kept for that
   reason even though it is now stale.
-- `holosign-openapi-2026-12-23.yaml`, 2065 lines, sha `d38bc31a45174874`, published at
+- `holosign-openapi-2026-12-23.yaml`, 2065 lines, sha `d38bc31a4517487a`, published at
   some point before 13:07 UTC on 2026-12-23. This is the agent-authored revision written
   against the nine suggestions sent to tom@holosign.co.
 
@@ -225,7 +225,7 @@ with FOD Financien within two months stays the landlord's obligation, already tr
 ## What changed on 2026-12-23, and what did not
 
 The poller caught a new spec at 13:07 UTC on 2026-12-23. Baseline sha
-`74a9303a25fd0ec6` moved to `d38bc31a45174874`. The 2026-12-22 copy is 1747 lines
+`74a9303a25fd0ec6` moved to `d38bc31a4517487a`. The 2026-12-22 copy is 1747 lines
 and 8 paths; the new one is 2065 lines and 11 paths. Both are pinned beside this
 file. The diff is 411 lines and was read in full, so the list below is exhaustive
 rather than a sample.
@@ -497,7 +497,7 @@ A watch is running, in two halves:
   with both hashes and a path count. It costs nothing when nothing changes and
   it keeps the history whether or not anybody is watching. Baseline sha on
   2026-12-22 was `74a9303a25fd0ec6`. **It fired at 13:07 UTC on 2026-12-23**, on the
-  thirteenth hourly check, moving to `d38bc31a45174874`. One caution for whoever reads
+  thirteenth hourly check, moving to `d38bc31a4517487a`. One caution for whoever reads
   the flag next: the poller overwrites `baseline.yaml` with the new copy before writing
   `CHANGED`, so the `previous_copy` path in the flag points at a file that already holds
   the new bytes. The real predecessor is the dated copy in `versions/`, or the pinned
@@ -511,3 +511,18 @@ A watch is running, in two halves:
   `/home/rob/.local/state/holosign-spec/CHANGED`. Moving it to a cloud
   scheduled task would make it outlive the session, and has not been done
   because nobody asked for a recurring cloud agent.
+
+## No language, anywhere (verified 2026-12-28)
+
+The provider's emails and signing page are **English only**. This is not a setting we
+failed to send: `language`, `locale`, `lang`, `i18n` and `translat` do not occur anywhere
+in either pinned spec. `ApiSigner` takes exactly `key`, `name`, `email`, `order`, and
+`CreateDocumentMetadata` takes exactly `name`, `signers`, `fields`. There is no
+per-signer language, no per-document language and no account default reachable through
+the API.
+
+Found by the owner on the invitation email of the first real send, for a Dutch lease.
+Rentular localises the completion email in all four languages and has no say in the
+invitation, which is the one that asks the tenant to act. It was not among the nine
+suggestions, which is an omission on our side. See
+`.planning/todos/pending/2026-12-28-holosign-has-no-language-the-signing-invitation-is-english-only.md`.
