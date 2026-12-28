@@ -158,6 +158,47 @@ One intentional data statement ran: `phase-12-billing.sql` line 48 sets `billing
 - **Step 7 (confirmed Holosign account email)**: needs the provider account. Not reachable from here.
 - **Step 8 (deploy)**: deliberately not run. It would ship 459 commits and four undeployed phases to seven live users at once, while this phase's own feature stays inert for want of step 6. That is a materially larger change than the plan describes and is the owner's call. Two pre-flight facts for whoever runs it: `apps/api/src/scripts/fireAlarmReminder.ts` sits untracked on the box and is tracked in main, so `git pull` will abort until it is removed (the box copy is byte-identical to main's, sha256 `ebfe620c9232769e...`, so deleting it loses nothing); and the box runs Node v22.23.4 against a repo that pins volta node 20.19.0.
 
+## Task 3: restore check for rows that hold PDFs, done 2026-12-28
+
+Done now with a test row, which the plan's own step 1 allows, and done **entirely inside scratch databases** so no row was ever written to production `lease_documents`. It still reads 0 rows.
+
+The test row carries a real generated PDF, `key-receipt-en-in.pdf` from the 2026-12-27 sample set: 23833 bytes, sha256 `0f32ee378c717698...`.
+
+Method: create `rentular_blobchk_src_20261228` with `CREATE TABLE lease_documents LIKE rentular.lease_documents`, so the structure is production's own, insert the PDF as a `0x...` literal with `completed_pdf_bytes` set to its true length, then dump and restore into two further scratch databases, one dump per variant.
+
+### The three numbers
+
+`SELECT COUNT(*), SUM(completed_pdf_bytes = LENGTH(completed_pdf)), SUM(LEFT(completed_pdf,5) = '%PDF-')`:
+
+| Restored from | count / length match / PDF prefix | sha256 vs source |
+|---|---|---|
+| dump **with** `--hex-blob` | **1 / 1 / 1** | matches |
+| dump **without** `--hex-blob` | **1 / 1 / 1** | matches |
+
+All three numbers equal in both cases, and the restored blob is byte-identical to the source, not merely the right length. Dump sizes: 51857 bytes hex-encoded, 28874 bytes escaped.
+
+**Scratch dropped.** `SHOW DATABASES LIKE 'rentular_blobchk%'` returns 0 rows.
+
+So this MariaDB restores a binary column faithfully either way, for this sample. That is one 23 KB PDF, not a proof over all byte sequences, so `--hex-blob` stays the right default and the manual backup taken in task 2 used it.
+
+### The real backup finding, which matters more than the flag
+
+Step 1 asks how the regular backup of `rentular` is taken. The answer is that **it is not being taken.** Root's crontab on m1 holds:
+
+```
+0 7 1,3,5 * * mysqldump --all-databases --user root | gzip -c - > /backup/all-databases-$(date +%Y%m%d).sql.gz > /dev/null 2>&1
+```
+
+Three faults, in order of severity:
+
+1. **It has never produced a file.** The three `%` characters are unescaped, and cron treats the first unescaped `%` as end of command, sending the rest to the command's stdin. What cron runs therefore ends at `> /backup/all-databases-$(date +`, an unterminated command substitution, so the shell aborts. Confirmed by `od -c` on the crontab line (3 bare `%`, 0 escaped) and by searching the whole filesystem: the only whole-server dump on the box is `/root/scripts/all-databases-20220403.sql`, from **April 2022**. `/backup/` holds no `all-databases` file at all.
+2. **No `--hex-blob`.** Harmless on the evidence above, but it is the documented flag for binary columns and costs nothing.
+3. **No `--single-transaction`**, and it runs on the 1st, 3rd and 5th of the month, not nightly. The plan's phrase "the nightly dump" describes something that does not exist.
+
+This is a shared box with about 40 unrelated databases, so **the gap is theirs too, not only Rentular's**, and the fix belongs to the box owner rather than to this phase. It was not changed from here. Recorded as a todo.
+
+Until it is fixed, the only backup of the signed leases this phase introduces is whatever is taken by hand. One such backup exists, from task 2, in `/home/jnuyens/db-backups/`.
+
 ## Follow-up for 14-22
 
 `disconnect` does not clear `holosign_account_requests`. Disconnecting leaves a pending or declined request in place, and its thirty day lock will refuse the next ask. Plan 14-19 found this and each e2e case deletes those rows explicitly. In production there is no such cleanup, so a declined request means a thirty day wait on that address.
