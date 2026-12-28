@@ -195,9 +195,11 @@ Three faults, in order of severity:
 2. **No `--hex-blob`.** Harmless on the evidence above, but it is the documented flag for binary columns and costs nothing.
 3. **No `--single-transaction`**, and it runs on the 1st, 3rd and 5th of the month, not nightly. The plan's phrase "the nightly dump" describes something that does not exist.
 
-This is a shared box with about 40 unrelated databases, so **the gap is theirs too, not only Rentular's**, and the fix belongs to the box owner rather than to this phase. It was not changed from here. Recorded as a todo.
+This is a shared box with about 40 unrelated databases, so **the gap was theirs too, not only Rentular's**.
 
-Until it is fixed, the only backup of the signed leases this phase introduces is whatever is taken by hand. One such backup exists, from task 2, in `/home/jnuyens/db-backups/`.
+**Fixed the same day, on the owner's instruction.** `/root/scripts/db-backup.sh` now runs daily at 03:20 from root's crontab, dumping all databases and `rentular` separately to the off-box `bigbak` mount with `--single-transaction --hex-blob --routines --events`, writing `.part` and renaming only once the completion marker is confirmed, mode 0600, 30 day retention. The broken line is commented out in place with a note; the crontab was backed up first and every other line is byte-identical afterwards. Because cron mail here goes to a `/var/mail/root` that does not exist, the script reports for itself: syslog under the tag `db-backup`, a `LAST-RUN` file on success, and mail to the admin on failure. All three paths were tested, including a restore of the produced dump into a scratch database under a least-privilege user, where every row count matched production. Details in `.planning/todos/done/2026-12-28-m1-has-had-no-working-database-backup-since-2022.md`.
+
+The signed leases this phase introduces therefore have a real backup behind them, not only the manual one taken in task 2.
 
 ## Follow-up for 14-22
 
