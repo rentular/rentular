@@ -239,6 +239,7 @@ None yet.
 
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
+| 261230-c3w | Correct the signature characterisation: 32 document and UI strings claimed an advanced electronic signature Holosign does not produce, and four cited Regulation (EU) No 910/2014 as its authority | 2026-12-30 | a009046 | [261230-c3w-correct-the-advanced-electronic-signatur](./quick/261230-c3w-correct-the-advanced-electronic-signatur/) |
 | 261230-2ys | Bump the fflate pin to 0.8.4 (closes GHSA-px8p-9vwx-vf98, the unzipSync ZIP64 hang reachable from the Statbel health index fetch) | 2026-12-30 | 151ffce | [261230-2ys-bump-the-fflate-pin-to-0-8-4-and-run-the](./quick/261230-2ys-bump-the-fflate-pin-to-0-8-4-and-run-the/) |
 | 261222-iad | Smoke alarm test and battery reminder to tenants, operator-run script for 2026-12-23 | 2026-12-22 | 413add2 | [261222-iad-fire-alarm-test-and-battery-reminder-to-](./quick/261222-iad-fire-alarm-test-and-battery-reminder-to-/) |
 | 260708-x0r | Fix @rentular/api tsc typecheck errors so pnpm lint passes (59 → 0) | 2026-07-09 | c56743a | [260708-x0r-fix-rentular-api-tsc-typecheck-errors-so](./quick/260708-x0r-fix-rentular-api-tsc-typecheck-errors-so/) |
