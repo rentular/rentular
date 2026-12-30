@@ -20,13 +20,8 @@ const DASHES = /[\u2014\u2013]/;
 const BANNED_WORDING =
   /qualified|gekwalificeerd|qualifi[\u00e9e]e?|qualifizierte[sr]?|qualifiziert|\bQES\b/i;
 
-/** The word for advanced each language's footer has to carry. */
-const ADVANCED: Record<LetterLanguage, string> = {
-  nl: "Geavanceerde",
-  fr: "avanc\u00e9e",
-  de: "Fortgeschrittene",
-  en: "Advanced",
-};
+/** The signature level Holosign does not reach, in all four languages. */
+const ADVANCED_WORDING = /geavanceerd|avanc[\u00e9e]e|fortgeschritten|\badvanced\b/i;
 
 function catalogueSignatureType(locale: string): string {
   const raw = readFileSync(
@@ -235,7 +230,7 @@ describe("the signing dictionaries", () => {
     expect(subjects.size, "the subject is translated in every language").toBe(4);
   });
 
-  it("uses no dash characters, claims no signature level Holosign does not produce, and names the advanced signature in the footer", () => {
+  it("uses no dash characters, claims no signature level Holosign does not produce, and keeps the SHA-256 descriptor in the footer", () => {
     for (const language of LANGUAGES) {
       const content = pageContent(language);
       const strings = [
@@ -254,9 +249,13 @@ describe("the signing dictionaries", () => {
           BANNED_WORDING.test(value),
           `${language} claims the wrong signature level: ${value}`,
         ).toBe(false);
+        expect(
+          ADVANCED_WORDING.test(value),
+          `${language} claims a signature level Holosign does not reach: ${value}`,
+        ).toBe(false);
       }
-      expect(content.footer, `${language} footer names the advanced signature`).toContain(
-        ADVANCED[language],
+      expect(content.footer, `${language} footer keeps the SHA-256 descriptor`).toContain(
+        "SHA-256",
       );
     }
   });
