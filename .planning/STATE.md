@@ -4,7 +4,7 @@ milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
 stopped_at: "Phase 14 planned: 22 plans in 7 waves, plan-checker passed with 0 blockers"
-last_updated: "2026-12-28T13:38:03.293Z"
+last_updated: "2026-12-30T02:18:45.000Z"
 progress:
   total_phases: 18
   completed_phases: 11
@@ -239,6 +239,7 @@ None yet.
 
 | # | Description | Date | Commit | Directory |
 |---|-------------|------|--------|-----------|
+| 261230-2ys | Bump the fflate pin to 0.8.4 (closes GHSA-px8p-9vwx-vf98, the unzipSync ZIP64 hang reachable from the Statbel health index fetch) | 2026-12-30 | 151ffce | [261230-2ys-bump-the-fflate-pin-to-0-8-4-and-run-the](./quick/261230-2ys-bump-the-fflate-pin-to-0-8-4-and-run-the/) |
 | 261222-iad | Smoke alarm test and battery reminder to tenants, operator-run script for 2026-12-23 | 2026-12-22 | 413add2 | [261222-iad-fire-alarm-test-and-battery-reminder-to-](./quick/261222-iad-fire-alarm-test-and-battery-reminder-to-/) |
 | 260708-x0r | Fix @rentular/api tsc typecheck errors so pnpm lint passes (59 → 0) | 2026-07-09 | c56743a | [260708-x0r-fix-rentular-api-tsc-typecheck-errors-so](./quick/260708-x0r-fix-rentular-api-tsc-typecheck-errors-so/) |
 | 260810-e8q | Add SEO sitemap.xml + robots.txt (AI crawlers allowed, private paths blocked) | 2026-08-10 | 2e24e8d | [260810-e8q-ensure-sitemap-and-robots-txt-allowing-a](./quick/260810-e8q-ensure-sitemap-and-robots-txt-allowing-a/) |
