@@ -2168,7 +2168,7 @@
     }
   },
   "signing": {
-    "signatureType": "Advanced electronic signature, with a SHA-256 certificate of completion and an audit trail.",
+    "signatureType": "Electronic signature, with a SHA-256 certificate of completion and an audit trail.",
     "common": {
       "cancel": "Cancel",
       "close": "Close"

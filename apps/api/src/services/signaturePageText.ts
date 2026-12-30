@@ -42,7 +42,7 @@ export const SIGNATURE_PAGE_COPY: Record<LetterLanguage, SignaturePageCopy> = {
     roleTenant: "Huurder",
     roleLandlord: "Verhuurder",
     footer:
-      "Geavanceerde elektronische handtekening, met een SHA-256-voltooiingscertificaat en een audittrail.",
+      "Elektronische handtekening, met een SHA-256-voltooiingscertificaat en een audittrail.",
   },
   fr: {
     title: "Page de signatures",
@@ -53,7 +53,7 @@ export const SIGNATURE_PAGE_COPY: Record<LetterLanguage, SignaturePageCopy> = {
     roleTenant: "Preneur",
     roleLandlord: "Bailleur",
     footer:
-      "Signature \u00e9lectronique avanc\u00e9e, avec un certificat de finalisation SHA-256 et une piste d'audit.",
+      "Signature \u00e9lectronique, avec un certificat de finalisation SHA-256 et une piste d'audit.",
   },
   de: {
     title: "Unterschriftenseite",
@@ -64,7 +64,7 @@ export const SIGNATURE_PAGE_COPY: Record<LetterLanguage, SignaturePageCopy> = {
     roleTenant: "Mieter",
     roleLandlord: "Vermieter",
     footer:
-      "Fortgeschrittene elektronische Signatur, mit einem SHA-256-Abschlusszertifikat und einem Pr\u00fcfpfad.",
+      "Elektronische Signatur, mit einem SHA-256-Abschlusszertifikat und einem Pr\u00fcfpfad.",
   },
   en: {
     title: "Signature page",
@@ -75,7 +75,7 @@ export const SIGNATURE_PAGE_COPY: Record<LetterLanguage, SignaturePageCopy> = {
     roleTenant: "Tenant",
     roleLandlord: "Landlord",
     footer:
-      "Advanced electronic signature, with a SHA-256 certificate of completion and an audit trail.",
+      "Electronic signature, with a SHA-256 certificate of completion and an audit trail.",
   },
 };
 

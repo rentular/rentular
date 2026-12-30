@@ -78,7 +78,7 @@ export const KEY_RECEIPT_COPY: Record<LetterLanguage, KeyReceiptCopy> = {
       "Wordt bij vertrek een tegensprekelijk verslag over de staat van het goed opgemaakt, dan gebeurt dat nadat de huurder het goed heeft verlaten en voordat de sleutels aan de verhuurder worden teruggegeven.",
     signatureIntro: "Ondertekend door de partijen:",
     closing:
-      "De partijen ondertekenen dit bewijs elektronisch, met een geavanceerde elektronische handtekening.",
+      "De partijen ondertekenen dit bewijs elektronisch, met een elektronische handtekening.",
     roleLandlord: "Verhuurder",
     roleTenant: "Huurder",
     and: " en ",
@@ -108,7 +108,7 @@ export const KEY_RECEIPT_COPY: Record<LetterLanguage, KeyReceiptCopy> = {
       "Lorsqu'un constat contradictoire de sortie est dress\u00e9, il l'est apr\u00e8s que le preneur a lib\u00e9r\u00e9 les lieux et avant la remise des cl\u00e9s au bailleur.",
     signatureIntro: "Sign\u00e9 par les parties :",
     closing:
-      "Les parties signent ce re\u00e7u par voie \u00e9lectronique, avec une signature \u00e9lectronique avanc\u00e9e.",
+      "Les parties signent ce re\u00e7u par voie \u00e9lectronique, avec une signature \u00e9lectronique.",
     roleLandlord: "Bailleur",
     roleTenant: "Preneur",
     and: " et ",
@@ -138,7 +138,7 @@ export const KEY_RECEIPT_COPY: Record<LetterLanguage, KeyReceiptCopy> = {
       "Wird beim Auszug ein gemeinsames Protokoll \u00fcber den Zustand des Mietobjekts erstellt, so geschieht dies, nachdem der Mieter das Objekt ger\u00e4umt hat und bevor die Schl\u00fcssel an den Vermieter zur\u00fcckgegeben werden.",
     signatureIntro: "Von den Parteien unterzeichnet:",
     closing:
-      "Die Parteien unterzeichnen diese Best\u00e4tigung elektronisch, mit einer fortgeschrittenen elektronischen Signatur.",
+      "Die Parteien unterzeichnen diese Best\u00e4tigung elektronisch, mit einer elektronischen Signatur.",
     roleLandlord: "Vermieter",
     roleTenant: "Mieter",
     and: " und ",
@@ -168,7 +168,7 @@ export const KEY_RECEIPT_COPY: Record<LetterLanguage, KeyReceiptCopy> = {
       "Where a contradictory exit report on the condition of the property is drawn up, it is drawn up after the tenant has vacated and before the keys are handed back to the landlord.",
     signatureIntro: "Signed by the parties:",
     closing:
-      "The parties sign this receipt electronically, with an advanced electronic signature.",
+      "The parties sign this receipt electronically, with an electronic signature.",
     roleLandlord: "Landlord",
     roleTenant: "Tenant",
     and: " and ",

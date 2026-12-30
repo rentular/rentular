@@ -305,7 +305,7 @@ const FLANDERS_STUDENT_COPY: Record<LetterLanguage, FlandersStudentCopy> = {
     closingTitle: "Ondertekening en originelen",
     closingParagraphs: (originals) => [
       `Van deze overeenkomst worden ${originals} elektronische originelen opgemaakt, een voor elke partij. Elke partij ontvangt het volledig ondertekende document.`,
-      "De partijen ondertekenen elektronisch met een geavanceerde elektronische handtekening.",
+      "De partijen ondertekenen elektronisch met een elektronische handtekening.",
     ],
   },
 
@@ -408,7 +408,7 @@ const FLANDERS_STUDENT_COPY: Record<LetterLanguage, FlandersStudentCopy> = {
     closingTitle: "Signature et originaux",
     closingParagraphs: (originals) => [
       `Il est établi ${originals} originaux électroniques du présent bail, un par partie. Chaque partie reçoit le document intégralement signé.`,
-      "Les parties signent par voie électronique au moyen d'une signature électronique avancée.",
+      "Les parties signent par voie électronique au moyen d'une signature électronique.",
     ],
   },
 
@@ -507,7 +507,7 @@ const FLANDERS_STUDENT_COPY: Record<LetterLanguage, FlandersStudentCopy> = {
     closingTitle: "Unterzeichnung und Originale",
     closingParagraphs: (originals) => [
       `Von diesem Vertrag werden ${originals} elektronische Originale erstellt, eines für jede Partei. Jede Partei erhält das vollständig unterzeichnete Dokument.`,
-      "Die Parteien unterzeichnen elektronisch mit einer fortgeschrittenen elektronischen Signatur.",
+      "Die Parteien unterzeichnen elektronisch mit einer elektronischen Signatur.",
     ],
   },
 
@@ -605,7 +605,7 @@ const FLANDERS_STUDENT_COPY: Record<LetterLanguage, FlandersStudentCopy> = {
     closingTitle: "Signature and originals",
     closingParagraphs: (originals) => [
       `${originals} electronic originals of this lease are drawn up, one for each party. Each party receives the fully signed document.`,
-      "The parties sign electronically with an advanced electronic signature.",
+      "The parties sign electronically with an electronic signature.",
     ],
   },
 };
@@ -900,7 +900,7 @@ const WALLONIA_STUDENT_COPY: Record<LetterLanguage, WalloniaStudentCopy> = {
     closingTitle: "Ondertekening en originelen",
     closingParagraphs: (originals) => [
       `Van deze overeenkomst worden ${originals} elektronische originelen opgemaakt, een voor elke partij. Elke partij ontvangt het volledig ondertekende document.`,
-      "De partijen ondertekenen elektronisch met een geavanceerde elektronische handtekening.",
+      "De partijen ondertekenen elektronisch met een elektronische handtekening.",
     ],
   },
 
@@ -1026,7 +1026,7 @@ const WALLONIA_STUDENT_COPY: Record<LetterLanguage, WalloniaStudentCopy> = {
     closingTitle: "Signature et originaux",
     closingParagraphs: (originals) => [
       `Il est établi ${originals} originaux électroniques du présent bail, un par partie. Chaque partie reçoit le document intégralement signé.`,
-      "Les parties signent par voie électronique au moyen d'une signature électronique avancée.",
+      "Les parties signent par voie électronique au moyen d'une signature électronique.",
     ],
   },
 
@@ -1151,7 +1151,7 @@ const WALLONIA_STUDENT_COPY: Record<LetterLanguage, WalloniaStudentCopy> = {
     closingTitle: "Unterzeichnung und Originale",
     closingParagraphs: (originals) => [
       `Von diesem Vertrag werden ${originals} elektronische Originale erstellt, eines für jede Partei. Jede Partei erhält das vollständig unterzeichnete Dokument.`,
-      "Die Parteien unterzeichnen elektronisch mit einer fortgeschrittenen elektronischen Signatur.",
+      "Die Parteien unterzeichnen elektronisch mit einer elektronischen Signatur.",
     ],
   },
 
@@ -1275,7 +1275,7 @@ const WALLONIA_STUDENT_COPY: Record<LetterLanguage, WalloniaStudentCopy> = {
     closingTitle: "Signature and originals",
     closingParagraphs: (originals) => [
       `${originals} electronic originals of this lease are drawn up, one for each party. Each party receives the fully signed document.`,
-      "The parties sign electronically with an advanced electronic signature.",
+      "The parties sign electronically with an electronic signature.",
     ],
   },
 };
@@ -1604,7 +1604,7 @@ const BRUSSELS_STUDENT_COPY: Record<LetterLanguage, BrusselsStudentCopy> = {
     closingParagraphs: (originals) => [
       `Van deze overeenkomst worden ${originals} elektronische originelen opgemaakt, een voor elke partij, en deze overeenkomst vermeldt dat aantal zoals artikel 218 par. 6 van de Brusselse Huisvestingscode vereist.`,
       "Elke partij ontvangt het volledig ondertekende document.",
-      "De partijen ondertekenen elektronisch met een geavanceerde elektronische handtekening.",
+      "De partijen ondertekenen elektronisch met een elektronische handtekening.",
     ],
   },
 
@@ -1715,7 +1715,7 @@ const BRUSSELS_STUDENT_COPY: Record<LetterLanguage, BrusselsStudentCopy> = {
     closingParagraphs: (originals) => [
       `Il est établi ${originals} originaux électroniques du présent bail, un par partie, et le présent bail mentionne ce nombre comme l'exige l'article 218 par. 6 du Code bruxellois du Logement.`,
       "Chaque partie reçoit le document intégralement signé.",
-      "Les parties signent par voie électronique au moyen d'une signature électronique avancée.",
+      "Les parties signent par voie électronique au moyen d'une signature électronique.",
     ],
   },
 
@@ -1825,7 +1825,7 @@ const BRUSSELS_STUDENT_COPY: Record<LetterLanguage, BrusselsStudentCopy> = {
     closingParagraphs: (originals) => [
       `Von diesem Vertrag werden ${originals} elektronische Originale erstellt, eines für jede Partei, und dieser Vertrag nennt diese Zahl, wie Artikel 218 par. 6 des Brüsseler Wohngesetzbuches es verlangt.`,
       "Jede Partei erhält das vollständig unterzeichnete Dokument.",
-      "Die Parteien unterzeichnen elektronisch mit einer fortgeschrittenen elektronischen Signatur.",
+      "Die Parteien unterzeichnen elektronisch mit einer elektronischen Signatur.",
     ],
   },
 
@@ -1935,7 +1935,7 @@ const BRUSSELS_STUDENT_COPY: Record<LetterLanguage, BrusselsStudentCopy> = {
     closingParagraphs: (originals) => [
       `${originals} electronic originals of this lease are drawn up, one for each party, and this lease states that number as article 218 par. 6 of the Brussels Housing Code requires.`,
       "Each party receives the fully signed document.",
-      "The parties sign electronically with an advanced electronic signature.",
+      "The parties sign electronically with an electronic signature.",
     ],
   },
 };

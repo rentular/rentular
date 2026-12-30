@@ -2168,7 +2168,7 @@
     }
   },
   "signing": {
-    "signatureType": "Signature électronique avancée, avec un certificat de finalisation SHA-256 et une piste d'audit.",
+    "signatureType": "Signature électronique, avec un certificat de finalisation SHA-256 et une piste d'audit.",
     "common": {
       "cancel": "Annuler",
       "close": "Fermer"
