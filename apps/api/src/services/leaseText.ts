@@ -87,28 +87,28 @@ const CLOSING_COPY: Record<LetterLanguage, ClosingCopy> = {
     originals: (count) =>
       `Deze overeenkomst wordt opgemaakt in ${count} elektronische originelen, één voor elke partij. Elke partij ontvangt het volledig ondertekende document.`,
     electronic:
-      "De partijen ondertekenen deze overeenkomst elektronisch met een elektronische handtekening.",
+      "De partijen ondertekenen deze overeenkomst elektronisch.",
   },
   fr: {
     title: "Nombre d'exemplaires et signature électronique",
     originals: (count) =>
       `Le présent contrat est établi en ${count} originaux électroniques, un par partie. Chaque partie reçoit le document intégralement signé.`,
     electronic:
-      "Les parties signent le présent contrat par voie électronique au moyen d'une signature électronique.",
+      "Les parties signent le présent contrat par voie électronique.",
   },
   de: {
     title: "Anzahl der Ausfertigungen und elektronische Unterzeichnung",
     originals: (count) =>
       `Dieser Vertrag wird in ${count} elektronischen Originalen errichtet, eines für jede Partei. Jede Partei erhält das vollständig unterzeichnete Dokument.`,
     electronic:
-      "Die Parteien unterzeichnen diesen Vertrag elektronisch mit einer elektronischen Signatur.",
+      "Die Parteien unterzeichnen diesen Vertrag elektronisch.",
   },
   en: {
     title: "Number of originals and electronic signing",
     originals: (count) =>
       `This agreement is drawn up in ${count} electronic originals, one for each party. Each party receives the fully signed document.`,
     electronic:
-      "The parties sign this agreement electronically with an electronic signature.",
+      "The parties sign this agreement electronically.",
   },
 };
 

@@ -175,7 +175,7 @@ const COMMERCIAL_LEASE_COPY: Record<LetterLanguage, CommercialLeaseCopy> = {
     closingTitle: "Ondertekening en originelen",
     closingParagraphs: (originals) => [
       `Van deze overeenkomst worden ${originals} elektronische originelen opgemaakt, een voor elke partij. Elke partij ontvangt het volledig ondertekende document.`,
-      "De partijen ondertekenen elektronisch met een elektronische handtekening.",
+      "De partijen ondertekenen elektronisch.",
     ],
   },
 
@@ -246,7 +246,7 @@ const COMMERCIAL_LEASE_COPY: Record<LetterLanguage, CommercialLeaseCopy> = {
     closingTitle: "Signature et originaux",
     closingParagraphs: (originals) => [
       `Il est établi ${originals} originaux électroniques du présent bail, un par partie. Chaque partie reçoit le document intégralement signé.`,
-      "Les parties signent par voie électronique au moyen d'une signature électronique.",
+      "Les parties signent par voie électronique.",
     ],
   },
 
@@ -313,7 +313,7 @@ const COMMERCIAL_LEASE_COPY: Record<LetterLanguage, CommercialLeaseCopy> = {
     closingTitle: "Unterzeichnung und Originale",
     closingParagraphs: (originals) => [
       `Von diesem Vertrag werden ${originals} elektronische Originale erstellt, eines für jede Partei. Jede Partei erhält das vollständig unterzeichnete Dokument.`,
-      "Die Parteien unterzeichnen elektronisch mit einer elektronischen Signatur.",
+      "Die Parteien unterzeichnen elektronisch.",
     ],
   },
 
@@ -380,7 +380,7 @@ const COMMERCIAL_LEASE_COPY: Record<LetterLanguage, CommercialLeaseCopy> = {
     closingTitle: "Signature and originals",
     closingParagraphs: (originals) => [
       `${originals} electronic originals of this lease are drawn up, one for each party. Each party receives the fully signed document.`,
-      "The parties sign electronically with an electronic signature.",
+      "The parties sign electronically.",
     ],
   },
 };
