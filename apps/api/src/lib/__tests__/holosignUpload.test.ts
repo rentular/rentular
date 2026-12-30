@@ -89,7 +89,7 @@ async function signaturePage(
       title: "Handtekeningenpagina",
       intro: "Pagina 1 tot 3 van dit document zijn de aangeleverde overeenkomst.",
       signers: SIGNERS,
-      footer: "Geavanceerde elektronische handtekening.",
+      footer: "Elektronische handtekening.",
     },
     { size },
   );

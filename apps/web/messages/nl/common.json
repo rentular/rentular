@@ -2168,7 +2168,7 @@
     }
   },
   "signing": {
-    "signatureType": "Geavanceerde elektronische handtekening, met een SHA-256-voltooiingscertificaat en een audittrail.",
+    "signatureType": "Elektronische handtekening, met een SHA-256-voltooiingscertificaat en een audittrail.",
     "common": {
       "cancel": "Annuleren",
       "close": "Sluiten"

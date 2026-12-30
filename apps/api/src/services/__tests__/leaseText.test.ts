@@ -52,6 +52,9 @@ const DASHES = /[\u2014\u2013]/;
 const BANNED_WORDING =
   /qualified|gekwalificeerd|qualifi[ée]e?|qualifizierte[sr]?|qualifiziert|\bQES\b/i;
 
+/** The signature level Holosign does not reach, in all four languages. */
+const ADVANCED_WORDING = /geavanceerd|avanc[ée]e|fortgeschritten|\badvanced\b/i;
+
 /** A params object with one tenant field changed. */
 function withTenantField(
   region: LeaseRegion,
@@ -516,7 +519,7 @@ describe("buildResidentialLease, Flemish leases", () => {
     }
   });
 
-  it("states the number of electronic originals and the signature level", () => {
+  it("states the number of electronic originals and claims no signature level", () => {
     for (const language of LANGUAGES) {
       const closing = closingArticle(
         built(
@@ -527,7 +530,11 @@ describe("buildResidentialLease, Flemish leases", () => {
         ),
       );
       expect(closing).toContain("3");
-      expect(closing).toContain("910/2014");
+      expect(closing).not.toContain("910/2014");
+      expect(
+        ADVANCED_WORDING.test(closing),
+        `${language} closing claims a signature level Holosign does not reach`,
+      ).toBe(false);
     }
   });
 });

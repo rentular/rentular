@@ -2168,7 +2168,7 @@
     }
   },
   "signing": {
-    "signatureType": "Fortgeschrittene elektronische Signatur, mit einem SHA-256-Abschlusszertifikat und einem Prüfpfad.",
+    "signatureType": "Elektronische Signatur, mit einem SHA-256-Abschlusszertifikat und einem Prüfpfad.",
     "common": {
       "cancel": "Abbrechen",
       "close": "Schließen"
