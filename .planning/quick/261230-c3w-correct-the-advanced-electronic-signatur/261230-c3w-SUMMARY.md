@@ -185,3 +185,26 @@ None.
 ## Self-Check: PASSED
 
 All listed files exist on disk and both task commits (`a009046`, `b1450b6`) are present in the log. No dash characters in this summary.
+
+## Follow-up after review: the clauses were tautological
+
+Removing the level word left 24 of the 32 strings saying the same thing twice:
+"The parties sign this agreement electronically with an electronic signature", and the
+same construction in nl, fr and de. The 8 signature-page and catalogue strings are noun
+phrases and were unaffected.
+
+The owner chose to drop the redundant half rather than keep the signature named or
+restate the mechanism. Each clause keeps its subject and loses the restatement:
+
+| Language | Residential closing clause |
+|---|---|
+| nl | De partijen ondertekenen deze overeenkomst elektronisch. |
+| fr | Les parties signent le present contrat par voie electronique. |
+| de | Die Parteien unterzeichnen diesen Vertrag elektronisch. |
+| en | The parties sign this agreement electronically. |
+
+Commit `02e296f`, 4 files, 24 strings. Verified in the main checkout rather than a
+worktree: full API suite 146 files and 2684 tests passed, `tsc --noEmit` exit 0, no
+en-dash or em-dash on any added line. Accent storage style was preserved per file, so
+`keyReceiptText.ts` keeps its `\u00e7` and `\u00e9` escapes while `leaseText.ts` keeps
+its literal accents.
