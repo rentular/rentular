@@ -566,7 +566,7 @@ describe("sendReminderViaPreferredChannel copy to the tenant's copy address", ()
       copy,
     });
     expect(copyAlreadyQueued).toHaveBeenCalledTimes(1);
-    expect(copyAlreadyQueued.mock.calls[0][0]).toMatchObject({
+    expect((copyAlreadyQueued.mock.calls[0] as unknown[])[0]).toMatchObject({
       leaseId: "lease-1",
       type: "payment_reminder_friendly",
       paymentId: "pay-1",

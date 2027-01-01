@@ -906,6 +906,7 @@ const worker = new Worker(
             ownerEmail: ownerData[0]?.email,
             preferredChannel: tenant.preferredChannel,
             cc: tenantRec.cc,
+            copy: tenantRec.copyOnly,
           });
 
           // Record the reminder, also on the rows it covered, so each keeps

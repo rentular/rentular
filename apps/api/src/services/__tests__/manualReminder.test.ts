@@ -198,7 +198,10 @@ describe("sendManualReminder preferred-channel routing (MCP-03, T-11-22)", () =>
   it("passes no copy for a lease without a copy address", async () => {
     reads = fullReads();
     await run();
-    expect(sendReminderViaPreferredChannel.mock.calls[0][0].copy ?? null).toBeNull();
+    const dispatched = (sendReminderViaPreferredChannel.mock.calls[0] as unknown[])[0] as {
+      copy?: unknown;
+    };
+    expect(dispatched.copy ?? null).toBeNull();
   });
 
   it("rejects an invalid period before any db read", async () => {

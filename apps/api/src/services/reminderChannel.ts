@@ -13,6 +13,7 @@ import {
   type ReminderLevel,
 } from "./paymentFollowUp";
 import { renderReminderTemplate } from "./reminderText";
+import { copyAlreadyQueued } from "./tenantCopyEmail";
 
 export type ReminderChannel = "email" | "sms" | "whatsapp";
 
@@ -117,6 +118,12 @@ export async function sendReminderViaPreferredChannel(input: {
   preferredChannel: ReminderChannel | null | undefined;
   /** Co-tenant addresses to copy on the email; SMS and WhatsApp ignore it. */
   cc?: string;
+  /**
+   * Copy addresses (tenants.cc_email) that get the email when the tenant is
+   * served by SMS or WhatsApp. On the email channel they are already part of
+   * cc or are the promoted To.
+   */
+  copy?: { to: string; cc?: string } | null;
   /** Who set the reminder off; the automatic schedule when omitted. */
   trigger?: TriggerMeta;
 }): Promise<ReminderChannel> {
@@ -150,6 +157,43 @@ export async function sendReminderViaPreferredChannel(input: {
     amount: payment.amount,
   };
 
+  /**
+   * Write the administrator the full reminder once the tenant has been served,
+   * or an attempt has been made, on a phone channel. The copy does not depend
+   * on that send succeeding: a WhatsApp bridge that is down would otherwise
+   * block the written demand every evening the reminder is retried. Never
+   * throws and never changes what this function returns or raises.
+   */
+  let copySent = false;
+  const sendCopyOnce = async (usedChannel: "sms" | "whatsapp"): Promise<void> => {
+    if (!input.copy || copySent) return;
+    copySent = true;
+    try {
+      // A person who pressed send chose to send again, so only the automatic
+      // schedule is held to the once-only rule. The reference date is the
+      // ladder's, which a mute moves forward, so a copy from before the mute
+      // does not suppress the copy of the restarted reminder.
+      if (trigger.trigger === "schedule") {
+        const already = await copyAlreadyQueued({
+          leaseId: payment.leaseId,
+          type,
+          paymentId: payment.paymentId,
+          since: payment.dueDate,
+        });
+        if (already) return;
+      }
+      await sendReminder(payment, level, settings, ownerId, ownerEmail, undefined, trigger, {
+        copyTo: input.copy,
+        copyOf: usedChannel,
+      });
+    } catch (err) {
+      console.error(
+        `[ReminderChannel] Could not copy the ${usedChannel} reminder to the copy address on lease ${payment.leaseId}:`,
+        err,
+      );
+    }
+  };
+
   if (channel === "sms" && phone) {
     try {
       await queueSms(
@@ -160,9 +204,15 @@ export async function sendReminderViaPreferredChannel(input: {
         undefined,
         { ownerId, leaseId: payment.leaseId, type, recipientName: payment.tenantName, metadata },
       );
+      await sendCopyOnce("sms");
       return "sms";
     } catch (err) {
-      if (!(err instanceof SmsNotAllowedError)) throw err;
+      // A refused SMS sent the tenant nothing and moves on to WhatsApp or
+      // email, so the copy follows that branch instead of firing here.
+      if (!(err instanceof SmsNotAllowedError)) {
+        await sendCopyOnce("sms");
+        throw err;
+      }
       // The gate at the queue said no after the plan lookup said yes: another
       // send took the last slot. Degrade rather than lose the reminder.
       degraded = true;
@@ -182,16 +232,30 @@ export async function sendReminderViaPreferredChannel(input: {
         },
         { ownerId, leaseId: payment.leaseId, type, recipientName: payment.tenantName, metadata },
       );
+      await sendCopyOnce("whatsapp");
       return "whatsapp";
     } catch (err) {
       // A tenant who chose WhatsApp should hear about a broken bridge, so that
       // failure still propagates. One we moved to WhatsApp ourselves has email
-      // left to try (D-17).
-      if (!degraded) throw err;
+      // left to try (D-17), and the email that follows carries the copy
+      // address, so only the propagating case copies here.
+      if (!degraded) {
+        await sendCopyOnce("whatsapp");
+        throw err;
+      }
       console.error(
         `[ReminderChannel] WhatsApp fallback failed for owner ${ownerId}: ${err instanceof Error ? err.message : String(err)}; sending by email`,
       );
     }
+  }
+
+  // With the copy address promoted into "to" by pickLeaseRecipients this
+  // should not happen for a lease that has one. The guard stays so that no
+  // path can queue an email with an empty To.
+  if (!(payment.tenantEmail || "").trim()) {
+    throw new Error(
+      `[ReminderChannel] No email recipient for the ${level} reminder on lease ${payment.leaseId}`,
+    );
   }
 
   await sendReminder(payment, level, settings, ownerId, ownerEmail, input.cc, trigger);
