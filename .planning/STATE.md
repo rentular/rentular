@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: milestone_complete
-stopped_at: "Phase 14 planned: 22 plans in 7 waves, plan-checker passed with 0 blockers"
-last_updated: "2026-12-30T02:18:45.000Z"
+stopped_at: "Quick task 270101-uoc complete: lease end-date rent cutoff, draft-lease dunning skip, deferred first indexation, tenant copy address. Two DDL files await a human on m1."
+last_updated: "2027-01-01T23:20:00.000Z"
 progress:
   total_phases: 18
   completed_phases: 11
@@ -261,8 +261,9 @@ None yet.
 
 ### Quick Tasks Completed
 
-| # | Description | Date | Commit | Directory |
-|---|-------------|------|--------|-----------|
+| # | Description | Date | Commit | Directory | Status |
+|---|-------------|------|--------|-----------|--------|
+| 270101-uoc | Lease lifecycle correctness: stop generating rent after the lease end date, never dun a draft lease, let a contract postpone its first indexation (renovation lease, first indexation 2029-04-01), and copy a second address such as a bewindvoerder on tenant correspondence across every channel | 2027-01-01 | 9ecc9b0 | [270101-uoc-lease-lifecycle-correctness-enddate-cuto](./quick/270101-uoc-lease-lifecycle-correctness-enddate-cuto/) | Needs Review |
 | 261230-c3w | Correct the signature characterisation: 32 document and UI strings claimed an advanced electronic signature Holosign does not produce, and four cited Regulation (EU) No 910/2014 as its authority | 2026-12-30 | a009046 | [261230-c3w-correct-the-advanced-electronic-signatur](./quick/261230-c3w-correct-the-advanced-electronic-signatur/) |
 | 261230-2ys | Bump the fflate pin to 0.8.4 (closes GHSA-px8p-9vwx-vf98, the unzipSync ZIP64 hang reachable from the Statbel health index fetch) | 2026-12-30 | 151ffce | [261230-2ys-bump-the-fflate-pin-to-0-8-4-and-run-the](./quick/261230-2ys-bump-the-fflate-pin-to-0-8-4-and-run-the/) |
 | 261222-iad | Smoke alarm test and battery reminder to tenants, operator-run script for 2026-12-23 | 2026-12-22 | 413add2 | [261222-iad-fire-alarm-test-and-battery-reminder-to-](./quick/261222-iad-fire-alarm-test-and-battery-reminder-to-/) |
