@@ -238,6 +238,7 @@ export async function sendManualReminder(input: {
     ownerEmail: ownerRow[0]?.email,
     preferredChannel: tenant.preferredChannel,
     cc: rec.cc,
+    copy: rec.copyOnly,
     trigger: input.trigger ?? { trigger: "manual", triggeredBy: input.ownerId },
   });
 

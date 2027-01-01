@@ -8,6 +8,7 @@ import { queueEmail, type CommunicationMeta } from "../jobs/emailQueueWorker";
 import { queueSms } from "../jobs/smsQueueWorker";
 import { SmsNotAllowedError, smsBlockedMessage } from "../lib/billing";
 import { getLeaseEmailRecipients } from "../lib/leaseRecipients";
+import { copySubject, queueTenantCopy } from "../services/tenantCopyEmail";
 import {
   getAccessiblePropertyIds,
   getUserPropertyRole,
@@ -394,6 +395,22 @@ communicationsRouter.post(
         if (err instanceof SmsNotAllowedError) return smsNotAllowedResponse(c, err);
         throw err;
       }
+      // The SMS is away, so the administrator is owed the same text. A queueSms
+      // that threw fails the whole request instead, and there is then no
+      // communication to copy.
+      await queueTenantCopy({
+        copy: rec.copyOnly,
+        subject: copySubject(tenant.language, tenantName || tenant.phone),
+        body: data.body,
+        copyOf: "sms",
+        meta: {
+          ownerId,
+          leaseId: data.leaseId,
+          type: "custom",
+          metadata: { trigger: c.get("tokenId") ? "api" : "manual", triggeredBy: userId },
+          recipientName: tenantName || tenant.phone,
+        },
+      });
     }
 
     return c.json({ message: "Message queued for delivery" }, 201);

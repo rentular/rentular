@@ -346,7 +346,12 @@ export async function loadScheduledCommunications(
   const tenant = rec.primary;
   const tenantChannel = resolveReminderChannel(tenant?.preferredChannel, tenant?.phone);
   const tenantTo = tenantChannel === "email" ? rec.to : tenant?.phone ?? null;
-  const tenantCc = tenantChannel === "email" ? rec.ccEmails : [];
+  // On the email channel the copy addresses are part of ccEmails already. On a
+  // phone channel the tenant's message does not go by email at all, but the
+  // copy to the administrator does, so list exactly that. A tenant row with no
+  // "to" carries no cc either: nothing will be sent, so nobody is listed.
+  const tenantCc =
+    tenantChannel === "email" ? (rec.to ? rec.ccEmails : []) : rec.copyEmails;
   const owner = (
     await db.select({ email: users.email }).from(users).where(eq(users.id, lease.ownerId)).limit(1)
   )[0];
@@ -489,7 +494,9 @@ export async function loadScheduledCommunications(
           dueDate: due,
           paymentId: p.id,
           to: tenant.phone,
-          cc: [],
+          // The nudge itself is a short message, but the administrator's copy
+          // of it does go out by email.
+          cc: rec.copyEmails,
           condition: "if_unpaid_on_due_date",
         });
       }

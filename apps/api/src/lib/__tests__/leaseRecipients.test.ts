@@ -99,3 +99,133 @@ describe("mergeCc", () => {
     expect(mergeCc(null, "", " , ")).toBeUndefined();
   });
 });
+
+describe("pickLeaseRecipients copy address", () => {
+  it("copies the administrator next to the tenant's own address", () => {
+    const rec = pickLeaseRecipients([
+      tenant({ tenantId: "1", email: "a@x.be", ccEmail: "admin@law.be", isPrimary: true }),
+    ]);
+    expect(rec.to).toBe("a@x.be");
+    expect(rec.toIsCopy).toBe(false);
+    expect(rec.ccEmails).toEqual(["admin@law.be"]);
+    expect(rec.cc).toBe("admin@law.be");
+    expect(rec.copyEmails).toEqual(["admin@law.be"]);
+    expect(rec.copyOnly).toEqual({ to: "admin@law.be", cc: undefined });
+  });
+
+  it("lists co-tenant addresses before copy addresses in cc", () => {
+    const rec = pickLeaseRecipients([
+      tenant({ tenantId: "1", email: "a@x.be", ccEmail: "admin@law.be", isPrimary: true }),
+      tenant({ tenantId: "2", email: "co@x.be" }),
+    ]);
+    expect(rec.to).toBe("a@x.be");
+    expect(rec.ccEmails).toEqual(["co@x.be", "admin@law.be"]);
+    expect(rec.copyEmails).toEqual(["admin@law.be"]);
+  });
+
+  it("splits two copy addresses over copyOnly to and cc", () => {
+    const rec = pickLeaseRecipients([
+      tenant({ tenantId: "1", email: "a@x.be", ccEmail: "first@law.be", isPrimary: true }),
+      tenant({ tenantId: "2", email: "b@x.be", ccEmail: "second@law.be" }),
+    ]);
+    expect(rec.copyEmails).toEqual(["first@law.be", "second@law.be"]);
+    expect(rec.copyOnly).toEqual({ to: "first@law.be", cc: "second@law.be" });
+  });
+
+  it("includes a copy address stored on a non-primary tenant", () => {
+    const rec = pickLeaseRecipients([
+      tenant({ tenantId: "1", email: "a@x.be", isPrimary: true }),
+      tenant({ tenantId: "2", email: "b@x.be", ccEmail: "admin@law.be" }),
+    ]);
+    expect(rec.copyEmails).toEqual(["admin@law.be"]);
+    expect(rec.ccEmails).toEqual(["b@x.be", "admin@law.be"]);
+  });
+
+  it("never repeats an address a tenant already holds", () => {
+    const rec = pickLeaseRecipients([
+      tenant({ tenantId: "1", email: "a@x.be", ccEmail: "A@X.BE", isPrimary: true }),
+      tenant({ tenantId: "2", email: "b@x.be", ccEmail: "B@X.BE" }),
+    ]);
+    expect(rec.to).toBe("a@x.be");
+    expect(rec.ccEmails).toEqual(["b@x.be"]);
+    expect(rec.copyEmails).toEqual([]);
+    expect(rec.copyOnly).toBeNull();
+  });
+
+  it("dedupes one copy address shared by two tenants", () => {
+    const rec = pickLeaseRecipients([
+      tenant({ tenantId: "1", email: "a@x.be", ccEmail: " admin@law.be ", isPrimary: true }),
+      tenant({ tenantId: "2", email: "b@x.be", ccEmail: "ADMIN@LAW.BE" }),
+    ]);
+    expect(rec.copyEmails).toEqual(["admin@law.be"]);
+    expect(rec.copyOnly).toEqual({ to: "admin@law.be", cc: undefined });
+  });
+
+  it("treats null, undefined and empty copy addresses as absent", () => {
+    const rec = pickLeaseRecipients([
+      tenant({ tenantId: "1", email: "a@x.be", ccEmail: null, isPrimary: true }),
+      tenant({ tenantId: "2", email: "b@x.be", ccEmail: "" }),
+      tenant({ tenantId: "3", email: "c@x.be", ccEmail: "   " }),
+      tenant({ tenantId: "4", email: "d@x.be" }),
+    ]);
+    expect(rec.copyEmails).toEqual([]);
+    expect(rec.copyOnly).toBeNull();
+    expect(rec.toIsCopy).toBe(false);
+  });
+
+  it.each([
+    ["a@x.be, b@y.be"],
+    ["a@x.be;b@y.be"],
+    ["Name <a@x.be>"],
+    ["not-an-address"],
+    ["a @x.be"],
+  ])("drops a stored copy address that is not one plain address: %s", (stored) => {
+    const rec = pickLeaseRecipients([
+      tenant({ tenantId: "1", email: "a@x.be", ccEmail: stored, isPrimary: true }),
+    ]);
+    expect(rec.copyEmails).toEqual([]);
+    expect(rec.copyOnly).toBeNull();
+    expect(rec.ccEmails).toEqual([]);
+    expect(rec.cc).toBeUndefined();
+  });
+
+  it("promotes the copy address to the sole recipient when no tenant has an email", () => {
+    const rec = pickLeaseRecipients([
+      tenant({ tenantId: "1", email: null, ccEmail: "admin@law.be", isPrimary: true }),
+    ]);
+    expect(rec.to).toBe("admin@law.be");
+    expect(rec.toIsCopy).toBe(true);
+    expect(rec.ccEmails).toEqual([]);
+    expect(rec.cc).toBeUndefined();
+    expect(rec.copyOnly).toEqual({ to: "admin@law.be", cc: undefined });
+  });
+
+  it("copies the second copy address when the first is promoted", () => {
+    const rec = pickLeaseRecipients([
+      tenant({ tenantId: "1", email: null, ccEmail: "admin@law.be", isPrimary: true }),
+      tenant({ tenantId: "2", email: null, ccEmail: "second@law.be" }),
+    ]);
+    expect(rec.to).toBe("admin@law.be");
+    expect(rec.toIsCopy).toBe(true);
+    expect(rec.ccEmails).toEqual(["second@law.be"]);
+    expect(rec.copyOnly).toEqual({ to: "admin@law.be", cc: "second@law.be" });
+  });
+
+  it("does not promote while a linked tenant has an address of their own", () => {
+    const rec = pickLeaseRecipients([
+      tenant({ tenantId: "1", email: null, ccEmail: "admin@law.be", isPrimary: true }),
+      tenant({ tenantId: "2", email: "co@x.be" }),
+    ]);
+    expect(rec.to).toBe("co@x.be");
+    expect(rec.toIsCopy).toBe(false);
+    expect(rec.ccEmails).toEqual(["admin@law.be"]);
+  });
+
+  it("still has no recipient without emails and without a copy address", () => {
+    const rec = pickLeaseRecipients([tenant({ tenantId: "1", isPrimary: true })]);
+    expect(rec.to).toBeNull();
+    expect(rec.toIsCopy).toBe(false);
+    expect(rec.copyEmails).toEqual([]);
+    expect(rec.copyOnly).toBeNull();
+  });
+});

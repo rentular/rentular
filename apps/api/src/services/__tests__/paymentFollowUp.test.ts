@@ -811,3 +811,148 @@ describe("sendReminder extra SMS when SMS is not allowed (BILL-03, D-17)", () =>
     expect(getSmsAllowance).toHaveBeenCalledWith("owner-1");
   });
 });
+
+// The administrator's copy of a reminder the tenant received on a phone
+// channel: the same long letter, addressed to the copy address alone.
+describe("sendReminder copy mode (tenant copy address)", () => {
+  beforeEach(() => {
+    queueEmail.mockClear();
+    queueSms.mockClear().mockResolvedValue("sms-job-1");
+    getSmsAllowance.mockClear().mockResolvedValue(ALLOWED);
+    isWhatsAppConfigured.mockClear().mockReturnValue(false);
+    sendWhatsAppLogged.mockClear().mockResolvedValue({ id: "wa-1" });
+    delete process.env.PAYMENT_EMAIL_TEST_PHASE;
+  });
+
+  const copyTo = { to: "admin@law.be", cc: "second@law.be" };
+
+  function queued(): { to: string; cc?: string; subject: string; body: string; attachments?: unknown[] } {
+    expect(queueEmail).toHaveBeenCalledTimes(1);
+    return (queueEmail.mock.calls[0] as unknown[])[0] as {
+      to: string;
+      cc?: string;
+      subject: string;
+      body: string;
+      attachments?: unknown[];
+    };
+  }
+
+  it("writes to the copy addresses and never to the tenant", async () => {
+    await sendReminder(
+      latePayment({ tenantEmail: "tenant@example.be", tenantLanguage: "nl" }),
+      "formal",
+      withoutFlatTemplates(),
+      "owner-1",
+      undefined,
+      undefined,
+      { trigger: "schedule" },
+      { copyTo, copyOf: "whatsapp" },
+    );
+    const mail = queued();
+    expect(mail.to).toBe("admin@law.be");
+    expect(mail.cc).toBe("second@law.be");
+    expect(mail.to).not.toContain("tenant@example.be");
+    expect(mail.cc).not.toContain("tenant@example.be");
+  });
+
+  it("sends the same long template as a normal reminder", async () => {
+    await sendReminder(
+      latePayment({ tenantLanguage: "nl" }),
+      "formal",
+      withoutFlatTemplates(),
+      "owner-1",
+      undefined,
+      undefined,
+      { trigger: "schedule" },
+      { copyTo, copyOf: "sms" },
+    );
+    expect(queued().subject).toBe(DEFAULT_EMAIL_TEMPLATES.nl.formal.subject);
+  });
+
+  it("keeps the PDF overview on the final level", async () => {
+    await sendReminder(
+      latePayment({ tenantLanguage: "nl" }),
+      "final",
+      withoutFlatTemplates(),
+      "owner-1",
+      undefined,
+      undefined,
+      { trigger: "schedule" },
+      { copyTo, copyOf: "whatsapp" },
+    );
+    expect(queued().attachments).toHaveLength(1);
+  });
+
+  it("records which channel the copy is of", async () => {
+    await sendReminder(
+      latePayment({ tenantLanguage: "nl" }),
+      "formal",
+      withoutFlatTemplates(),
+      "owner-1",
+      undefined,
+      undefined,
+      { trigger: "schedule" },
+      { copyTo, copyOf: "whatsapp" },
+    );
+    const meta = (queueEmail.mock.calls[0] as unknown[])[2] as { metadata: Record<string, unknown> };
+    expect(meta.metadata.copyOf).toBe("whatsapp");
+  });
+
+  it("does not send the tenant a second short message", async () => {
+    await sendReminder(
+      latePayment({ tenantLanguage: "nl", tenantPhone: "+32470123456" }),
+      "formal",
+      withoutFlatTemplates({ smsEnabled: true }),
+      "owner-1",
+      undefined,
+      undefined,
+      { trigger: "schedule" },
+      { copyTo, copyOf: "whatsapp" },
+    );
+    expect(queueSms).not.toHaveBeenCalled();
+    expect(sendWhatsAppLogged).not.toHaveBeenCalled();
+  });
+
+  it("queues nothing during the reminder test phase", async () => {
+    process.env.PAYMENT_EMAIL_TEST_PHASE = "true";
+    await expect(
+      sendReminder(
+        latePayment({ tenantLanguage: "nl" }),
+        "formal",
+        withoutFlatTemplates(),
+        "owner-1",
+        "landlord@x.be",
+        undefined,
+        { trigger: "schedule" },
+        { copyTo, copyOf: "whatsapp" },
+      ),
+    ).resolves.toBeUndefined();
+    expect(queueEmail).not.toHaveBeenCalled();
+  });
+
+  it("refuses to queue an email with an empty recipient", async () => {
+    await expect(
+      sendReminder(
+        latePayment({ tenantEmail: "  " }),
+        "formal",
+        withoutFlatTemplates(),
+        "owner-1",
+      ),
+    ).rejects.toThrow(/\[PaymentFollowUp\]/);
+    expect(queueEmail).not.toHaveBeenCalled();
+
+    await expect(
+      sendReminder(
+        latePayment({ tenantEmail: "tenant@example.be" }),
+        "formal",
+        withoutFlatTemplates(),
+        "owner-1",
+        undefined,
+        undefined,
+        { trigger: "schedule" },
+        { copyTo: { to: "   " }, copyOf: "sms" },
+      ),
+    ).rejects.toThrow(/\[PaymentFollowUp\]/);
+    expect(queueEmail).not.toHaveBeenCalled();
+  });
+});

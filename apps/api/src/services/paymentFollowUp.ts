@@ -406,7 +406,14 @@ export async function sendReminder(
   ownerEmail?: string,
   cc?: string,
   trigger: TriggerMeta = { trigger: "schedule" },
+  /**
+   * Copy mode: address the same long reminder to a tenant's copy addresses
+   * (tenants.cc_email) instead of to the tenant, for a reminder the tenant
+   * received on a phone channel. copyOf records which channel that was.
+   */
+  opts?: { copyTo?: { to: string; cc?: string }; copyOf?: "sms" | "whatsapp" },
 ): Promise<void> {
+  const copyTo = opts?.copyTo;
   const vars = getTemplateVariables(payment, settings);
 
   // The tenant's language decides the template, and one resolver decides which
@@ -422,14 +429,23 @@ export async function sendReminder(
   );
 
   const emailOptions: EmailOptions = {
-    to: payment.tenantEmail,
-    cc: cc || undefined,
+    to: copyTo ? copyTo.to : payment.tenantEmail,
+    cc: copyTo ? copyTo.cc || undefined : cc || undefined,
     subject: renderTemplate(subjectTemplate, { ...vars, amountContext: "" }),
     body: renderReminderTemplate(bodyTemplate, vars, "long"),
   };
 
   // TEST PHASE: redirect the reminder to the landlord instead of the tenant.
   const testPhase = isReminderTestPhase();
+  if (testPhase && copyTo) {
+    // Test mail must not reach the copy address either, as it does not reach
+    // co-tenants. There is nothing to redirect: the landlord already gets the
+    // test copy of the tenant's own reminder.
+    console.log(
+      `[PaymentFollowUp] TEST PHASE: skipping the copy for lease ${payment.leaseId}`,
+    );
+    return;
+  }
   if (testPhase) {
     if (!ownerEmail) {
       console.log(
@@ -448,6 +464,14 @@ export async function sendReminder(
     emailOptions.attachments = [await buildFinalReminderAttachment(payment, settings)];
   }
 
+  // No path may queue an email without a recipient. Checked after the test
+  // phase redirect, so it covers the redirected address too.
+  if (!(emailOptions.to || "").trim()) {
+    throw new Error(
+      `[PaymentFollowUp] No recipient for the ${level} reminder on lease ${payment.leaseId}`,
+    );
+  }
+
   const logMeta = {
     trigger: trigger.trigger,
     ...(trigger.triggeredBy ? { triggeredBy: trigger.triggeredBy } : {}),
@@ -455,6 +479,7 @@ export async function sendReminder(
     level,
     amount: payment.amount,
     ...(testPhase ? { testPhase: true } : {}),
+    ...(opts?.copyOf ? { copyOf: opts.copyOf } : {}),
   };
 
   await queueEmail(emailOptions, undefined, {
@@ -465,8 +490,10 @@ export async function sendReminder(
     metadata: logMeta,
   });
 
-  // Send SMS if enabled and tenant has a phone number (never during test phase)
-  if (!testPhase && settings.smsEnabled && payment.tenantPhone) {
+  // Send SMS if enabled and tenant has a phone number (never during test phase
+  // and never in copy mode: the caller already served the tenant on the phone
+  // channel, so a second short message would be a duplicate).
+  if (!testPhase && !copyTo && settings.smsEnabled && payment.tenantPhone) {
     const smsTemplate = resolveSmsTemplate(
       settings.smsTemplates,
       settings[FLAT_SMS_FIELD[level]],

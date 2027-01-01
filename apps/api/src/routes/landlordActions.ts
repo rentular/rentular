@@ -189,6 +189,12 @@ interface ReminderContext {
   ownerName: string;
   ownerEmail: string | null;
   cc: string; // landlord recipients to copy
+  /**
+   * The tenant's copy addresses (tenants.cc_email) as a standalone recipient
+   * set, for a reminder the tenant receives on a phone channel. Null when the
+   * lease has none.
+   */
+  copy: { to: string; cc: string | undefined } | null;
   /** The owner's plan allows an SMS right now (BILL-03). Read once, with the rest. */
   smsAllowed: boolean;
 }
@@ -276,6 +282,7 @@ async function loadReminderContext(
     ownerName: owner[0]?.name || owner[0]?.email || "Your landlord",
     ownerEmail: owner[0]?.email || null,
     cc,
+    copy: tenantRec.copyOnly,
     smsAllowed,
   };
 }
@@ -438,10 +445,18 @@ async function sendWhatsAppReminder(
     daysPastDue: String(ctx.daysPastDue),
     ownerName: ctx.ownerName,
   });
-  await sendWhatsAppLogged(
-    { to: normalizePhoneNumber(ctx.tenantPhone), body },
-    magicLinkLog(ctx, leaseId, paymentId),
-  );
+  // Past the "notconfigured" and "nophone" returns a send is attempted, so the
+  // administrator is owed the written reminder whether or not it gets through.
+  try {
+    await sendWhatsAppLogged(
+      { to: normalizePhoneNumber(ctx.tenantPhone), body },
+      magicLinkLog(ctx, leaseId, paymentId),
+    );
+  } catch (err) {
+    await copyPhoneReminder(ctx, leaseId, paymentId, "whatsapp");
+    throw err;
+  }
+  await copyPhoneReminder(ctx, leaseId, paymentId, "whatsapp");
   return "sent";
 }
 
@@ -466,6 +481,12 @@ async function sendEmailReminder(
   ctx: ReminderContext,
   leaseId: string,
   paymentId: string,
+  /**
+   * Copy mode: address the reminder to the tenant's copy addresses instead of
+   * the tenant, for a reminder the tenant already got on a phone channel. The
+   * landlord people are not copied on it.
+   */
+  copyOf?: "sms" | "whatsapp",
 ): Promise<boolean> {
   const testPhase = isTestPhase();
   await sendReminder(
@@ -491,10 +512,33 @@ async function sendEmailReminder(
     DEFAULT_SETTINGS,
     ctx.ownerId,
     ctx.ownerEmail || undefined,
-    testPhase ? undefined : ctx.cc || undefined,
+    copyOf || testPhase ? undefined : (ctx.cc || undefined),
     { trigger: "magic_link" },
+    copyOf && ctx.copy ? { copyTo: ctx.copy, copyOf } : undefined,
   );
   return testPhase;
+}
+
+/**
+ * Write the administrator the reminder the tenant received on a phone channel.
+ * The landlord clicked send, so this is never held back by an earlier copy.
+ * Logged and swallowed: it must not change the page shown or the error raised.
+ */
+async function copyPhoneReminder(
+  ctx: ReminderContext,
+  leaseId: string,
+  paymentId: string,
+  copyOf: "sms" | "whatsapp",
+): Promise<void> {
+  if (!ctx.copy) return;
+  try {
+    await sendEmailReminder(ctx, leaseId, paymentId, copyOf);
+  } catch (err) {
+    console.error(
+      `[LandlordActions] Could not copy the ${copyOf} reminder to the copy address on lease ${leaseId}:`,
+      err,
+    );
+  }
 }
 
 /**
@@ -555,12 +599,18 @@ async function sendSmsReminder(
       magicLinkLog(ctx, leaseId, paymentId),
     );
   } catch (err) {
-    if (!(err instanceof SmsNotAllowedError)) throw err;
+    if (!(err instanceof SmsNotAllowedError)) {
+      // A real send failure: the tenant may still get the SMS on a retry, and
+      // the administrator is owed the written reminder either way.
+      await copyPhoneReminder(ctx, leaseId, paymentId, "sms");
+      throw err;
+    }
     console.log(
       `[LandlordActions] SMS not allowed (${err.reason}) for owner ${ctx.ownerId} at queue time, ${err.used}/${err.limit} used; falling back`,
     );
     return smsFallbackReminder(ctx, leaseId, paymentId);
   }
+  await copyPhoneReminder(ctx, leaseId, paymentId, "sms");
   return "sent";
 }
 

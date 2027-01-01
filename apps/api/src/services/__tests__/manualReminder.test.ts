@@ -16,8 +16,13 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
+// Built on importOriginal so a new export of either module can never turn up
+// undefined inside this test.
 const sendReminderViaPreferredChannel = vi.fn(async () => "email");
-vi.mock("../reminderChannel", () => ({ sendReminderViaPreferredChannel }));
+vi.mock("../reminderChannel", async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return { ...actual, sendReminderViaPreferredChannel };
+});
 
 // Neutralise the pre-Plan-03 direct-send path (manualReminder still calls the
 // real sendReminder, which queues email/SMS) so the test stays fast + isolated.
@@ -25,7 +30,10 @@ vi.mock("../../jobs/emailQueueWorker", () => ({ queueEmail: vi.fn(async () => "e
 vi.mock("../../jobs/smsQueueWorker", () => ({ queueSms: vi.fn(async () => "s-1") }));
 
 const getLeaseEmailRecipients = vi.fn();
-vi.mock("../../lib/leaseRecipients", () => ({ getLeaseEmailRecipients }));
+vi.mock("../../lib/leaseRecipients", async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return { ...actual, getLeaseEmailRecipients };
+});
 
 let reads: unknown[][] = [];
 const inserted: Array<Record<string, unknown>> = [];
@@ -175,6 +183,25 @@ describe("sendManualReminder preferred-channel routing (MCP-03, T-11-22)", () =>
     expect(result.ok).toBe(false);
     expect(result.error).toBe("This tenant has no email address");
     expect(sendReminderViaPreferredChannel).not.toHaveBeenCalled();
+  });
+
+  it("hands the lease's copy addresses to the dispatch", async () => {
+    const copyOnly = { to: "admin@law.be", cc: undefined };
+    getLeaseEmailRecipients.mockResolvedValue({ ...recipientsFor(TENANT), copyOnly });
+    reads = fullReads();
+    await run();
+    expect(sendReminderViaPreferredChannel).toHaveBeenCalledWith(
+      expect.objectContaining({ copy: copyOnly }),
+    );
+  });
+
+  it("passes no copy for a lease without a copy address", async () => {
+    reads = fullReads();
+    await run();
+    const dispatched = (sendReminderViaPreferredChannel.mock.calls[0] as unknown[])[0] as {
+      copy?: unknown;
+    };
+    expect(dispatched.copy ?? null).toBeNull();
   });
 
   it("rejects an invalid period before any db read", async () => {

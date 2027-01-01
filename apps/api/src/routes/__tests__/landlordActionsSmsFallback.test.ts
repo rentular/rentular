@@ -105,11 +105,13 @@ vi.mock("../../services/paymentFollowUp", () => ({ sendReminder, DEFAULT_SETTING
 const getLandlordNotificationRecipients = vi.fn(async () => ({ to: "owner@example.com", cc: "" }));
 vi.mock("../../lib/notificationRecipients", () => ({ getLandlordNotificationRecipients }));
 
+// Built on importOriginal (real mergeCc) so a new export of leaseRecipients can
+// never turn up undefined inside this test.
 const getLeaseEmailRecipients = vi.fn();
-vi.mock("../../lib/leaseRecipients", () => ({
-  getLeaseEmailRecipients,
-  mergeCc: vi.fn(() => ""),
-}));
+vi.mock("../../lib/leaseRecipients", async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return { ...actual, getLeaseEmailRecipients };
+});
 
 const isSmsConfigured = vi.fn(() => true);
 vi.mock("../../lib/sms", () => ({
@@ -218,6 +220,9 @@ beforeEach(() => {
     to: TENANT.email,
     ccEmails: [],
     cc: undefined,
+    copyEmails: [],
+    copyOnly: null,
+    toIsCopy: false,
   });
   delete process.env.PAYMENT_EMAIL_TEST_PHASE;
 });
@@ -337,5 +342,79 @@ describe("the SMS button on the email-reminder page (T-12-27)", () => {
     const t = await setup();
     const html = await (await t.remind()).text();
     expect(html).toContain("channel=sms");
+  });
+});
+
+/**
+ * The administrator's copy of a reminder the landlord sent from the email
+ * link. These sends are a deliberate click, so nothing holds the copy back.
+ */
+describe("the copy to the tenant's copy address on the landlord link", () => {
+  const COPY = { to: "admin@law.be", cc: undefined };
+
+  function withCopyAddress(): void {
+    getLeaseEmailRecipients.mockResolvedValue({
+      primary: TENANT,
+      to: TENANT.email,
+      ccEmails: ["admin@law.be"],
+      cc: "admin@law.be",
+      copyEmails: ["admin@law.be"],
+      copyOnly: COPY,
+      toIsCopy: false,
+    });
+  }
+
+  /** The copy-mode calls sendReminder received. */
+  function copyCalls(): Array<{ copyTo?: { to: string }; copyOf?: string }> {
+    return (sendReminder.mock.calls as unknown[][])
+      .map((args) => args[7] as { copyTo?: { to: string }; copyOf?: string } | undefined)
+      .filter((o): o is { copyTo?: { to: string }; copyOf?: string } => !!o?.copyTo);
+  }
+
+  it("copies the administrator after a WhatsApp reminder", async () => {
+    withCopyAddress();
+    isWhatsAppConfigured.mockReturnValue(true);
+    const t = await setup();
+    const res = await t.remind({ channel: "whatsapp", locale: "nl" });
+    expect(res.status).toBe(200);
+    expect(sendWhatsApp).toHaveBeenCalledTimes(1);
+    expect(copyCalls()).toEqual([{ copyTo: COPY, copyOf: "whatsapp" }]);
+  });
+
+  it("still copies the administrator when the bridge rejects", async () => {
+    withCopyAddress();
+    isWhatsAppConfigured.mockReturnValue(true);
+    sendWhatsApp.mockRejectedValueOnce(new Error("bridge offline") as never);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const t = await setup();
+      await t.remind({ channel: "whatsapp", locale: "nl" });
+      expect(copyCalls()).toEqual([{ copyTo: COPY, copyOf: "whatsapp" }]);
+    } finally {
+      err.mockRestore();
+    }
+  });
+
+  it("sends no copy when a refused SMS falls back to email", async () => {
+    withCopyAddress();
+    getSmsAllowance.mockResolvedValue(PLAN_BLOCKED);
+    isWhatsAppConfigured.mockReturnValue(false);
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const t = await setup();
+      await t.remind({ channel: "sms", locale: "nl" });
+      expect(sendReminder).toHaveBeenCalledTimes(1);
+      expect(copyCalls()).toEqual([]);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("sends no copy on any branch for a lease without a copy address", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    const t = await setup();
+    await t.remind({ channel: "whatsapp", locale: "nl" });
+    expect(sendWhatsApp).toHaveBeenCalledTimes(1);
+    expect(copyCalls()).toEqual([]);
   });
 });
