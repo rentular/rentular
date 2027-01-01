@@ -320,6 +320,9 @@ export async function loadScheduledCommunications(
 ): Promise<ScheduledCommunication[]> {
   const lease = (await db.select().from(leases).where(eq(leases.id, leaseId)).limit(1))[0];
   if (!lease) return [];
+  // Nothing is sent on a draft contract (see reminderRows.ts), so nothing is
+  // promised for one either.
+  if (lease.status === "draft") return [];
   const tz = getScheduleTimezone();
   const runDay = firstRunDay(now, tz);
   const today = wallClock(now, tz).ymd;

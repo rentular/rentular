@@ -16,6 +16,15 @@ import { willAutoRetryFailedDebit } from "./sepaCollection";
  * collection being switched off, which is how the phase ships, a lease whose
  * mandate died, and a row too old for the retry pass.
  *
+ * One exception, and only one: a draft lease. Such a row is neither retried
+ * (the retry rule requires an active lease) nor reminded, by design, because no
+ * contract has been agreed yet. A failed debit escalates to a formal demand
+ * that cites the contract, and on a draft there is no contract to cite, so a
+ * draft is where a wrongful demand does the most damage. D-04 and D-39 were
+ * written without drafts in mind. Terminated and expired leases are
+ * deliberately not part of the exception: back rent on a lease that has ended
+ * stays lawfully collectable in Belgium and keeps being reminded.
+ *
  * Pure, and in its own file, because paymentCheckWorker.ts starts a BullMQ
  * worker on import and so cannot be imported by a test.
  */
@@ -28,6 +37,9 @@ export function isOverdueReminderRow(
   lease: FailedDebitLease,
   ctx: { today: string; autoCollectEnabled: boolean },
 ): boolean {
+  // Nothing is chased on a draft contract, failed debits included. Only draft:
+  // terminated and expired leases keep being reminded.
+  if (lease.status === "draft") return false;
   // Rent nothing has been done about yet.
   if (row.status === "pending") return true;
   // processing is a debit in flight and the rest are settled or closed:
