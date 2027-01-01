@@ -6,7 +6,11 @@ import { describe, it, expect, vi } from "vitest";
 
 vi.mock("@rentular/db", async (orig) => ({ ...(await orig<Record<string, unknown>>()), getDb: () => null }));
 
-import { toPastCommunication, loadPastCommunications } from "../leaseCommunications";
+import {
+  toPastCommunication,
+  loadPastCommunications,
+  loadScheduledCommunications,
+} from "../leaseCommunications";
 
 const base = {
   id: "c1",
@@ -201,5 +205,37 @@ describe("a registered formal notice in the contract history", () => {
     const out = toPastCommunication({ ...base, externalId: "job-4711", metadata: null }, new Map());
     expect(out.postedReference).toBeNull();
     expect(out.postedOn).toBeNull();
+  });
+});
+
+describe("the schedule of a draft contract", () => {
+  it("promises nothing, and stops right after the lease is read", async () => {
+    // Nothing is sent on a draft (see reminderRows.ts), so the contract page
+    // must not list reminders that will never go out.
+    let selects = 0;
+    const chain: Record<string, unknown> = {};
+    chain.from = () => chain;
+    chain.where = () => chain;
+    chain.limit = () => chain;
+    chain.then = (onOk: (v: unknown[]) => unknown, onErr?: (e: unknown) => unknown) =>
+      Promise.resolve([
+        {
+          id: "lease-1",
+          ownerId: "owner-1",
+          propertyId: "prop-1",
+          startDate: "2026-01-01",
+          status: "draft",
+        },
+      ]).then(onOk, onErr);
+    const db = {
+      select: () => {
+        selects++;
+        return chain;
+      },
+    };
+
+    const out = await loadScheduledCommunications(db as never, "lease-1");
+    expect(out).toEqual([]);
+    expect(selects).toBe(1);
   });
 });
