@@ -1099,7 +1099,10 @@ indexationRouter.post(
         body: emailBody,
         rawSubject,
         rawBody,
-        recipients: { to: rec.to, cc: rec.ccEmails },
+        // Name a copy address only where an email will really be queued. With
+        // the promotion in pickLeaseRecipients a lease that has one always has
+        // a "to", so this is a belt for the case where nothing is sent at all.
+        recipients: { to: rec.to, cc: rec.to ? rec.ccEmails : [] },
       });
     } catch (error: unknown) {
       if (error && typeof error === "object" && "status" in error && "message" in error) {

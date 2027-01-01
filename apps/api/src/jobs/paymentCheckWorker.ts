@@ -30,6 +30,7 @@ import {
 import { sendLandlordLateEmail } from "../services/landlordLateEmail";
 import { getLandlordNotificationRecipients } from "../lib/notificationRecipients";
 import { getLeaseEmailRecipients } from "../lib/leaseRecipients";
+import { copyAlreadyQueued, copySubject, queueTenantCopy } from "../services/tenantCopyEmail";
 import { syncBankConnection } from "../services/bankConnectionSync";
 import {
   createMonitoringGuard,
@@ -437,28 +438,64 @@ async function sendDueDateTenantSms(
         recipientName: tenantName,
         metadata: { trigger: "schedule", paymentId: p.paymentId, amount: amountDue },
       };
-      if (dueChannel === "whatsapp") {
-        await sendWhatsAppLogged({ to: normalizePhoneNumber(tenant.phone), body }, dueLog);
-      } else {
+      // The nudge has no email variant for the tenant by design, but a tenant
+      // whose correspondence goes to an administrator is still owed the copy
+      // once a send is attempted, whether or not the phone send succeeds.
+      const dueCopy = (await getLeaseEmailRecipients(p.leaseId)).copyOnly;
+      let dueCopySent = false;
+      const queueDueCopy = async (usedChannel: "sms" | "whatsapp"): Promise<void> => {
+        if (!dueCopy || dueCopySent) return;
+        dueCopySent = true;
         try {
-          await queueSms({ to: normalizePhoneNumber(tenant.phone), body }, undefined, dueLog);
+          const already = await copyAlreadyQueued({
+            leaseId: p.leaseId,
+            type: "due_date_sms",
+            paymentId: p.paymentId,
+            since: String(p.dueDate).slice(0, 10),
+          });
+          if (already) return;
+          await queueTenantCopy({
+            copy: dueCopy,
+            subject: copySubject(tenant.language, tenantName),
+            body,
+            copyOf: usedChannel,
+            meta: dueLog,
+          });
         } catch (err) {
-          if (!(err instanceof SmsNotAllowedError)) throw err;
-          // Refused at the queue: another send took the last slot since the
-          // allowance was read. Same handling as above.
-          if (!isWhatsAppConfigured()) {
-            console.log(
-              `[PaymentCheck] SMS not allowed (${err.reason}) for owner ${lease.ownerId} at queue time; due-date nudge skipped (tenant reached by the normal email escalation)`,
-            );
-            continue;
-          }
-          dueChannel = "whatsapp";
-          console.log(
-            `[PaymentCheck] SMS not allowed (${err.reason}) for owner ${lease.ownerId} at queue time; due-date nudge by WhatsApp`,
-          );
-          await sendWhatsAppLogged({ to: normalizePhoneNumber(tenant.phone), body }, dueLog);
+          console.error(`[PaymentCheck] due-date copy failed for ${p.paymentId}:`, err);
         }
+      };
+
+      try {
+        if (dueChannel === "whatsapp") {
+          await sendWhatsAppLogged({ to: normalizePhoneNumber(tenant.phone), body }, dueLog);
+        } else {
+          try {
+            await queueSms({ to: normalizePhoneNumber(tenant.phone), body }, undefined, dueLog);
+          } catch (err) {
+            if (!(err instanceof SmsNotAllowedError)) throw err;
+            // Refused at the queue: another send took the last slot since the
+            // allowance was read. Same handling as above.
+            if (!isWhatsAppConfigured()) {
+              console.log(
+                `[PaymentCheck] SMS not allowed (${err.reason}) for owner ${lease.ownerId} at queue time; due-date nudge skipped (tenant reached by the normal email escalation)`,
+              );
+              continue;
+            }
+            dueChannel = "whatsapp";
+            console.log(
+              `[PaymentCheck] SMS not allowed (${err.reason}) for owner ${lease.ownerId} at queue time; due-date nudge by WhatsApp`,
+            );
+            await sendWhatsAppLogged({ to: normalizePhoneNumber(tenant.phone), body }, dueLog);
+          }
+        }
+      } catch (err) {
+        // The send failed and the evening job will try again tomorrow. The
+        // copy still goes out now, and copyAlreadyQueued stops it repeating.
+        await queueDueCopy(dueChannel);
+        throw err;
       }
+      await queueDueCopy(dueChannel);
       // The channel recorded is the one the message really went out on.
       await db.insert(paymentReminders).values({
         id: crypto.randomUUID(),
