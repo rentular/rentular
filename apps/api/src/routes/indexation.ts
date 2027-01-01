@@ -30,6 +30,7 @@ import {
 import { getScheduleTimezone, todayInZone } from "../lib/timezone";
 import {
   computeIndexationCore,
+  deferAnniversary,
   localYmd,
   type BrusselsEpcInfo,
   type IndexationBlockReason,
@@ -95,6 +96,7 @@ interface CalculationResult {
     indexationBaseIndex: string | null;
     currentMonthlyRent: string | null;
     lastIndexationDate: string | null;
+    indexationFirstDate: string | null;
     status: string;
     brusselsEpcFactor: string | null;
   };
@@ -268,6 +270,7 @@ async function calculateLeaseIndexation(
     epcLabel: property.epcLabel,
     leaseType: lease.type,
     lastIndexationDate: lease.lastIndexationDate,
+    indexationFirstDate: lease.indexationFirstDate,
     brusselsEpcFactor: lease.brusselsEpcFactor != null ? Number(lease.brusselsEpcFactor) : null,
     leaseRegistered: lease.leaseRegistered,
     currentRent: Number(lease.monthlyRent),
@@ -319,6 +322,7 @@ async function calculateLeaseIndexation(
       indexationBaseIndex: lease.indexationBaseIndex,
       currentMonthlyRent: lease.currentMonthlyRent,
       lastIndexationDate: lease.lastIndexationDate,
+      indexationFirstDate: lease.indexationFirstDate ?? null,
       status: lease.status,
       brusselsEpcFactor: lease.brusselsEpcFactor ?? null,
     },
@@ -601,6 +605,10 @@ indexationRouter.get("/preview", async (c) => {
     const leaseType = c.req.query("leaseType") || "residential_long";
     const currentRent = Number(c.req.query("currentRent"));
     const lastIndexationDate = c.req.query("lastIndexationDate") || null;
+    // Untrusted query value: kept only when it is shaped like a calendar date,
+    // so a malformed one falls back to the normal anniversary gate.
+    const firstDateRaw = c.req.query("indexationFirstDate") || "";
+    const indexationFirstDate = /^\d{4}-\d{2}-\d{2}$/.test(firstDateRaw) ? firstDateRaw : null;
     const leaseRegistered = c.req.query("leaseRegistered") === "true";
     const storedFactorRaw = Number(c.req.query("brusselsEpcFactor"));
     const brusselsEpcFactor = Number.isFinite(storedFactorRaw) && storedFactorRaw > 0 ? storedFactorRaw : null;
@@ -634,6 +642,7 @@ indexationRouter.get("/preview", async (c) => {
       epcLabel,
       leaseType,
       lastIndexationDate,
+      indexationFirstDate,
       leaseRegistered,
       brusselsEpcFactor,
       currentRent: Number.isFinite(currentRent) && currentRent > 0 ? currentRent : null,
@@ -808,6 +817,7 @@ indexationRouter.get("/raise-summary", async (c) => {
           epcLabel: epcById.get(lease.propertyId) ?? null,
           leaseType: lease.type,
           lastIndexationDate: lease.lastIndexationDate,
+          indexationFirstDate: lease.indexationFirstDate,
           brusselsEpcFactor: lease.brusselsEpcFactor != null ? Number(lease.brusselsEpcFactor) : null,
           leaseRegistered: lease.leaseRegistered,
           currentRent: Number(lease.monthlyRent),
@@ -905,6 +915,19 @@ indexationRouter.get("/upcoming", async (c) => {
         );
       }
 
+      // A contract may postpone its first indexation past the first
+      // anniversary, and then that is the date the landlord should see here.
+      const anniversaryStr = deferAnniversary(
+        localYmd(anniversary),
+        lease.indexationFirstDate
+      );
+      const [annivY, annivM, annivD] = anniversaryStr.split("-").map(Number) as [
+        number,
+        number,
+        number,
+      ];
+      anniversary = new Date(annivY, annivM - 1, annivD);
+
       // Check if anniversary falls within the requested period
       if (anniversary > cutoff) {
         continue;
@@ -957,7 +980,7 @@ indexationRouter.get("/upcoming", async (c) => {
         tenantName,
         currentRent: lease.currentMonthlyRent || lease.monthlyRent,
         estimatedNewRent,
-        anniversaryDate: anniversary.toISOString().split("T")[0]!,
+        anniversaryDate: anniversaryStr,
         region: lease.region,
         epcRestricted,
       });
@@ -1121,11 +1144,12 @@ indexationRouter.post(
         return c.json({ error: "Insufficient permissions" }, 403);
       }
 
-      // Indexation may only be applied once a year, from the anniversary.
+      // Indexation may only be applied once a year, from the anniversary or
+      // from the later first indexation date the contract sets.
       if (!computed.canApply) {
         return c.json(
           {
-            error: `Indexation cannot be applied before ${computed.applicableFrom} (it may be applied once a year, from the contract anniversary)`,
+            error: `Indexation cannot be applied before ${computed.applicableFrom} (it may be applied once a year, from the contract anniversary or from the first indexation date set on the contract)`,
           },
           400
         );

@@ -79,6 +79,11 @@ export const leases = mysqlTable("leases", {
     scale: 2,
   }),
   lastIndexationDate: date("last_indexation_date", { mode: "string" }),
+  // The earliest date indexation may first be applied, when the contract
+  // postpones it past the first anniversary (a renovation lease, for example).
+  // Null means the first anniversary. It never needs clearing: after the first
+  // indexation the one-year gate from last_indexation_date is already later.
+  indexationFirstDate: date("indexation_first_date", { mode: "string" }),
   // The applicableFrom date (YYYY-MM-DD) for which the landlord "indexation
   // due" digest was already sent. One alert per lease per anniversary year.
   indexationAlertSentFor: date("indexation_alert_sent_for", { mode: "string" }),

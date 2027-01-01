@@ -16,23 +16,89 @@ import {
 import { calculateIndexedRent } from "@rentular/shared/validation";
 import { getHealthIndexValue, getLatestHealthIndex } from "./healthIndex";
 
+/** A YYYY-MM-DD value, or undefined when the input is empty or ill-formed. */
+function calendarDateOrNull(value: string | null | undefined): string | undefined {
+  if (!value) return undefined;
+  return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : undefined;
+}
+
 /**
  * Indexation may be applied once a year, from the anniversary of the later of
  * (last indexation, contract start). Before that date it is informational only.
+ *
+ * A contract may also postpone its first indexation past the first anniversary,
+ * which is what indexationFirstDate records. The result is then the LATER of the
+ * two dates, so the field can only ever delay indexation, never bring it
+ * forward: a first date earlier than the one-year gate has no effect, and an
+ * unreadable one is ignored. It also retires itself. Once the first indexation
+ * has been applied, the one-year gate counts from last_indexation_date, which is
+ * on or after the first date, so the field stops deciding anything without
+ * having to be cleared.
  */
 export function getIndexationApplicability(input: {
   startDate: string;
   lastIndexationDate?: string | null;
+  indexationFirstDate?: string | null;
   today?: Date;
 }): { canApply: boolean; applicableFrom: string } {
   const today = input.today ?? new Date();
   const gateBase = parseLocalDate(input.lastIndexationDate || input.startDate);
   const applicableFrom = new Date(gateBase);
   applicableFrom.setFullYear(applicableFrom.getFullYear() + 1);
+
+  const firstDate = calendarDateOrNull(input.indexationFirstDate);
+  const deferred = firstDate ? parseLocalDate(firstDate) : null;
+  const gate = deferred && deferred > applicableFrom ? deferred : applicableFrom;
+
   return {
-    canApply: today >= applicableFrom,
-    applicableFrom: localYmd(applicableFrom),
+    canApply: today >= gate,
+    applicableFrom: localYmd(gate),
   };
+}
+
+/**
+ * The anniversary a contract actually reaches first, given that it may postpone
+ * its first indexation. Returns the given YYYY-MM-DD anniversary unchanged when
+ * there is no readable first date or the anniversary is already on or after it;
+ * otherwise the first anniversary on or after the first date.
+ *
+ * The target year is computed with numbers. A loop that compares date strings
+ * would not terminate for a far-future first date such as 9999-12-31, because
+ * year 10000 sorts before year 9999 as text, and the stateless preview endpoint
+ * accepts any YYYY-MM-DD-shaped query value, so that would hang the API process.
+ */
+export function deferAnniversary(
+  anniversary: string,
+  indexationFirstDate?: string | null
+): string {
+  const firstDate = calendarDateOrNull(indexationFirstDate);
+  if (!firstDate) return anniversary;
+  const anniv = calendarDateOrNull(anniversary);
+  if (!anniv) return anniversary;
+
+  const [fy, fm, fd] = firstDate.split("-").map(Number) as [number, number, number];
+  const annivMonth = Number(anniv.slice(5, 7));
+  const annivDay = Number(anniv.slice(8, 10));
+
+  // Already on or after the first date? Compare as numbers, per the note above.
+  const annivYear = Number(anniv.slice(0, 4));
+  if (
+    annivYear > fy ||
+    (annivYear === fy && (annivMonth > fm || (annivMonth === fm && annivDay >= fd)))
+  ) {
+    return anniversary;
+  }
+
+  // The same month and day in the first date's year, then the year after when
+  // that is still too early. A 29 February day lands on the last day of
+  // February in a non-leap year, as dueIn does for the payment day.
+  const inYear = (year: number): Date =>
+    new Date(year, annivMonth - 1, Math.min(annivDay, new Date(year, annivMonth, 0).getDate()));
+  const candidate = inYear(fy);
+  const tooEarly =
+    candidate.getMonth() + 1 < fm ||
+    (candidate.getMonth() + 1 === fm && candidate.getDate() < fd);
+  return localYmd(tooEarly ? inYear(fy + 1) : candidate);
 }
 
 /**
@@ -149,6 +215,9 @@ export async function computeIndexationCore(input: {
   epcLabel: string | null;
   leaseType: string;
   lastIndexationDate?: string | null;
+  // Earliest date the contract allows indexation to be applied, when it is
+  // later than the first anniversary. Null means the first anniversary.
+  indexationFirstDate?: string | null;
   // Day of the month the tenant pays. The offered start dates are real rent due
   // dates of this lease, so the residential 3-month cap is measured against the
   // lease's own due days. Omitted or null means the 1st.
@@ -333,8 +402,10 @@ export async function computeIndexationCore(input: {
   const { canApply, applicableFrom: applicableFromStr } = getIndexationApplicability({
     startDate: input.startDate,
     lastIndexationDate: input.lastIndexationDate,
+    indexationFirstDate: input.indexationFirstDate,
     today,
   });
+  const firstDateStr = calendarDateOrNull(input.indexationFirstDate);
 
   let effectiveDateOptions = [effectiveDateStr];
   if (anniversaryHasPassed) {
@@ -349,10 +420,28 @@ export async function computeIndexationCore(input: {
     effectiveDateOptions = opts.options;
   }
 
-  // Next upcoming anniversary (strictly after today).
+  // Keep the offered dates consistent with the gate.
+  if (!canApply && firstDateStr && applicableFromStr === firstDateStr) {
+    // The postponement is what blocks, so the only date worth offering is the
+    // first rent due on or after it, not a due date in the meantime.
+    effectiveDateStr = localYmd(firstDueOnOrAfter(parseLocalDate(firstDateStr), paymentDay));
+    effectiveDateOptions = [effectiveDateStr];
+  } else if (canApply && firstDateStr) {
+    // The landlord may pick an earlier due date, but never one before the
+    // contractually agreed first indexation.
+    const allowed = effectiveDateOptions.filter((d) => d >= firstDateStr);
+    effectiveDateOptions = allowed.length > 0 ? allowed : [effectiveDateStr];
+  }
+
+  // Next upcoming anniversary (strictly after today), never before the agreed
+  // first indexation date: the web forecast, the upcoming list and the contract
+  // schedule all read this.
   let nextAnnivYear = today.getFullYear();
   if (new Date(nextAnnivYear, startMonth, startDay) <= today) nextAnnivYear += 1;
-  const nextAnniversaryStr = localYmd(new Date(nextAnnivYear, startMonth, startDay));
+  const nextAnniversaryStr = deferAnniversary(
+    localYmd(new Date(nextAnnivYear, startMonth, startDay)),
+    input.indexationFirstDate
+  );
 
   return {
     currentIndex,
