@@ -17,6 +17,12 @@ export const tenants = mysqlTable("tenants", {
   firstName: varchar("first_name", { length: 255 }).notNull(),
   lastName: varchar("last_name", { length: 255 }).notNull(),
   email: varchar("email", { length: 255 }),
+  // Second address that receives every written communication to this tenant,
+  // for example a court-appointed administrator (bewindvoerder), and who that
+  // is. Applies on every channel: when the tenant is reached by SMS or
+  // WhatsApp the copy still goes out by email.
+  ccEmail: varchar("cc_email", { length: 255 }),
+  ccLabel: varchar("cc_label", { length: 255 }),
   phone: varchar("phone", { length: 50 }),
   language: mysqlEnum("language", ["nl", "fr", "de", "en"])
     .default("nl")

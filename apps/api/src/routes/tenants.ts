@@ -18,7 +18,15 @@ const db = getDb();
 const createTenantSchema = z.object({
   firstName: z.string().min(1),
   lastName: z.string().min(1),
-  email: z.string().email(),
+  // The empty string is admitted so an existing tenant who has no address of
+  // their own but does have a copy address can be saved. POST still refuses it
+  // and PATCH only accepts it when a copy address remains, both in the handler.
+  email: z.union([z.string().email(), z.literal("")]),
+  // Copy address: one address only. z.string().email() rejects commas and
+  // spaces, so a value cannot smuggle extra recipients through the comma split
+  // that builds the Cc header.
+  ccEmail: z.union([z.string().email().max(255), z.literal("")]).nullable().optional(),
+  ccLabel: z.string().max(255).nullable().optional(),
   phone: z.string().optional().default(""),
   language: z.enum(["nl", "fr", "de", "en"]).optional(),
   preferredChannel: z.enum(["email", "sms", "whatsapp"]).optional(),
@@ -57,6 +65,12 @@ function normalizeCorrespondence(
   const trimmed = value.trim();
   if (!trimmed) return null;
   return field === "correspondenceCountry" ? trimmed.toUpperCase() : trimmed;
+}
+
+/** Trimmed value, or null for an empty one. */
+function orNull(value: string | null | undefined): string | null {
+  const trimmed = (value ?? "").trim();
+  return trimmed || null;
 }
 
 export const tenantsRouter = new Hono();
@@ -194,6 +208,12 @@ tenantsRouter.get("/:id", async (c) => {
 
 tenantsRouter.post("/", zValidator("json", createTenantSchema), async (c) => {
   const data = c.req.valid("json");
+  // A new tenant must bring an address of their own. The schema admits the
+  // empty string only so an existing tenant can be edited down to a copy
+  // address; creating one that way is not allowed.
+  if (!data.email.trim()) {
+    return c.json({ error: "A tenant needs an email address" }, 400);
+  }
   const tenantLanguage = data.language || "nl";
   const ownerId = getRequiredUserId(c);
   const id = crypto.randomUUID();
@@ -212,6 +232,8 @@ tenantsRouter.post("/", zValidator("json", createTenantSchema), async (c) => {
     firstName: data.firstName,
     lastName: data.lastName,
     email: data.email || null,
+    ccEmail: orNull(data.ccEmail),
+    ccLabel: orNull(data.ccLabel),
     phone: data.phone || null,
     language: tenantLanguage,
     preferredChannel: data.preferredChannel || "email",
@@ -293,6 +315,21 @@ tenantsRouter.patch(
       if (value === undefined) continue;
       updates[field] = normalizeCorrespondence(field, value);
     }
+    if (rest.ccEmail !== undefined) updates.ccEmail = orNull(rest.ccEmail);
+    if (rest.ccLabel !== undefined) updates.ccLabel = orNull(rest.ccLabel);
+
+    // A tenant has to stay reachable, through an address of their own or
+    // through a copy address. Clearing the email is allowed only when a copy
+    // address remains on the row afterwards, and is then stored as null.
+    if (rest.email !== undefined && !rest.email.trim()) {
+      const copyAfter =
+        rest.ccEmail !== undefined ? orNull(rest.ccEmail) : orNull(existing[0].ccEmail);
+      if (!copyAfter) {
+        return c.json({ error: "A tenant needs an email address or a copy address" }, 400);
+      }
+      updates.email = null;
+    }
+
     if (bankAccounts !== undefined) {
       const ibans = bankAccounts
         .map((i) => normalizeIban(i))

@@ -77,6 +77,8 @@ interface Tenant {
   firstName: string;
   lastName: string;
   email: string;
+  ccEmail?: string | null;
+  ccLabel?: string | null;
   phone?: string;
   language: string;
   preferredChannel?: string;
@@ -512,6 +514,15 @@ export default function TenantsPage() {
                         <span className="truncate">{tenant.email}</span>
                       </div>
                     )}
+                    {tenant.ccEmail && (
+                      <div className="flex items-center gap-2 truncate">
+                        <Mail className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">
+                          {tenant.ccEmail}
+                          {tenant.ccLabel ? ` (${tenant.ccLabel})` : ""}
+                        </span>
+                      </div>
+                    )}
                     {tenant.phone && (
                       <div className="flex items-center gap-2">
                         <Phone className="h-3.5 w-3.5 shrink-0" />
@@ -617,7 +628,32 @@ export default function TenantsPage() {
                 <Mail className="mr-1 inline h-4 w-4" />
                 {t("email")}
               </label>
-              <input name="email" type="email" required defaultValue={editing?.email || ""} className={ic} />
+              <input
+                name="email"
+                type="email"
+                required={!editing}
+                defaultValue={editing?.email || ""}
+                className={ic}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium">
+                <Mail className="mr-1 inline h-4 w-4" />
+                {t("ccEmail")}
+              </label>
+              <input name="ccEmail" type="email" defaultValue={editing?.ccEmail || ""} className={ic} />
+              <p className="mt-1 text-xs text-muted-foreground">{t("ccEmailHint")}</p>
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium">{t("ccLabel")}</label>
+              <input
+                name="ccLabel"
+                type="text"
+                maxLength={255}
+                placeholder={t("ccLabelPlaceholder")}
+                defaultValue={editing?.ccLabel || ""}
+                className={ic}
+              />
             </div>
             <div>
               <label className="mb-1 block text-sm font-medium">
