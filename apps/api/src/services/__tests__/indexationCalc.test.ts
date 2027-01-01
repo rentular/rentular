@@ -12,6 +12,7 @@ import {
   computeIndexationCore,
   getFlandersCorrectionFactor,
   getIndexationApplicability,
+  deferAnniversary,
   brusselsAnniversaryPeriod,
   isBrusselsLabelBetterThanE,
   applyFlandersEpcRestriction,
@@ -48,6 +49,100 @@ describe("getIndexationApplicability", () => {
         today: new Date("2026-06-01"),
       })
     ).toEqual({ canApply: false, applicableFrom: "2027-03-20" });
+  });
+});
+
+describe("getIndexationApplicability: a contract that postpones the first indexation", () => {
+  // The Brugge renovation lease: article 8 sets the first indexation on
+  // 1 April 2029, not on the first anniversary.
+  const deferred = { startDate: "2027-04-01", indexationFirstDate: "2029-04-01" };
+
+  it("does not unlock on the plain first anniversary", () => {
+    expect(
+      getIndexationApplicability({ ...deferred, today: new Date(2028, 3, 1) })
+    ).toEqual({ canApply: false, applicableFrom: "2029-04-01" });
+  });
+
+  it("is still blocked the day before the agreed first date", () => {
+    expect(
+      getIndexationApplicability({ ...deferred, today: new Date(2029, 2, 31) }).canApply
+    ).toBe(false);
+  });
+
+  it("unlocks on the agreed first date", () => {
+    expect(getIndexationApplicability({ ...deferred, today: new Date(2029, 3, 1) })).toEqual({
+      canApply: true,
+      applicableFrom: "2029-04-01",
+    });
+  });
+
+  it("retires itself once the one-year gate is later", () => {
+    expect(
+      getIndexationApplicability({
+        ...deferred,
+        lastIndexationDate: "2029-04-01",
+        today: new Date(2029, 5, 1),
+      })
+    ).toEqual({ canApply: false, applicableFrom: "2030-04-01" });
+  });
+
+  it("ignores a first date earlier than the normal gate", () => {
+    expect(
+      getIndexationApplicability({
+        startDate: "2027-04-01",
+        indexationFirstDate: "2027-10-01",
+        today: new Date(2028, 3, 1),
+      })
+    ).toEqual({ canApply: true, applicableFrom: "2028-04-01" });
+  });
+
+  it("ignores a missing or unreadable first date", () => {
+    const today = new Date(2028, 3, 1);
+    const base = getIndexationApplicability({ startDate: "2027-04-01", today });
+    for (const value of [null, undefined, "", "soon"]) {
+      expect(
+        getIndexationApplicability({
+          startDate: "2027-04-01",
+          indexationFirstDate: value,
+          today,
+        })
+      ).toEqual(base);
+    }
+  });
+});
+
+describe("deferAnniversary", () => {
+  it("moves an anniversary before the first date up to the first date", () => {
+    expect(deferAnniversary("2028-04-01", "2029-04-01")).toBe("2029-04-01");
+  });
+
+  it("leaves an anniversary on or after the first date alone", () => {
+    expect(deferAnniversary("2029-04-01", "2029-04-01")).toBe("2029-04-01");
+    expect(deferAnniversary("2030-04-01", "2029-04-01")).toBe("2030-04-01");
+  });
+
+  it("moves to the first anniversary on or after a mid-year first date", () => {
+    expect(deferAnniversary("2028-04-01", "2029-06-15")).toBe("2030-04-01");
+  });
+
+  it("returns the anniversary unchanged when the first date is missing or unreadable", () => {
+    for (const value of [null, undefined, "", "soon"]) {
+      expect(deferAnniversary("2028-04-01", value)).toBe("2028-04-01");
+    }
+  });
+
+  it("keeps a 29 February anniversary on the last day of February", () => {
+    expect(deferAnniversary("2028-02-29", "2029-01-01")).toBe("2029-02-28");
+  });
+
+  it("returns at once for a far-future first date instead of looping", { timeout: 1000 }, () => {
+    // A string comparison version never terminates here: year 10000 sorts
+    // before year 9999 as text, which would hang the API process.
+    expect(deferAnniversary("2028-04-01", "9999-12-31")).toBe("10000-04-01");
+  });
+
+  it("handles a far-future first date earlier in its own year", () => {
+    expect(deferAnniversary("2028-04-01", "9999-03-01")).toBe("9999-04-01");
   });
 });
 
@@ -781,5 +876,70 @@ describe("computeIndexationCore: the lease payment day drives the offered dates"
   it("treats a null payment day as the 1st", async () => {
     const r = await computeIndexationCore({ ...juneLease, paymentDay: null, today });
     expect(r.effectiveDate).toBe("2026-12-01");
+  });
+});
+
+describe("computeIndexationCore: a postponed first indexation", () => {
+  beforeEach(() => {
+    mockIndices({ "2028-03": 139.33, "2029-03": 141.0 });
+  });
+  afterEach(() => {
+    vi.mocked(getHealthIndexValue).mockReset();
+    vi.mocked(getLatestHealthIndex).mockReset();
+  });
+
+  const deferredLease = {
+    baseRent: 650,
+    baseIndex: 130,
+    region: "flanders",
+    startDate: "2027-04-01",
+    epcLabel: "A" as string | null,
+    leaseType: "residential_long",
+    paymentDay: 1,
+    indexationFirstDate: "2029-04-01",
+  };
+
+  it("offers only the agreed first date while the deferral is what blocks", async () => {
+    const r = await computeIndexationCore({ ...deferredLease, today: new Date(2028, 5, 15) });
+    expect(r.canApply).toBe(false);
+    expect(r.applicableFrom).toBe("2029-04-01");
+    expect(r.effectiveDate).toBe("2029-04-01");
+    expect(r.effectiveDateOptions).toEqual(["2029-04-01"]);
+  });
+
+  it("never offers a commercial lease a date before the agreed first date", async () => {
+    const r = await computeIndexationCore({
+      ...deferredLease,
+      leaseType: "commercial",
+      indexationFirstDate: "2029-06-15",
+      today: new Date(2029, 7, 20),
+    });
+    expect(r.canApply).toBe(true);
+    expect(r.effectiveDateOptions.length).toBeGreaterThan(0);
+    for (const option of r.effectiveDateOptions) {
+      expect(option >= "2029-06-15").toBe(true);
+    }
+  });
+
+  it("never names the first anniversary as the next one", async () => {
+    for (const today of [new Date(2027, 5, 15), new Date(2028, 5, 15)]) {
+      const r = await computeIndexationCore({ ...deferredLease, today });
+      expect(r.nextAnniversary).toBe("2029-04-01");
+    }
+  });
+
+  it("goes back to the plain anniversary once the first indexation is done", async () => {
+    const r = await computeIndexationCore({
+      ...deferredLease,
+      lastIndexationDate: "2029-04-01",
+      today: new Date(2029, 5, 15),
+    });
+    expect(r.nextAnniversary).toBe("2030-04-01");
+  });
+
+  it("is unchanged without a first date", async () => {
+    const { indexationFirstDate: _ignored, ...plain } = deferredLease;
+    const r = await computeIndexationCore({ ...plain, today: new Date(2027, 5, 15) });
+    expect(r.nextAnniversary).toBe("2028-04-01");
   });
 });

@@ -85,6 +85,7 @@ interface Lease {
   indexationBaseMonth?: string | null;
   indexationBaseIndex?: string | null;
   lastIndexationDate?: string | null;
+  indexationFirstDate?: string | null;
   bankAccountId?: string;
   tenantIds?: string[];
   indexationEnabled?: boolean;
@@ -131,6 +132,7 @@ export default function LeasesPage() {
   const [baseIndex, setBaseIndex] = useState("");
   const [baseIndexLoading, setBaseIndexLoading] = useState(false);
   const [lastIndexationDateState, setLastIndexationDateState] = useState("");
+  const [indexationFirstDateState, setIndexationFirstDateState] = useState("");
   const [paymentDayState, setPaymentDayState] = useState("1");
   const [sepaLeadDaysState, setSepaLeadDaysState] = useState("5");
   const [depositState, setDepositState] = useState("");
@@ -341,6 +343,7 @@ export default function LeasesPage() {
     setPriorPaymentsSettled(editingLease?.priorPaymentsSettled !== false);
     setBaseIndex(editingLease?.indexationBaseIndex ?? "");
     setLastIndexationDateState(editingLease?.lastIndexationDate ?? "");
+    setIndexationFirstDateState(editingLease?.indexationFirstDate ?? "");
     setPaymentDayState(
       String(
         editingLease?.paymentDay ??
@@ -388,6 +391,7 @@ export default function LeasesPage() {
       if (epcLabel) params.set("epcLabel", epcLabel);
       if (editingLease?.monthlyRent) params.set("currentRent", String(editingLease.monthlyRent));
       if (lastIndexationDateState) params.set("lastIndexationDate", lastIndexationDateState);
+      if (indexationFirstDateState) params.set("indexationFirstDate", indexationFirstDateState);
       params.set("leaseRegistered", leaseRegistered ? "true" : "false");
       if (editingLease?.brusselsEpcFactor) params.set("brusselsEpcFactor", String(editingLease.brusselsEpcFactor));
       if (regionState === "wallonia") {
@@ -443,6 +447,7 @@ export default function LeasesPage() {
     properties,
     apiUrl,
     lastIndexationDateState,
+    indexationFirstDateState,
     leaseRegistered,
     walloniaPebLabel2022,
   ]);
@@ -536,6 +541,7 @@ export default function LeasesPage() {
       indexationBaseMonth: refMonth,
       indexationBaseIndex: baseIndex,
       lastIndexationDate: lastIndexationDateState || null,
+      indexationFirstDate: indexationFirstDateState || null,
       paymentDay: Math.min(28, Math.max(1, Number(paymentDayState) || 1)),
       // Lead days only mean something for a direct debit. For any other method
       // the field is left out, so the stored value (or the default 5) stays.
@@ -1329,6 +1335,18 @@ export default function LeasesPage() {
                   />
                   <p className="mt-1 text-xs text-muted-foreground">{t("lastIndexationHelp")}</p>
                 </div>
+                <div className="sm:max-w-[12rem]">
+                  <label className="mb-1 block text-xs font-medium">
+                    {t("indexationFirstDateLabel")}
+                  </label>
+                  <LocaleDateInput
+                    value={indexationFirstDateState}
+                    onChange={(iso) => setIndexationFirstDateState(iso)}
+                  />
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t("indexationFirstDateHelp")}
+                  </p>
+                </div>
                 <p className="text-xs text-muted-foreground">{t("indexationSetupHelp")}</p>
 
                 {previewLoading && !preview && (
@@ -1364,7 +1382,13 @@ export default function LeasesPage() {
                     </div>
                     {!previewCanApply && preview.applicableFrom && (
                       <p className="mt-2 text-xs text-muted-foreground">
-                        {t("notApplicableUntil", { date: formatDate(preview.applicableFrom) })}
+                        {t(
+                          indexationFirstDateState &&
+                            indexationFirstDateState === preview.applicableFrom
+                            ? "notApplicableUntilDeferred"
+                            : "notApplicableUntil",
+                          { date: formatDate(preview.applicableFrom) }
+                        )}
                       </p>
                     )}
                     {(() => {

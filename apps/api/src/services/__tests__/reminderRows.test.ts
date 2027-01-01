@@ -5,7 +5,8 @@
  * reminded exactly when the daily retry pass will not take it, so every
  * fixture below is also asserted against the REAL willAutoRetryFailedDebit.
  * If the two rules ever drift apart, a tenant's arrears sit in the gap,
- * retried by nothing and chased by nothing, and these tests fail.
+ * retried by nothing and chased by nothing, and these tests fail. A draft lease
+ * is the one documented exception to that rule and is asserted separately.
  */
 
 import { describe, it, expect } from "vitest";
@@ -116,6 +117,53 @@ describe("isOverdueReminderRow: failed rows the daily job will not retry", () =>
   it("reminds a failed row on a lease that is no longer active", () => {
     expect(isOverdueReminderRow(retryableRow, lease({ status: "terminated" }), on)).toBe(true);
   });
+
+  it("reminds a failed row on an expired lease", () => {
+    // Arrears stay lawfully collectable once a lease has run out.
+    expect(isOverdueReminderRow(retryableRow, lease({ status: "expired" }), on)).toBe(true);
+  });
+});
+
+describe("isOverdueReminderRow: draft leases", () => {
+  // The single documented exception to "retried or reminded" (D-04, D-39):
+  // nothing has been agreed on a draft, so no rent is chased on one.
+  it("never reminds a pending row on a draft lease", () => {
+    for (const ctx of [on, off]) {
+      expect(isOverdueReminderRow(row({ status: "pending" }), lease({ status: "draft" }), ctx)).toBe(
+        false,
+      );
+    }
+  });
+
+  it("never reminds a failed row on a draft lease", () => {
+    for (const ctx of [on, off]) {
+      expect(isOverdueReminderRow(retryableRow, lease({ status: "draft" }), ctx)).toBe(false);
+      expect(
+        isOverdueReminderRow(row({ gocardlessPaymentId: null }), lease({ status: "draft" }), ctx),
+      ).toBe(false);
+    }
+  });
+
+  it("a draft failed row is neither retried nor reminded, by design", () => {
+    const draft = lease({ status: "draft" });
+    for (const ctx of [on, off]) {
+      expect(
+        willAutoRetryFailedDebit(retryableRow, draft, {
+          today: ctx.today,
+          enabled: ctx.autoCollectEnabled,
+        }),
+      ).toBe(false);
+      expect(isOverdueReminderRow(retryableRow, draft, ctx)).toBe(false);
+    }
+  });
+
+  it("still reminds a pending row on a terminated or an expired lease", () => {
+    for (const status of ["terminated", "expired"]) {
+      for (const ctx of [on, off]) {
+        expect(isOverdueReminderRow(row({ status: "pending" }), lease({ status }), ctx)).toBe(true);
+      }
+    }
+  });
 });
 
 describe("isOverdueReminderRow: failed rows the daily job will still retry", () => {
@@ -167,7 +215,9 @@ describe("the reminder rule is the negation of the retry rule", () => {
     { name: "mandate gone, collection off", row: retryableRow, lease: lease({ gocardlessMandateId: null }), ctx: off },
     { name: "no longer gocardless", row: retryableRow, lease: lease({ paymentMethod: "bank_transfer" }), ctx: on },
     { name: "lease terminated", row: retryableRow, lease: lease({ status: "terminated" }), ctx: on },
-    { name: "lease draft", row: retryableRow, lease: lease({ status: "draft" }), ctx: on },
+    { name: "lease expired", row: retryableRow, lease: lease({ status: "expired" }), ctx: on },
+    // A draft lease is deliberately absent: it is the one case that is neither
+    // retried nor reminded, asserted on its own in the draft describe block.
     {
       name: "retry stamp set",
       row: row({ sepaAutoRetriedAt: new Date("2026-11-24T02:00:00Z") }),

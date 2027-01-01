@@ -75,6 +75,9 @@ interface Lease {
   startDate: string;
   monthlyRent: string;
   indexationEnabled?: boolean;
+  // Set when the contract postpones its first indexation past the first
+  // anniversary. Null or absent means the first anniversary.
+  indexationFirstDate?: string | null;
 }
 
 interface CalcResult {
@@ -106,9 +109,18 @@ interface CalcResult {
   canApply: boolean;
   applicableFrom: string;
   nextAnniversary: string;
+  // The saved lease the calculation ran on, of which this page reads one field.
+  lease?: { indexationFirstDate?: string | null };
 }
 
-function getNextIndexationDate(startDate: string): Date {
+/** Local midnight of a YYYY-MM-DD value, or null when it is missing or unreadable. */
+function parseCalendarDate(value?: string | null): Date | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}/.test(value)) return null;
+  const [y, m, d] = value.slice(0, 10).split("-").map(Number) as [number, number, number];
+  return new Date(y, m - 1, d);
+}
+
+function getNextIndexationDate(startDate: string, indexationFirstDate?: string | null): Date {
   const start = new Date(startDate);
   const now = new Date();
   const anniversary = new Date(start);
@@ -116,11 +128,22 @@ function getNextIndexationDate(startDate: string): Date {
   if (anniversary <= now) {
     anniversary.setFullYear(now.getFullYear() + 1);
   }
-  return anniversary;
+  const first = parseCalendarDate(indexationFirstDate);
+  if (!first || anniversary >= first) return anniversary;
+  // The contract postpones its first indexation, so the next one the landlord
+  // may actually claim is the first anniversary on or after that date. The year
+  // is worked out with numbers rather than by stepping, so a far-future date
+  // costs nothing.
+  const month = anniversary.getMonth();
+  const day = anniversary.getDate();
+  const inYear = (year: number): Date =>
+    new Date(year, month, Math.min(day, new Date(year, month + 1, 0).getDate()));
+  const candidate = inYear(first.getFullYear());
+  return candidate < first ? inYear(first.getFullYear() + 1) : candidate;
 }
 
-function getLastIndexationDate(startDate: string): Date {
-  const next = getNextIndexationDate(startDate);
+function getLastIndexationDate(startDate: string, indexationFirstDate?: string | null): Date {
+  const next = getNextIndexationDate(startDate, indexationFirstDate);
   const last = new Date(next);
   last.setFullYear(last.getFullYear() - 1);
   return last;
@@ -134,17 +157,27 @@ function wholeDaysBetween(from: Date, to: Date): number {
   return Math.round((b.getTime() - a.getTime()) / (1000 * 60 * 60 * 24));
 }
 
-function daysSinceLastIndexation(startDate: string): number {
-  return wholeDaysBetween(getLastIndexationDate(startDate), new Date());
+function daysSinceLastIndexation(startDate: string, indexationFirstDate?: string | null): number {
+  return wholeDaysBetween(getLastIndexationDate(startDate, indexationFirstDate), new Date());
 }
 
-function daysUntilNextIndexation(startDate: string): number {
-  return wholeDaysBetween(new Date(), getNextIndexationDate(startDate));
+function daysUntilNextIndexation(startDate: string, indexationFirstDate?: string | null): number {
+  return wholeDaysBetween(new Date(), getNextIndexationDate(startDate, indexationFirstDate));
 }
 
-function getIndexationStatus(startDate: string): "overdue" | "due_soon" | "ok" {
-  const daysUntil = daysUntilNextIndexation(startDate);
-  const daysSince = daysSinceLastIndexation(startDate);
+function getIndexationStatus(
+  startDate: string,
+  indexationFirstDate?: string | null
+): "overdue" | "due_soon" | "ok" {
+  const daysUntil = daysUntilNextIndexation(startDate, indexationFirstDate);
+  const first = parseCalendarDate(indexationFirstDate);
+  const now = new Date();
+  if (first && new Date(now.getFullYear(), now.getMonth(), now.getDate()) < first) {
+    // The postponement is what decides the next date, so this contract has
+    // never been indexable and nothing about it is overdue yet.
+    return daysUntil <= 30 ? "due_soon" : "ok";
+  }
+  const daysSince = daysSinceLastIndexation(startDate, indexationFirstDate);
   if (daysSince > 365) return "overdue";
   if (daysUntil <= 30) return "due_soon";
   return "ok";
@@ -299,11 +332,14 @@ export default function IndexationPage() {
 
   // Sort: most overdue first, then by next due date ascending
   const sortedLeases = [...activeLeases].sort((a, b) => {
-    const statusA = getIndexationStatus(a.startDate);
-    const statusB = getIndexationStatus(b.startDate);
+    const statusA = getIndexationStatus(a.startDate, a.indexationFirstDate);
+    const statusB = getIndexationStatus(b.startDate, b.indexationFirstDate);
     const order = { overdue: 0, due_soon: 1, ok: 2 };
     if (order[statusA] !== order[statusB]) return order[statusA] - order[statusB];
-    return daysUntilNextIndexation(a.startDate) - daysUntilNextIndexation(b.startDate);
+    return (
+      daysUntilNextIndexation(a.startDate, a.indexationFirstDate) -
+      daysUntilNextIndexation(b.startDate, b.indexationFirstDate)
+    );
   });
 
   // Disabled indexation leases
@@ -312,8 +348,12 @@ export default function IndexationPage() {
   );
 
   // Stats
-  const overdueCount = activeLeases.filter((l) => getIndexationStatus(l.startDate) === "overdue").length;
-  const dueSoonCount = activeLeases.filter((l) => getIndexationStatus(l.startDate) === "due_soon").length;
+  const overdueCount = activeLeases.filter(
+    (l) => getIndexationStatus(l.startDate, l.indexationFirstDate) === "overdue"
+  ).length;
+  const dueSoonCount = activeLeases.filter(
+    (l) => getIndexationStatus(l.startDate, l.indexationFirstDate) === "due_soon"
+  ).length;
   const epcRestrictedCount = activeLeases.filter((l) => {
     const prop = properties.find((p) => p.id === l.propertyId);
     return prop?.epcLabel && ["E", "F", "G"].includes(prop.epcLabel) && ["flanders", "brussels"].includes(l.region);
@@ -556,9 +596,9 @@ export default function IndexationPage() {
                 <TableBody>
                   {sortedLeases.map((lease) => {
                     const prop = getProp(lease.propertyId);
-                    const status = getIndexationStatus(lease.startDate);
-                    const daysUntil = daysUntilNextIndexation(lease.startDate);
-                    const nextDate = getNextIndexationDate(lease.startDate);
+                    const status = getIndexationStatus(lease.startDate, lease.indexationFirstDate);
+                    const daysUntil = daysUntilNextIndexation(lease.startDate, lease.indexationFirstDate);
+                    const nextDate = getNextIndexationDate(lease.startDate, lease.indexationFirstDate);
                     const epcRestricted = prop?.epcLabel && ["E", "F", "G"].includes(prop.epcLabel) && ["flanders", "brussels"].includes(lease.region);
 
                     return (
@@ -654,9 +694,9 @@ export default function IndexationPage() {
           <div className="md:hidden space-y-3">
             {sortedLeases.map((lease) => {
               const prop = getProp(lease.propertyId);
-              const status = getIndexationStatus(lease.startDate);
-              const daysUntil = daysUntilNextIndexation(lease.startDate);
-              const nextDate = getNextIndexationDate(lease.startDate);
+              const status = getIndexationStatus(lease.startDate, lease.indexationFirstDate);
+              const daysUntil = daysUntilNextIndexation(lease.startDate, lease.indexationFirstDate);
+              const nextDate = getNextIndexationDate(lease.startDate, lease.indexationFirstDate);
               const epcRestricted = prop?.epcLabel && ["E", "F", "G"].includes(prop.epcLabel) && ["flanders", "brussels"].includes(lease.region);
 
               return (
@@ -828,7 +868,13 @@ export default function IndexationPage() {
                     </div>
                     {!calc.canApply && (
                       <p className="mt-3 border-t pt-3 text-xs text-muted-foreground">
-                        {t("notApplicableUntil", { date: formatDate(calc.applicableFrom) })}
+                        {t(
+                          calc.lease?.indexationFirstDate &&
+                            calc.lease.indexationFirstDate === calc.applicableFrom
+                            ? "notApplicableUntilDeferred"
+                            : "notApplicableUntil",
+                          { date: formatDate(calc.applicableFrom) }
+                        )}
                       </p>
                     )}
                     {(() => {

@@ -292,6 +292,7 @@ async function sendDueDateTenantSms(
             id: leases.id,
             ownerId: leases.ownerId,
             propertyId: leases.propertyId,
+            status: leases.status,
             monthlyRent: leases.monthlyRent,
             monthlyCharges: leases.monthlyCharges,
             paymentDay: leases.paymentDay,
@@ -302,6 +303,9 @@ async function sendDueDateTenantSms(
           .limit(1)
       )[0];
       if (!lease) continue;
+      // No rent is asked for on a draft contract, here as in the overdue pass
+      // (see reminderRows.ts). Terminated and expired leases are not skipped.
+      if (lease.status === "draft") continue;
       const settlement = await periodSettlement(db, lease, p.dueDate, today);
       if (settlement.settled) continue;
       if (await holdForStaleBank(await staleBankFor(lease), "due-date message", p.paymentId)) continue;

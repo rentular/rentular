@@ -65,6 +65,13 @@ const createLeaseSchema = z.object({
   indexationBaseMonth: z.string().optional(),
   indexationBaseIndex: z.union([z.number(), z.string()]).optional().transform((v) => (v === undefined || v === "" ? undefined : Number(v))),
   lastIndexationDate: z.string().optional().nullable(),
+  // Earliest date the contract allows indexation. No default: createLeaseSchema
+  // .partial() drives the PUT, and a default would overwrite the stored value on
+  // every update. The empty string clears it.
+  indexationFirstDate: z
+    .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal("")])
+    .optional()
+    .nullable(),
   bankAccountId: z.string().optional().default(""),
   status: z.enum(["active", "draft", "terminated", "expired"]).optional().default("active"),
   indexationEnabled: z.boolean().optional().default(true),
@@ -224,6 +231,7 @@ leasesRouter.post("/",zValidator("json", createLeaseSchema), async (c) => {
     indexationBaseIndex:
       data.indexationBaseIndex !== undefined ? String(data.indexationBaseIndex) : null,
     lastIndexationDate: data.lastIndexationDate || null,
+    indexationFirstDate: data.indexationFirstDate || null,
     deposit: data.deposit !== undefined ? String(data.deposit) : "0.00",
     bankAccountId: data.bankAccountId || null,
     // Student leases are never indexed (see indexation route).
@@ -300,6 +308,7 @@ leasesRouter.put("/:id", zValidator("json", createLeaseSchema.partial()), async 
   }
   if (data.indexationBaseIndex !== undefined) updates.indexationBaseIndex = String(data.indexationBaseIndex);
   if (data.lastIndexationDate !== undefined) updates.lastIndexationDate = data.lastIndexationDate || null;
+  if (data.indexationFirstDate !== undefined) updates.indexationFirstDate = data.indexationFirstDate || null;
   if (data.deposit !== undefined) updates.deposit = String(data.deposit);
   if (data.bankAccountId !== undefined) updates.bankAccountId = data.bankAccountId || null;
   if (data.indexationEnabled !== undefined) updates.indexationEnabled = data.indexationEnabled;

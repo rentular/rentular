@@ -71,16 +71,27 @@ const RENT_NOTE = "auto-generated expected payment";
  *   month (e.g. day 31 becomes 30/28).
  * - The current month is only included when its due date is today or later.
  * - Months before the lease start date are excluded.
+ * - Months whose due date falls after the lease end date are excluded, so the
+ *   last in-term month is still billed and nothing is billed beyond it. A lease
+ *   without an end date (or with one earlier than its start date) is unbounded,
+ *   exactly as before.
  */
 export function computeExpectedDueDates(
   paymentDay: number,
   startDate: string | undefined,
   today: Date,
-  count = 1
+  count = 1,
+  endDate?: string | null
 ): string[] {
   const day = Math.max(1, Math.floor(paymentDay) || 1);
   const todayStr = toYMD(today);
   const startStr = startDate ? startDate.slice(0, 10) : undefined;
+  const endStr = endDate ? String(endDate).slice(0, 10) : undefined;
+  // Same rule as contractBalance.ts, remainderRows.ts and routes/payments.ts:
+  // the end date counts only when there is no start date or it is on or after
+  // the start. An end date before the start is a data entry slip, ignored so the
+  // generator, the balance and the payments overview agree on which months exist.
+  const saneEnd = endStr && (!startStr || endStr >= startStr) ? endStr : undefined;
 
   const baseYear = Number(todayStr.slice(0, 4));
   const baseMonth = Number(todayStr.slice(5, 7)) - 1; // 0-based
@@ -97,6 +108,9 @@ export function computeExpectedDueDates(
     const due = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     if (due < todayStr) continue; // never generate a past-due payment
     if (startStr && due < startStr) continue; // not before the lease starts
+    // Nothing after the lease ends. Due dates ascend, so break: no later month
+    // can qualify and the remaining iterations are wasted work.
+    if (saneEnd && due > saneEnd) break;
     results.push(due);
   }
   return results;
@@ -141,7 +155,9 @@ export async function ensureExpectedPayments(
   const dueDates = computeExpectedDueDates(
     lease.paymentDay ?? 1,
     lease.startDate,
-    new Date()
+    new Date(),
+    1,
+    lease.endDate
   );
 
   const existing = await db
@@ -248,6 +264,12 @@ export async function ensureCurrentMonthPayment(lease: LeaseRow): Promise<number
   // Never before the lease starts.
   const startStr = lease.startDate ? String(lease.startDate).slice(0, 10) : undefined;
   if (startStr && due < startStr) return 0;
+
+  // The counterpart: never after the lease ends. An end date earlier than the
+  // start date is ignored, the same saneEnd rule computeExpectedDueDates uses.
+  const endStr = lease.endDate ? String(lease.endDate).slice(0, 10) : undefined;
+  const saneEnd = endStr && (!startStr || endStr >= startStr) ? endStr : undefined;
+  if (saneEnd && due > saneEnd) return 0;
 
   const existing = await db
     .select({

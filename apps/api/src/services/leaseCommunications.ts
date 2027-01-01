@@ -32,6 +32,7 @@ import {
 } from "./reminderMute";
 import { loadWaitingTransfer } from "./transferReview";
 import { nextAnniversaryAfter } from "./indexationAlerts";
+import { deferAnniversary } from "./indexationCalc";
 import type { ReminderLevel } from "./paymentFollowUp";
 import {
   INDEXATION_RUN_TIME,
@@ -320,6 +321,9 @@ export async function loadScheduledCommunications(
 ): Promise<ScheduledCommunication[]> {
   const lease = (await db.select().from(leases).where(eq(leases.id, leaseId)).limit(1))[0];
   if (!lease) return [];
+  // Nothing is sent on a draft contract (see reminderRows.ts), so nothing is
+  // promised for one either.
+  if (lease.status === "draft") return [];
   const tz = getScheduleTimezone();
   const runDay = firstRunDay(now, tz);
   const today = wallClock(now, tz).ymd;
@@ -567,7 +571,15 @@ export async function loadScheduledCommunications(
     lease.startDate
   ) {
     const snoozed = lease.indexationSnoozedUntil ? String(lease.indexationSnoozedUntil).slice(0, 10) : null;
-    const date = snoozed && snoozed > today ? snoozed : nextAnniversaryAfter(String(lease.startDate).slice(0, 10), today);
+    // A contract that postpones its first indexation is not alerted a year
+    // early: the alert follows the date the contract actually allows.
+    const date =
+      snoozed && snoozed > today
+        ? snoozed
+        : deferAnniversary(
+            nextAnniversaryAfter(String(lease.startDate).slice(0, 10), today),
+            lease.indexationFirstDate
+          );
     if (date) {
       push({
         date,
