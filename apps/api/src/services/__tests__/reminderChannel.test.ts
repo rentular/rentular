@@ -58,6 +58,15 @@ vi.mock("../paymentFollowUp", async (importOriginal) => {
   return { ...actual, sendReminder };
 });
 
+// The once-only guard on the administrator's copy. Mocked to "no copy yet"
+// unless a case says otherwise; the real module is spread in so a new export
+// can never turn up undefined here.
+const copyAlreadyQueued = vi.fn(async () => false);
+vi.mock("../tenantCopyEmail", async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return { ...actual, copyAlreadyQueued };
+});
+
 const reminderChannelSpec: string = "../reminderChannel";
 
 function makePayment(overrides: Record<string, unknown> = {}) {
@@ -88,6 +97,8 @@ async function dispatch(input: {
   preferredChannel: "email" | "sms" | "whatsapp" | null | undefined;
   cc?: string;
   settings?: Record<string, unknown>;
+  copy?: { to: string; cc?: string } | null;
+  trigger?: { trigger: string; triggeredBy?: string };
 }) {
   const mod: any = await import(reminderChannelSpec);
   const { DEFAULT_SETTINGS }: any = await import("../paymentFollowUp");
@@ -99,6 +110,8 @@ async function dispatch(input: {
     ownerEmail: "owner@example.com",
     preferredChannel: input.preferredChannel,
     cc: input.cc,
+    copy: input.copy,
+    ...(input.trigger ? { trigger: input.trigger } : {}),
   });
 }
 
@@ -109,7 +122,8 @@ beforeEach(() => {
   sendWhatsApp.mockClear();
   queueSms.mockClear();
   normalizePhoneNumber.mockClear();
-  sendReminder.mockClear();
+  sendReminder.mockClear().mockImplementation(async () => {});
+  copyAlreadyQueued.mockClear().mockResolvedValue(false);
   getSmsAllowance.mockClear().mockResolvedValue(ALLOWED);
   delete process.env.PAYMENT_EMAIL_TEST_PHASE;
 });
@@ -471,5 +485,142 @@ describe("sendReminderViaPreferredChannel when SMS is not allowed (BILL-03, D-17
     } finally {
       err.mockRestore();
     }
+  });
+});
+
+/**
+ * The administrator's copy. A tenant under bewindvoering is reached on
+ * WhatsApp, so the copy cannot ride along with the email leg: it is queued
+ * once a phone send is attempted, whether or not that send then succeeds.
+ */
+describe("sendReminderViaPreferredChannel copy to the tenant's copy address", () => {
+  const copy = { to: "admin@law.be", cc: undefined };
+
+  /** The copy-mode calls sendReminder received. */
+  function copyCalls(): Array<{ copyTo?: { to: string }; copyOf?: string }> {
+    return (sendReminder.mock.calls as unknown[][])
+      .map((args) => args[7] as { copyTo?: { to: string }; copyOf?: string } | undefined)
+      .filter((o): o is { copyTo?: { to: string }; copyOf?: string } => !!o?.copyTo);
+  }
+
+  it("copies the administrator after a WhatsApp reminder", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    const channel = await dispatch({ preferredChannel: "whatsapp", copy });
+    expect(channel).toBe("whatsapp");
+    expect(sendWhatsApp).toHaveBeenCalledTimes(1);
+    expect(sendReminder).toHaveBeenCalledTimes(1);
+    expect(copyCalls()).toEqual([{ copyTo: copy, copyOf: "whatsapp" }]);
+  });
+
+  it("copies the administrator after an SMS reminder", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    const channel = await dispatch({ preferredChannel: "sms", copy });
+    expect(channel).toBe("sms");
+    expect(copyCalls()).toEqual([{ copyTo: copy, copyOf: "sms" }]);
+  });
+
+  it.each([
+    ["null", null],
+    ["undefined", undefined],
+  ])("sends no copy when the lease has no copy address (%s)", async (_label, value) => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    await dispatch({ preferredChannel: "whatsapp", copy: value as null | undefined });
+    expect(sendReminder).not.toHaveBeenCalled();
+  });
+
+  it("leaves the email channel alone: the copy address is already in cc", async () => {
+    await dispatch({ preferredChannel: "email", cc: "admin@law.be", copy });
+    expect(sendReminder).toHaveBeenCalledTimes(1);
+    expect((sendReminder.mock.calls[0] as unknown[])[5]).toBe("admin@law.be");
+    expect(copyCalls()).toEqual([]);
+  });
+
+  it("still copies the administrator when the WhatsApp bridge is down", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    sendWhatsApp.mockRejectedValueOnce(new Error("bridge offline") as never);
+    await expect(dispatch({ preferredChannel: "whatsapp", copy })).rejects.toThrow("bridge offline");
+    expect(copyCalls()).toEqual([{ copyTo: copy, copyOf: "whatsapp" }]);
+  });
+
+  it("does not copy twice while the bridge stays down", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    copyAlreadyQueued.mockResolvedValue(true);
+    const channel = await dispatch({ preferredChannel: "whatsapp", copy });
+    expect(channel).toBe("whatsapp");
+    expect(copyCalls()).toEqual([]);
+  });
+
+  it("does not copy twice on a failed retry either", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    copyAlreadyQueued.mockResolvedValue(true);
+    sendWhatsApp.mockRejectedValueOnce(new Error("bridge offline") as never);
+    await expect(dispatch({ preferredChannel: "whatsapp", copy })).rejects.toThrow("bridge offline");
+    expect(copyCalls()).toEqual([]);
+  });
+
+  it("asks only about copies queued since the ladder's reference date", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    await dispatch({
+      payment: makePayment({ dueDate: "2027-03-10" }),
+      preferredChannel: "whatsapp",
+      copy,
+    });
+    expect(copyAlreadyQueued).toHaveBeenCalledTimes(1);
+    expect(copyAlreadyQueued.mock.calls[0][0]).toMatchObject({
+      leaseId: "lease-1",
+      type: "payment_reminder_friendly",
+      paymentId: "pay-1",
+      since: "2027-03-10",
+    });
+  });
+
+  it("never suppresses a copy a person asked for by hand", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    copyAlreadyQueued.mockResolvedValue(true);
+    await dispatch({
+      preferredChannel: "whatsapp",
+      copy,
+      trigger: { trigger: "manual", triggeredBy: "user-1" },
+    });
+    expect(copyAlreadyQueued).not.toHaveBeenCalled();
+    expect(copyCalls()).toEqual([{ copyTo: copy, copyOf: "whatsapp" }]);
+  });
+
+  it("keeps the outcome when the copy itself cannot be sent", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    sendReminder.mockRejectedValue(new Error("mail queue down") as never);
+    await expect(dispatch({ preferredChannel: "whatsapp", copy })).resolves.toBe("whatsapp");
+  });
+
+  it("keeps the WhatsApp error when the copy fails too", async () => {
+    isWhatsAppConfigured.mockReturnValue(true);
+    sendWhatsApp.mockRejectedValueOnce(new Error("bridge offline") as never);
+    sendReminder.mockRejectedValue(new Error("mail queue down") as never);
+    await expect(dispatch({ preferredChannel: "whatsapp", copy })).rejects.toThrow("bridge offline");
+  });
+
+  it("sends one copy when a refused SMS degrades to WhatsApp", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    isWhatsAppConfigured.mockReturnValue(true);
+    queueSms.mockRejectedValueOnce(new SmsNotAllowedError("limit", 50, 50) as never);
+    const channel = await dispatch({ preferredChannel: "sms", copy });
+    expect(channel).toBe("whatsapp");
+    expect(copyCalls()).toEqual([{ copyTo: copy, copyOf: "whatsapp" }]);
+  });
+
+  it("sends no copy when a refused SMS degrades to email", async () => {
+    isSmsConfigured.mockReturnValue(true);
+    isWhatsAppConfigured.mockReturnValue(false);
+    queueSms.mockRejectedValueOnce(new SmsNotAllowedError("plan") as never);
+    const channel = await dispatch({ preferredChannel: "sms", copy });
+    expect(channel).toBe("email");
+    expect(copyCalls()).toEqual([]);
+  });
+
+  it("refuses to fall through to an email with no recipient", async () => {
+    await expect(
+      dispatch({ payment: makePayment({ tenantEmail: "  " }), preferredChannel: "email", copy }),
+    ).rejects.toThrow(/\[ReminderChannel\]/);
+    expect(sendReminder).not.toHaveBeenCalled();
   });
 });

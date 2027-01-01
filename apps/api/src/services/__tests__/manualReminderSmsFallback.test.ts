@@ -52,8 +52,13 @@ vi.mock("../../lib/billing", () => ({
   smsBlockedMessage: (reason: string) => `SMS not allowed: ${reason}`,
 }));
 
+// Built on importOriginal so a new export of leaseRecipients can never turn up
+// undefined inside this test.
 const getLeaseEmailRecipients = vi.fn();
-vi.mock("../../lib/leaseRecipients", () => ({ getLeaseEmailRecipients }));
+vi.mock("../../lib/leaseRecipients", async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
+  return { ...actual, getLeaseEmailRecipients };
+});
 
 let reads: unknown[][] = [];
 const inserted: Array<Record<string, unknown>> = [];
