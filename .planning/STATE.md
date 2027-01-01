@@ -24,6 +24,30 @@ See: .planning/PROJECT.md (updated 2026-03-22)
 
 ## Current Position
 
+**Deployed to m1 on 2027-01-01.** Production moved from `7d258c9` (2026-11-14) to
+`22e0e77`, clearing the whole backlog: phases 11.2, 12, 13 and 14's code are live and
+`git rev-list --count HEAD..origin/main` is 0. Procedure was the documented PM2 one:
+mysqldump backup (`~/backups/rentular-predeploy-20270101-155549.sql`, 3.2 MB, 41 tables),
+`git pull --ff-only`, `pnpm install --frozen-lockfile`, `pnpm --filter @rentular/web build`
+with `.env` sourced, then `pm2 restart rentular-api rentular-web`. Build succeeded before
+any restart, so the old code stayed live until the new build existed.
+
+Verified after: www 200, apex 301 to www, `/api/v1/health` reports `database: ok,
+redis: ok`, both processes online with 0 unstable restarts, all 14 BullMQ queues
+registered, and `fflate@0.8.4` installed, so GHSA-px8p-9vwx-vf98 is closed in production
+and not only in the repo. A burst of 27 ioredis ECONNREFUSED lines appeared in the
+restart window and stopped: the count was identical 90 seconds apart and Redis answers
+PONG, so it was the reconnect, not an outage.
+
+Two facts found during the pre-flight that contradict what was recorded on 2026-12-28.
+The gap was **63 commits against a stale `origin/main`, not 459**, because the box's
+origin ref was behind; the push of 414 local commits to the public repo is what actually
+closed it. And **`HOLOSIGN_PLATFORM_API_KEY` is present in m1's `.env`** (file dated
+2026-12-28 18:53), so phase 14 signing is NOT inert in production. It is live and
+unexercised, because 14-22 (the production UAT) has not run. No signing fires on its own,
+a landlord has to send a document, but the feature is reachable by the 7 live users.
+
+
 **Phase 14 is planned and ready to execute.** 22 plans in 7 waves. The plan
 checker passed it with 0 blockers on the third round (13 issues, then 6, then
 3 warnings, all 3 fixed by hand in `bfbcc24`). Waves 1 to 5 are autonomous,
