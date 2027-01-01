@@ -277,6 +277,77 @@ describe("computeExpectedDueDates", () => {
     const dates = computeExpectedDueDates(10, undefined, today, 2);
     expect(dates).toEqual(["2026-12-10", "2027-01-10"]);
   });
+
+  it("keeps the last in-term month and stops after the lease end date", () => {
+    const today = new Date(2027, 6, 20); // 20 July 2027
+    // Lease ends 31 Aug 2027, rent due on the 5th: Aug 5 is still in term,
+    // Sept 5 and Oct 5 are not.
+    const dates = computeExpectedDueDates(5, undefined, today, 3, "2027-08-31");
+    expect(dates).toEqual(["2027-08-05"]);
+  });
+
+  it("returns nothing once the next due date is past the lease end date", () => {
+    const today = new Date(2027, 7, 6); // 6 Aug 2027, the 5th has passed
+    const dates = computeExpectedDueDates(5, undefined, today, 3, "2027-08-31");
+    expect(dates).toEqual([]);
+  });
+
+  it("keeps a due date that falls exactly on the lease end date", () => {
+    const today = new Date(2027, 7, 1); // 1 Aug 2027
+    const dates = computeExpectedDueDates(5, undefined, today, 3, "2027-08-05");
+    expect(dates).toEqual(["2027-08-05"]);
+  });
+
+  it("accepts a longer end-date string", () => {
+    const today = new Date(2027, 6, 20); // 20 July 2027
+    const dates = computeExpectedDueDates(
+      5,
+      undefined,
+      today,
+      3,
+      "2027-08-31T00:00:00.000Z"
+    );
+    expect(dates).toEqual(["2027-08-05"]);
+  });
+
+  it("ignores an end date that is earlier than the start date", () => {
+    const today = new Date(2027, 6, 20); // 20 July 2027
+    // Same rule as contractBalance.ts and routes/payments.ts: an end date before
+    // the start date is a data entry slip, so the lease stays unbounded.
+    const dates = computeExpectedDueDates(5, "2027-04-01", today, 2, "2027-03-01");
+    expect(dates).toEqual(["2027-08-05", "2027-09-05"]);
+  });
+
+  it("is unchanged when the end date is undefined or null", () => {
+    const today = new Date(2026, 8, 27); // 27 Sept 2026
+    for (const count of [1, 3]) {
+      const base = computeExpectedDueDates(1, "2026-01-01", today, count);
+      expect(computeExpectedDueDates(1, "2026-01-01", today, count, undefined)).toEqual(
+        base
+      );
+      expect(computeExpectedDueDates(1, "2026-01-01", today, count, null)).toEqual(base);
+    }
+  });
+});
+
+describe("the lease end date stops the current-month generator", () => {
+  it("creates nothing for a month after the lease has ended", async () => {
+    setClock("2027-09-10T12:00:00Z");
+    const created = await ensureCurrentMonthPayment(
+      makeLease({ endDate: "2027-08-31", paymentDay: 5 })
+    );
+    expect(created).toBe(0);
+    expect(insertedRentMonths()).toEqual([]);
+  });
+
+  it("still creates the month for the same lease without an end date", async () => {
+    setClock("2027-09-10T12:00:00Z");
+    const created = await ensureCurrentMonthPayment(
+      makeLease({ endDate: null, paymentDay: 5 })
+    );
+    expect(created).toBe(1);
+    expect(insertedRentMonths()).toEqual(["2027-09"]);
+  });
 });
 
 describe("keepDepositMarker", () => {
