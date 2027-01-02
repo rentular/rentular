@@ -41,4 +41,6 @@ application_228c5f9c-*/
 # Claude Code agent worktrees (local only)
 .claude/worktrees/
 e2e/artifacts/
-.planning/tmp/
+# Planning artifacts stay local. They routinely quote live tenant names,
+# addresses and amounts, and this repository is public.
+.planning/
